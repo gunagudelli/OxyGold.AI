@@ -4,7 +4,7 @@
     "slug": "DigitalGoldApp",
     "version": "1.0.0",
     "orientation": "portrait",
-    "icon": "./assets/newicon.png",
+    "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
     "splash": {
       "backgroundColor": "#000000"
@@ -15,14 +15,27 @@
     "android": {
       "adaptiveIcon": {
         "backgroundColor": "#FFFFFF",
-        "foregroundImage": "./assets/newicon.png"
+        "foregroundImage": "./assets/icon.png"
       },
-      "package": "com.digitalgold"
+      "package": "com.oxygold.ai",
+      "permissions": [
+        "android.permission.ACCESS_COARSE_LOCATION",
+        "android.permission.ACCESS_FINE_LOCATION"
+      ]
     },
     "web": {
       "favicon": "./assets/favicon.png"
     },
     "plugins": [
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#FFFFFF",
+          "image": "./assets/icon.png",
+          "imageWidth": 180,
+          "resizeMode": "contain"
+        }
+      ],
       "expo-font",
       "expo-video",
       "expo-web-browser",
@@ -35,9 +48,8 @@
     ],
     "extra": {
       "eas": {
-        "projectId": "c5c83e30-bfcc-4ff1-8d2a-256e33649ee6"
+        "projectId": "c30702a3-cc5d-4bc2-858d-8c6473db42b8"
       }
-    },
-    "owner": "guna123"
+    }
   }
 }

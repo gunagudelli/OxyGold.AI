@@ -11,3 +11,4 @@ const useStatusBar = (style = 'dark-content', bgColor = '#ffffff') => {
 };
 
 export default useStatusBar;
+
