@@ -19,6 +19,12 @@
     }
   },
   "submit": {
-    "production": {}
+    "production": {
+       "ios": {
+        "appleId": "sure.lucky@gmail.com",
+        "ascAppId": "6816956292",
+        "appleTeamId": "PJ2569L8FJ"
+      }
+    }
   }
 }
