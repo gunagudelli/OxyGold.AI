@@ -21,6 +21,7 @@ import { PHYSICAL_GOLD_BASE_URL } from "../../constants/api";
 import PgLayout from "../components/PgLayout";
 import PgLoader from "../components/PgLoader";
 import FadeSlideIn from "../components/FadeSlideIn";
+import GstWaiverModal from "../components/GstWaiverModal";
 import { getProductImages, getUserAddresses } from "../api/physicalGoldApi";
 import { performanceMonitor } from "../../utils/performanceMonitor";
 import { FLATLIST_OPTIMIZATIONS, keyExtractor } from "../../utils/flatListOptimizations";
@@ -180,6 +181,14 @@ const PgCartScreen = ({ navigation }) => {
   const [totalGstCharges, setTotalGstCharges] = useState(0);
   const [totalMakingCharges, setTotalMakingCharges] = useState(0);
   const [totalPayableAmount, setTotalPayableAmount] = useState(0);
+  const [totalDiscountAmount, setTotalDiscountAmount] = useState(0);
+  const [totalDiscountPercentage, setTotalDiscountPercentage] = useState(0);
+
+  // "100% GST Paid by OxyGold.ai" popup — same as the web cart: shown once
+  // automatically when the cart has a discount, and again on tapping the
+  // Discount row.
+  const [showGstModal, setShowGstModal] = useState(false);
+  const gstModalShownRef = useRef(false);
 
   // Distance-based delivery — mirrors the web cart: fetched by passing the
   // customer's default address (the first one with lat/long) as addressId
@@ -214,8 +223,12 @@ const PgCartScreen = ({ navigation }) => {
     setCartItems(data?.itemsInCart || []);
     setTotalCartValue(data?.totalCartValue || 0);
     setTotalGstCharges(data?.totalGstCharges || 0);
-    setTotalMakingCharges(data?.totalMakingCharges || 0);
+    setTotalMakingCharges(
+      data?.totalMakingCharges ?? data?.totalMakingCharge ?? data?.makingCharges ?? 0,
+    );
     setTotalPayableAmount(data?.totalPayableAmount || 0);
+    setTotalDiscountAmount(Number(data?.totalDiscountAmount ?? data?.discountAmount ?? 0) || 0);
+    setTotalDiscountPercentage(Number(data?.totalDiscountPercentage ?? data?.discountPercentage ?? 0) || 0);
     setDeliveryFee(data?.deliveryFee || 0);
     setDeliveryDistanceKm(data?.deliveryDistanceKm ?? null);
     setRatePerKm(data?.ratePerKm ?? null);
@@ -271,6 +284,19 @@ const PgCartScreen = ({ navigation }) => {
       setItemLoading((p) => ({ ...p, [cartId]: false }));
     }
   };
+
+  useEffect(() => {
+    if (totalDiscountAmount <= 0 || cartItems.length === 0) {
+      setShowGstModal(false);
+      return;
+    }
+    if (gstModalShownRef.current) return;
+    const timer = setTimeout(() => {
+      setShowGstModal(true);
+      gstModalShownRef.current = true;
+    }, 600);
+    return () => clearTimeout(timer);
+  }, [totalDiscountAmount, cartItems.length]);
 
   const setBusy = (cartId, v) => setItemLoading((p) => ({ ...p, [cartId]: v }));
 
@@ -357,8 +383,11 @@ const PgCartScreen = ({ navigation }) => {
 
   const subtotal = totalCartValue || cartItems.reduce((sum, item) => sum + getCartItemTotal(item), 0);
   const gst = totalGstCharges || 0;
-  const making = totalMakingCharges || 0;
-  const grand = totalPayableAmount || (subtotal + gst + making + deliveryFee);
+  const making = Number(totalMakingCharges) || 0;
+  const grand = totalPayableAmount || (subtotal + gst + making + deliveryFee - totalDiscountAmount);
+  const isSilverCart = cartItems.some(
+    (item) => /silver/i.test(String(item?.productName || "")) || /silver/i.test(String(item?.purity || "")),
+  );
 
   return (
     <PgLayout title="My Cart" showBack onBack={() => navigation.goBack()}>
@@ -399,23 +428,63 @@ const PgCartScreen = ({ navigation }) => {
             <SectionHeader title="ORDER SUMMARY" />
             <SummaryRow label={`Subtotal (${cartItems.length} items)`} value={`₹${subtotal.toLocaleString("en-IN")}`} />
             <View style={styles.specDivider} />
-            {making > 0 && (
+            {/* Always shown, ₹0 included — same as the web order summary. */}
+            <SummaryRow label="Making Charges" value={`₹${making.toLocaleString("en-IN")}`} />
+            <View style={styles.specDivider} />
+            {totalDiscountAmount > 0 && totalDiscountAmount >= gst - 1 ? (
+              // Backend's discount is the waived GST — show GST struck out as FREE;
+              // tapping it re-opens the "100% GST Paid" popup.
+              <TouchableOpacity
+                style={styles.specRow}
+                onPress={() => setShowGstModal(true)}
+                activeOpacity={0.7}
+                accessibilityRole="button"
+                accessibilityHint="Shows GST waiver details"
+              >
+                <View style={styles.discountLabelRow}>
+                  <Text style={styles.specLabel}>GST (3%)</Text>
+                  <Ionicons name="information-circle-outline" size={13} color={C.green} />
+                </View>
+                <View style={styles.discountLabelRow}>
+                  <Text style={styles.strikeValue}>₹{Number(gst || totalDiscountAmount).toLocaleString("en-IN")}</Text>
+                  <Text style={styles.specFree}>FREE</Text>
+                </View>
+              </TouchableOpacity>
+            ) : (
               <>
-                <SummaryRow label="Making Charges" value={`₹${making.toLocaleString("en-IN")}`} />
-                <View style={styles.specDivider} />
+                <View style={styles.specRow}>
+                  <Text style={styles.specLabel}>GST (3%)</Text>
+                  <Text style={styles.specValue}>₹{Number(gst || 0).toLocaleString("en-IN")}</Text>
+                </View>
+                {totalDiscountAmount > 0 && (
+                  <>
+                    <View style={styles.specDivider} />
+                    <TouchableOpacity
+                      style={styles.specRow}
+                      onPress={() => setShowGstModal(true)}
+                      activeOpacity={0.7}
+                      accessibilityRole="button"
+                      accessibilityHint="Shows discount details"
+                    >
+                      <View style={styles.discountLabelRow}>
+                        <Text style={styles.discountText}>Discount</Text>
+                        <Ionicons name="information-circle-outline" size={13} color={C.green} />
+                      </View>
+                      <Text style={styles.discountText}>-₹{Number(totalDiscountAmount).toLocaleString("en-IN")}</Text>
+                    </TouchableOpacity>
+                  </>
+                )}
               </>
             )}
-            <SummaryRow label="GST (3%)" value={`₹${gst.toLocaleString("en-IN")}`} />
             <View style={styles.specDivider} />
             <SummaryRow
-              label={`Delivery${deliveryDistanceKm !== null ? ` (${deliveryDistanceKm} km)` : ""}`}
-              value={`₹${deliveryFee.toLocaleString("en-IN")}`}
+              label={`Delivery Fee${Number(deliveryDistanceKm) > 0 ? ` (${deliveryDistanceKm} km)` : ""}`}
+              value={deliveryFee > 0 ? `₹${deliveryFee.toLocaleString("en-IN")}` : "FREE"}
+              isFree={deliveryFee <= 0}
             />
-            {ratePerKm !== null && deliveryDistanceKm !== null && (
+            {deliveryFee > 0 && ratePerKm !== null && deliveryDistanceKm !== null && (
               <Text style={styles.deliveryRateNote}>₹{ratePerKm}/km delivery rate</Text>
             )}
-            <View style={styles.specDivider} />
-            <SummaryRow label="Insurance" value="Included" />
             <View style={styles.grandRow}>
               <Text style={styles.grandLabel}>Total</Text>
               <Text style={styles.grandValue}>₹{grand.toLocaleString("en-IN")}</Text>
@@ -446,6 +515,15 @@ const PgCartScreen = ({ navigation }) => {
             </TouchableOpacity>
           </View>
         </View>
+
+        <GstWaiverModal
+          visible={showGstModal}
+          onClose={() => setShowGstModal(false)}
+          isSilver={isSilverCart}
+          gstPercentage={totalDiscountPercentage}
+          gstAmount={gst}
+          waiverAmount={totalDiscountAmount}
+        />
 
         {/* ── Image Modal ── */}
         <Modal visible={showImageModal} transparent animationType="fade" onRequestClose={() => setShowImageModal(false)}>
@@ -597,6 +675,9 @@ const styles = StyleSheet.create({
   specLabel: { fontSize: 13, color: C.navyLight },
   specValue: { fontSize: 13, fontWeight: "700", color: C.navy },
   specFree: { fontSize: 13, fontWeight: "600", color: C.green },
+  discountLabelRow: { flexDirection: "row", alignItems: "center", gap: 4 },
+  discountText: { fontSize: 13, fontWeight: "600", color: C.green },
+  strikeValue: { fontSize: 12, color: C.navyLight, textDecorationLine: "line-through" },
   deliveryRateNote: { fontSize: 10.5, color: C.navyLight, textAlign: "right", marginTop: -3, marginBottom: 6 },
   grandRow: {
     flexDirection: "row", justifyContent: "space-between", alignItems: "center",

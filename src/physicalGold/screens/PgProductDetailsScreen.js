@@ -22,6 +22,7 @@ import PgLayout from "../components/PgLayout";
 import PgLoader from "../components/PgLoader";
 import FadeSlideIn from "../components/FadeSlideIn";
 import GuestLoginSheet from "../components/GuestLoginSheet";
+import GstWaiverModal from "../components/GstWaiverModal";
 import PgActionButton from "../components/PgActionButton";
 import { showCartActionError } from "../utils/cartErrors";
 import { resolveImageUrl } from "../utils/resolveImageUrl";
@@ -178,6 +179,7 @@ const PgProductDetailsScreen = ({ navigation, route }) => {
   const [priceBreakupError, setPriceBreakupError] = useState(false);
   const [priceBreakupRetry, setPriceBreakupRetry] = useState(0);
   const [showGuestSheet, setShowGuestSheet] = useState(false);
+  const [showGstModal, setShowGstModal] = useState(false);
   const pendingActionRef = useRef(null); // 'cart' | 'buyNow'
 
   // ── Hardware back
@@ -242,7 +244,11 @@ const PgProductDetailsScreen = ({ navigation, route }) => {
         const src = rawProd || route.params?.product || null;
         if (src) {
           setProduct({
-            id: src.id?.toString(),
+            // The route's productId is the source of truth — the passed-in
+            // object can be a wishlist/list row whose `id` isn't the product
+            // id (or is missing), which made Add to Cart fail with
+            // "Product ID is required".
+            id: String(productId ?? src.productId ?? src.id),
             name: src.name || src.productName || "",
             imageUrl: resolveImageUrl(src.imageUrl) || imgs.frontViewUrl || "",
             description: src.description || "",
@@ -270,7 +276,7 @@ const PgProductDetailsScreen = ({ navigation, route }) => {
             } catch (_) {}
           }
           setProduct({
-            id: fb.id?.toString(),
+            id: String(productId ?? fb.productId ?? fb.id),
             name: fb.productName || fb.name || "",
             imageUrl: imgUrl,
             description: fb.description || "",
@@ -324,6 +330,37 @@ const PgProductDetailsScreen = ({ navigation, route }) => {
     return () => { alive = false; };
   }, [selectedVariant?.id, priceBreakupRetry]);
 
+  // "100% GST Paid by OxyGold.ai" popup — same rule as web: pops up shortly
+  // after the breakup loads whenever the variant has a real MRP discount
+  // and the backend reports a discount amount (the waived GST).
+  useEffect(() => {
+    const variantMrp = Number(selectedVariant?.mrp) || 0;
+    const variantPrice = Number(selectedVariant?.price) || 0;
+    const discountAmount = Number(priceBreakup?.discountAmount) || 0;
+    if (!priceBreakup || !(variantMrp > variantPrice) || discountAmount <= 0) {
+      setShowGstModal(false);
+      return;
+    }
+    if (showGuestSheet) return;
+    const timer = setTimeout(() => setShowGstModal(true), 600);
+    return () => clearTimeout(timer);
+    // showGuestSheet deliberately left out — closing the login sheet shouldn't
+    // re-trigger the popup.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [priceBreakup, selectedVariant?.id, selectedVariant?.mrp, selectedVariant?.price]);
+
+  // Only one RN Modal can be presented at a time on iOS — if the GST popup is
+  // up (or still fading out) the login sheet silently never appears. Close
+  // the GST popup first and give it time to dismiss before opening login.
+  const openGuestSheet = () => {
+    if (!showGstModal) {
+      setShowGuestSheet(true);
+      return;
+    }
+    setShowGstModal(false);
+    setTimeout(() => setShowGuestSheet(true), 350);
+  };
+
   const imageFade = useRef(new Animated.Value(1)).current;
   const switchView = (idx) => {
     Animated.timing(imageFade, { toValue: 0, duration: 100, useNativeDriver: true }).start(() => {
@@ -366,14 +403,14 @@ const PgProductDetailsScreen = ({ navigation, route }) => {
     }
     if (!userId) {
       pendingActionRef.current = "cart";
-      setShowGuestSheet(true);
+      openGuestSheet();
       return false;
     }
     const t0 = Date.now();
     setCartLoading(true);
     setCartMsg({ text: "", type: "" });
     try {
-      await addToCart(userId, product.id, selectedVariant.id, 1);
+      await addToCart(userId, product?.id || productId, selectedVariant.id, 1);
       getCart(userId)
         .then((cart) => {
           dispatch(setCartCount(cart?.itemsInCart?.length || 0));
@@ -425,7 +462,7 @@ const PgProductDetailsScreen = ({ navigation, route }) => {
     }
     if (!userId) {
       pendingActionRef.current = "buyNow";
-      setShowGuestSheet(true);
+      openGuestSheet();
       return;
     }
     setBuyNowLoading(true);
@@ -548,6 +585,24 @@ const PgProductDetailsScreen = ({ navigation, route }) => {
   const mrp = selectedVariant?.mrp || price;
   const discount = mrp > price ? Math.round(((mrp - price) / mrp) * 100) : 0;
   const inStock = (selectedVariant?.stockQuantity ?? 0) > 0;
+  // GST waiver in the price breakup. Backend's discountAmount is the waived
+  // GST; if its totalAmount is still the undiscounted sum (price + GST +
+  // making), take the waiver off so Total matches what the user pays.
+  const breakupWaiver = Number(priceBreakup?.discountAmount) || 0;
+  const breakupGross =
+    (Number(priceBreakup?.variantPrice) || 0) +
+    (Number(priceBreakup?.gstAmount) || 0) +
+    (Number(priceBreakup?.makingAmount) || 0);
+  const breakupTotal =
+    breakupWaiver > 0 && Math.abs((Number(priceBreakup?.totalAmount) || 0) - breakupGross) < 1
+      ? breakupGross - breakupWaiver
+      : Number(priceBreakup?.totalAmount) || 0;
+  const isSilverProduct = [
+    product?.name,
+    route.params?.product?.categoryName,
+    route.params?.categoryName,
+    selectedVariant?.purity,
+  ].some((v) => /silver/i.test(String(v || "")));
 
   const currentView = availableViews[selectedViewIdx];
   const currentImageUrl = currentView
@@ -865,6 +920,21 @@ const PgProductDetailsScreen = ({ navigation, route }) => {
                       label={`GST (${priceBreakup.gstPercentage ?? 0}%)`}
                       value={`₹${fmt(priceBreakup.gstAmount)}`}
                     />
+                    {breakupWaiver > 0 && (
+                      <TouchableOpacity
+                        style={s.specRow}
+                        onPress={() => setShowGstModal(true)}
+                        activeOpacity={0.7}
+                        accessibilityRole="button"
+                        accessibilityHint="Shows GST waiver details"
+                      >
+                        <View style={s.waiverLabelRow}>
+                          <Text style={s.waiverText}>OXYGOLD.AI GST Waiver</Text>
+                          <Ionicons name="information-circle-outline" size={13} color={C.green} />
+                        </View>
+                        <Text style={s.waiverText}>-₹{fmt(breakupWaiver)}</Text>
+                      </TouchableOpacity>
+                    )}
                     {Number(priceBreakup.makingAmount) > 0 && (
                       <SpecRow
                         label={`Making Charges (${priceBreakup.makingPercentage ?? 0}%)`}
@@ -873,7 +943,7 @@ const PgProductDetailsScreen = ({ navigation, route }) => {
                     )}
                     <SpecRow
                       label="Total Amount"
-                      value={`₹${fmt(priceBreakup.totalAmount)}`}
+                      value={`₹${fmt(breakupTotal)}`}
                       accent
                       last
                     />
@@ -1147,6 +1217,15 @@ const PgProductDetailsScreen = ({ navigation, route }) => {
           pendingActionRef.current = null;
         }}
         onSuccess={() => setShowGuestSheet(false)}
+      />
+
+      <GstWaiverModal
+        visible={showGstModal}
+        onClose={() => setShowGstModal(false)}
+        isSilver={isSilverProduct}
+        gstPercentage={priceBreakup?.gstPercentage}
+        gstAmount={priceBreakup?.gstAmount}
+        waiverAmount={Number(priceBreakup?.discountAmount) || 0}
       />
     </PgLayout>
   );
@@ -1461,6 +1540,7 @@ const s = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: C.divider,
   },
+  priceBreakupRetry: { fontSize: 12, fontWeight: "700", color: C.gold },
   priceBreakupState: {
     flexDirection: "row",
     alignItems: "center",
@@ -1472,7 +1552,6 @@ const s = StyleSheet.create({
   },
   priceBreakupStateText: { flex: 1, fontSize: 12, color: C.navyLight },
   priceBreakupErrorText: { flex: 1, fontSize: 12, color: C.navyLight },
-  priceBreakupRetry: { fontSize: 12, fontWeight: "700", color: C.gold },
 
   // ── Variant Chips ─────────────────────────────────────────────────────────
   chipScroll: { paddingRight: 4, paddingTop: 2, paddingBottom: 4 },
@@ -1515,6 +1594,8 @@ const s = StyleSheet.create({
   },
 
   // ── Spec Rows ─────────────────────────────────────────────────────────────
+  waiverLabelRow: { flexDirection: "row", alignItems: "center", gap: 4 },
+  waiverText: { fontSize: 13, fontWeight: "700", color: C.green },
   specRow: {
     flexDirection: "row",
     justifyContent: "space-between",

@@ -423,13 +423,16 @@ export const getCart = async (userId, addressId) => {
       itemsInCart: data?.itemsInCart || [],
       totalCartValue: data?.totalCartValue || 0,
       totalGstCharges: data?.totalGstCharges || 0,
-      totalMakingCharges: data?.totalMakingCharges || 0,
+      totalMakingCharges:
+        data?.totalMakingCharges ?? data?.totalMakingCharge ?? data?.makingCharges ?? 0,
       totalPayableAmount: data?.totalPayableAmount || 0,
       totalItemsInCart: data?.totalItemsInCart || 0,
       totalCartItemWeight: data?.totalCartItemWeight || 0,
       deliveryFee: data?.deliveryFee || 0,
       deliveryDistanceKm: data?.deliveryDistanceKm ?? null,
       ratePerKm: data?.ratePerKm ?? null,
+      totalDiscountAmount: Number(data?.totalDiscountAmount ?? data?.discountAmount ?? 0) || 0,
+      totalDiscountPercentage: Number(data?.totalDiscountPercentage ?? data?.discountPercentage ?? 0) || 0,
     };
   } catch (error) {
     if (error.status === 404) {

@@ -33,6 +33,7 @@ import {
   getProductImages,
 } from "../api/physicalGoldApi";
 import { resolveImageUrl } from "../utils/resolveImageUrl";
+import GstWaiverModal from "../components/GstWaiverModal";
 
 // ─── Design Tokens (mirrors PgCartScreen exactly) ────────────────────────────
 const C = {
@@ -60,6 +61,9 @@ const C = {
   warnBg: "#FDF6ED",
   warnBorder: "#D4A574",
 };
+
+// Cash on Delivery is offered only for orders above this total (₹).
+const COD_MIN_AMOUNT = 50000;
 
 // ─── Section Header (same as PgCartScreen) ───────────────────────────────────
 const SectionHeader = ({ title }) => (
@@ -93,7 +97,7 @@ const getCheckoutItemDetails = (item) => {
 const PgCheckoutScreen = ({ navigation, route }) => {
   const userId = useSelector(selectUserId);
   const accessToken = useSelector(selectAccessToken);
-  const { cartTotal: routeCartTotal, cartItems: routeCartItems } = route?.params || {};
+  const { cartTotal: routeCartTotal, cartItems: routeCartItems, showGstPopup } = route?.params || {};
 
   const [loading, setLoading] = useState(true);
   const [checkoutLoading, setCheckoutLoading] = useState(false);
@@ -102,16 +106,32 @@ const PgCheckoutScreen = ({ navigation, route }) => {
   const [selectedAddressId, setSelectedAddressId] = useState(null);
   const [showAllAddresses, setShowAllAddresses] = useState(false);
   const [deletingAddressId, setDeletingAddressId] = useState(null);
-  // Physical gold and silver checkout always uses online payment.
-  const paymentMode = "CASHFREE";
+  // Online payment (Cashfree) by default; Cash on Delivery is offered only
+  // when the order total is above COD_MIN_AMOUNT.
+  const [paymentMode, setPaymentMode] = useState("CASHFREE");
   const [profileComplete, setProfileComplete] = useState(false);
-  
+
   // Store cart data in state so it persists when navigating back
   const [cartTotal, setCartTotal] = useState(routeCartTotal || 0);
+  const codAvailable = Number(cartTotal || 0) > COD_MIN_AMOUNT;
+
+  // If the total drops to ₹50,000 or below (item removed), fall back to online.
+  useEffect(() => {
+    if (!codAvailable && paymentMode === "COD") setPaymentMode("CASHFREE");
+  }, [codAvailable, paymentMode]);
   const [cartItems, setCartItems] = useState(routeCartItems || []);
   const [cartSubtotal, setCartSubtotal] = useState(0);
   const [cartGst, setCartGst] = useState(0);
   const [cartMaking, setCartMaking] = useState(0);
+  const [cartDiscount, setCartDiscount] = useState(0);
+  const [cartDiscountPct, setCartDiscountPct] = useState(0);
+
+  // "100% GST Paid by OXYGOLD.AI" popup. Auto-shown only when the user came
+  // straight from Home's Buy Now (showGstPopup) — they skipped the Cart, which
+  // is where it normally pops up, so it isn't shown twice. Tapping the GST
+  // row still opens it any time.
+  const [showGstModal, setShowGstModal] = useState(false);
+  const gstModalShownRef = useRef(false);
   const [cartItemImages, setCartItemImages] = useState({});
   const [cartUpdating, setCartUpdating] = useState({});
 
@@ -140,6 +160,23 @@ const PgCheckoutScreen = ({ navigation, route }) => {
     return () => { active = false; };
   }, [cartItems]);
 
+  useEffect(() => {
+    if (cartDiscount <= 0 || cartItems.length === 0) {
+      setShowGstModal(false);
+      return;
+    }
+    if (!showGstPopup || gstModalShownRef.current || loading) return;
+    const timer = setTimeout(() => {
+      setShowGstModal(true);
+      gstModalShownRef.current = true;
+    }, 600);
+    return () => clearTimeout(timer);
+  }, [cartDiscount, cartItems.length, loading, showGstPopup]);
+
+  const isSilverCart = cartItems.some(
+    (item) => /silver/i.test(String(item?.productName || "")) || /silver/i.test(String(item?.purity || "")),
+  );
+
   const fadeAnim = useRef(new Animated.Value(0)).current;
   const slideAnim = useRef(new Animated.Value(20)).current;
 
@@ -156,6 +193,8 @@ const PgCheckoutScreen = ({ navigation, route }) => {
     setCartSubtotal(cart?.totalCartValue || 0);
     setCartGst(cart?.totalGstCharges || 0);
     setCartMaking(cart?.totalMakingCharges || 0);
+    setCartDiscount(cart?.totalDiscountAmount || 0);
+    setCartDiscountPct(cart?.totalDiscountPercentage || 0);
     setDeliveryFee(cart?.deliveryFee || 0);
     setDeliveryDistanceKm(cart?.deliveryDistanceKm ?? null);
     setRatePerKm(cart?.ratePerKm ?? null);
@@ -304,6 +343,8 @@ const PgCheckoutScreen = ({ navigation, route }) => {
         setCartSubtotal(cart?.totalCartValue || 0);
         setCartGst(cart?.totalGstCharges || 0);
         setCartMaking(cart?.totalMakingCharges || 0);
+        setCartDiscount(cart?.totalDiscountAmount || 0);
+        setCartDiscountPct(cart?.totalDiscountPercentage || 0);
         setDeliveryFee(cart?.deliveryFee || 0);
         setDeliveryDistanceKm(cart?.deliveryDistanceKm ?? null);
         setRatePerKm(cart?.ratePerKm ?? null);
@@ -350,6 +391,8 @@ const PgCheckoutScreen = ({ navigation, route }) => {
         setCartSubtotal(cart?.totalCartValue || 0);
         setCartGst(cart?.totalGstCharges || 0);
         setCartMaking(cart?.totalMakingCharges || 0);
+        setCartDiscount(cart?.totalDiscountAmount || 0);
+        setCartDiscountPct(cart?.totalDiscountPercentage || 0);
         setDeliveryFee(cart?.deliveryFee || 0);
         setDeliveryDistanceKm(cart?.deliveryDistanceKm ?? null);
         setRatePerKm(cart?.ratePerKm ?? null);
@@ -437,7 +480,7 @@ const PgCheckoutScreen = ({ navigation, route }) => {
     }
     Alert.alert(
       "Confirm Order",
-      `Are you sure you want to place this order?\n\nTotal Amount: ₹${Number(cartTotal || 0).toLocaleString("en-IN")}\nPayment: Online Payment`,
+      `Are you sure you want to place this order?\n\nTotal Amount: ₹${Number(cartTotal || 0).toLocaleString("en-IN")}\nPayment: ${paymentMode === "COD" ? "Cash on Delivery" : "Online Payment"}`,
       [
         { text: "Cancel", style: "cancel" },
         { text: "Confirm Order", onPress: () => processOrder() },
@@ -462,7 +505,22 @@ const PgCheckoutScreen = ({ navigation, route }) => {
       const txnId = orderRes?.txnId;
       const totalAmount = orderRes?.totalAmount;
 
-      // Send every physical gold/silver order through online payment.
+      if (paymentMode === "COD") {
+        // COD orders are auto-confirmed by the backend on creation — calling
+        // confirmOrder here is rejected with "Order already confirmed", so
+        // it's skipped entirely.
+        navigation.navigate("PgPaymentStatus", {
+          orderId,
+          orderNumber,
+          txnId,
+          paymentMode,
+          totalAmount,
+        });
+        return;
+      }
+
+      // Online payment — hand off to the Cashfree SDK screen; it verifies
+      // via webhook and generates the invoice once payment completes.
       navigation.navigate("PgPaymentHandler", {
         orderId,
         orderNumber,
@@ -752,16 +810,35 @@ const PgCheckoutScreen = ({ navigation, route }) => {
           {/* ── Payment Method ── */}
           <View style={styles.card}>
             <SectionHeader title="PAYMENT METHOD" />
-            <View style={styles.codRow}>
-              <View style={styles.payIconBoxSelected}>
-                <Ionicons name="card-outline" size={18} color="#fff" />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.payLabelSelected}>Online Payment</Text>
-                <Text style={styles.paySub}>UPI, Cards, Net Banking</Text>
-              </View>
-              <Ionicons name="checkmark-circle" size={20} color={C.gold} />
-            </View>
+            {[
+              { id: "CASHFREE", icon: "card-outline", label: "Online Payment", sub: "UPI, Cards, Net Banking" },
+              ...(codAvailable
+                ? [{ id: "COD", icon: "cash-outline", label: "Cash on Delivery", sub: "Pay at your doorstep" }]
+                : []),
+            ].map((opt, i) => {
+              const selected = paymentMode === opt.id;
+              return (
+                <TouchableOpacity
+                  key={opt.id}
+                  style={[styles.codRow, !selected && styles.codRowUnselected, i > 0 && { marginTop: 10 }]}
+                  onPress={() => setPaymentMode(opt.id)}
+                  activeOpacity={0.8}
+                >
+                  <View style={[styles.payIconBoxSelected, !selected && styles.payIconBoxUnselected]}>
+                    <Ionicons name={opt.icon} size={18} color={selected ? "#fff" : C.navyLight} />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.payLabelSelected}>{opt.label}</Text>
+                    <Text style={styles.paySub}>{opt.sub}</Text>
+                  </View>
+                  <Ionicons
+                    name={selected ? "checkmark-circle" : "ellipse-outline"}
+                    size={20}
+                    color={selected ? C.gold : C.border}
+                  />
+                </TouchableOpacity>
+              );
+            })}
           </View>
 
           {/* ── Order Summary — gold card matching PgCartScreen summaryCard ── */}
@@ -778,51 +855,78 @@ const PgCheckoutScreen = ({ navigation, route }) => {
             </View>
             <View style={styles.specDivider} />
 
-            {cartMaking > 0 && (
-              <>
-                <View style={styles.specRow}>
-                  <Text style={styles.specLabel}>Making Charges</Text>
-                  <Text style={styles.specValue}>
-                    ₹{Number(cartMaking).toLocaleString("en-IN")}
-                  </Text>
-                </View>
-                <View style={styles.specDivider} />
-              </>
-            )}
-
+            {/* Always shown, ₹0 included — same as the web order summary. */}
             <View style={styles.specRow}>
-              <Text style={styles.specLabel}>GST (3%)</Text>
+              <Text style={styles.specLabel}>Making Charges</Text>
               <Text style={styles.specValue}>
-                ₹{Number(cartGst || 0).toLocaleString("en-IN")}
+                ₹{Number(cartMaking || 0).toLocaleString("en-IN")}
               </Text>
             </View>
+            <View style={styles.specDivider} />
+
+            {cartDiscount > 0 && cartDiscount >= cartGst - 1 ? (
+              // Backend's discount is the waived GST — show GST struck out as FREE;
+              // tapping it re-opens the "100% GST Paid" popup.
+              <TouchableOpacity
+                style={styles.specRow}
+                onPress={() => setShowGstModal(true)}
+                activeOpacity={0.7}
+                accessibilityRole="button"
+                accessibilityHint="Shows GST waiver details"
+              >
+                <View style={styles.discountLabelRow}>
+                  <Text style={styles.specLabel}>GST (3%)</Text>
+                  <Ionicons name="information-circle-outline" size={13} color={C.green} />
+                </View>
+                <View style={styles.discountLabelRow}>
+                  <Text style={styles.strikeValue}>₹{Number(cartGst || cartDiscount).toLocaleString("en-IN")}</Text>
+                  <Text style={styles.specFree}>FREE</Text>
+                </View>
+              </TouchableOpacity>
+            ) : (
+              <>
+                <View style={styles.specRow}>
+                  <Text style={styles.specLabel}>GST (3%)</Text>
+                  <Text style={styles.specValue}>₹{Number(cartGst || 0).toLocaleString("en-IN")}</Text>
+                </View>
+                {cartDiscount > 0 && (
+                  <>
+                    <View style={styles.specDivider} />
+                    <TouchableOpacity
+                      style={styles.specRow}
+                      onPress={() => setShowGstModal(true)}
+                      activeOpacity={0.7}
+                      accessibilityRole="button"
+                      accessibilityHint="Shows discount details"
+                    >
+                      <View style={styles.discountLabelRow}>
+                        <Text style={styles.discountText}>Discount</Text>
+                        <Ionicons name="information-circle-outline" size={13} color={C.green} />
+                      </View>
+                      <Text style={styles.discountText}>-₹{Number(cartDiscount).toLocaleString("en-IN")}</Text>
+                    </TouchableOpacity>
+                  </>
+                )}
+              </>
+            )}
             <View style={styles.specDivider} />
 
             <View style={styles.specRow}>
               <Text style={styles.specLabel}>
-                Delivery{deliveryDistanceKm !== null ? ` (${deliveryDistanceKm} km)` : ""}
+                Delivery Fee{Number(deliveryDistanceKm) > 0 ? ` (${deliveryDistanceKm} km)` : ""}
               </Text>
-              <Text style={styles.specValue}>
-                ₹{Number(deliveryFee || 0).toLocaleString("en-IN")}
-              </Text>
+              {Number(deliveryFee) > 0 ? (
+                <Text style={styles.specValue}>
+                  ₹{Number(deliveryFee).toLocaleString("en-IN")}
+                </Text>
+              ) : (
+                <Text style={styles.specFree}>FREE</Text>
+              )}
             </View>
-            {ratePerKm !== null && deliveryDistanceKm !== null && (
+            {Number(deliveryFee) > 0 && ratePerKm !== null && deliveryDistanceKm !== null && (
               <Text style={styles.deliveryRateNote}>₹{ratePerKm}/km delivery rate</Text>
             )}
-            <View style={styles.specDivider} />
 
-            <View style={styles.specRow}>
-              <Text style={styles.specLabel}>Insurance</Text>
-              <Text style={styles.specValue}>Included</Text>
-            </View>
-            <View style={styles.specDivider} />
-
-            <View style={styles.specRow}>
-              <Text style={styles.specLabel}>Payment Method</Text>
-              <Text style={styles.specValue}>
-                "Online Payment"
-              </Text>
-            </View>
 
             <View style={styles.grandTotalRow}>
               <Text style={styles.grandTotalLabel}>Total</Text>
@@ -872,6 +976,15 @@ const PgCheckoutScreen = ({ navigation, route }) => {
           </View>
         </View>
       </View>
+
+      <GstWaiverModal
+        visible={showGstModal}
+        onClose={() => setShowGstModal(false)}
+        isSilver={isSilverCart}
+        gstPercentage={cartDiscountPct}
+        gstAmount={cartGst}
+        waiverAmount={cartDiscount}
+      />
     </PgLayout>
   );
 };
@@ -1136,6 +1249,9 @@ const styles = StyleSheet.create({
   specLabel: { fontSize: 13, color: C.navyLight },
   specValue: { fontSize: 13, fontWeight: "700", color: C.navy },
   specFree: { fontSize: 13, fontWeight: "600", color: C.green },
+  discountLabelRow: { flexDirection: "row", alignItems: "center", gap: 4 },
+  discountText: { fontSize: 13, fontWeight: "600", color: C.green },
+  strikeValue: { fontSize: 12, color: C.navyLight, textDecorationLine: "line-through" },
   deliveryRateNote: { fontSize: 10.5, color: C.navyLight, textAlign: "right", marginTop: -3, marginBottom: 6 },
   grandTotalRow: {
     flexDirection: "row",
