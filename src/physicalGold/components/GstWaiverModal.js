@@ -2,16 +2,17 @@ import React, { useEffect, useMemo, useRef } from "react";
 import { View, Text, StyleSheet, TouchableOpacity, Modal, Animated, Easing } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
+import { colors as themeColors } from "../theme";
 
 // ─── "100% GST Paid by OXYGOLD.AI" popup ────────────────────────────────────
 // When the backend returns a discount, it's the GST being waived — this
 // tells the customer their net tax is ₹0. Coloured header band + gift icon,
 // then a short message, a three-row breakdown and one button. Gold gets a
-// gold theme, Silver a violet one. Silver also has zero making charges, so
+// warm gold theme, Silver a charcoal one. Silver also has zero making charges, so
 // its popup says "Zero Making Charges + 100% GST" and adds a Making row.
 const THEMES = {
   gold: { header: ["#E0B43A", "#B8860B"], accent: "#B8860B", soft: "#FFF8E6" },
-  silver: { header: ["#503189", "#6D28D9"], accent: "#503189", soft: "#F4F0FA" },
+  silver: { header: [themeColors.primary, themeColors.chromeSoft], accent: themeColors.primary, soft: themeColors.primaryTint },
 };
 const GREEN = "#15803D";
 const fmt2 = (n) =>
@@ -21,7 +22,7 @@ const fmt2 = (n) =>
 // Coloured paper pieces pop out of the gift icon, fly up and outward, then
 // flutter down over the card and fade. Clipped to the card so it never
 // covers the rest of the screen.
-const CONFETTI_COLORS = ["#F59E0B", "#E53935", "#10B981", "#3B82F6", "#503189", "#503189", "#FACC15"];
+const CONFETTI_COLORS = ["#F59E0B", themeColors.danger, "#10B981", "#3B82F6", themeColors.primary, themeColors.primary, "#FACC15"];
 const CONFETTI_COUNT = 28;
 const BURST_ORIGIN_Y = 96; // centre of the gift icon = header's bottom edge
 
@@ -200,9 +201,9 @@ const GstWaiverModal = ({ visible, onClose, isSilver, gstPercentage, gstAmount, 
             </View>
 
             <TouchableOpacity onPress={onClose} activeOpacity={0.85} style={s.ctaWrap}>
-              <LinearGradient colors={t.header} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={s.cta}>
+              <View style={s.cta}>
                 <Text style={s.ctaText}>Awesome, Got it</Text>
-              </LinearGradient>
+              </View>
             </TouchableOpacity>
           </View>
 
@@ -230,11 +231,6 @@ const s = StyleSheet.create({
     backgroundColor: "#FFFFFF",
     borderRadius: 22,
     overflow: "hidden",
-    elevation: 12,
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 10 },
-    shadowOpacity: 0.25,
-    shadowRadius: 20,
   },
   header: { height: 96, alignItems: "center", justifyContent: "flex-end" },
   // Confetti layer covers the whole card, centred on the gift icon.
@@ -259,14 +255,9 @@ const s = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     marginBottom: -32,
-    elevation: 4,
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.15,
-    shadowRadius: 6,
   },
   body: { paddingHorizontal: 22, paddingTop: 42, paddingBottom: 20, alignItems: "center" },
-  title: { fontSize: 22, fontWeight: "600", color: "#333333", textAlign: "center" },
+  title: { fontSize: 22, fontWeight: "600", color: themeColors.text, textAlign: "center" },
   saved: { marginTop: 6, fontSize: 16, fontWeight: "700", color: GREEN, textAlign: "center" },
   message: { marginTop: 8, fontSize: 13, lineHeight: 19, color: "#555555", textAlign: "center" },
   metal: { fontWeight: "700" },
@@ -281,12 +272,12 @@ const s = StyleSheet.create({
   },
   row: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
   rowLabel: { fontSize: 13, color: "#555555" },
-  rowValue: { fontSize: 13, fontWeight: "500", color: "#333333" },
+  rowValue: { fontSize: 13, fontWeight: "500", color: themeColors.text },
   waiverLabel: { fontSize: 13, fontWeight: "500", color: GREEN },
   divider: { height: 1, backgroundColor: "rgba(0,0,0,0.08)" },
-  payLabel: { fontSize: 14, fontWeight: "700", color: "#333333" },
+  payLabel: { fontSize: 14, fontWeight: "700", color: themeColors.text },
   payValue: { fontSize: 16, fontWeight: "700", color: GREEN },
   ctaWrap: { alignSelf: "stretch", borderRadius: 14, overflow: "hidden" },
-  cta: { paddingVertical: 14, alignItems: "center" },
+  cta: { paddingVertical: 14, alignItems: "center", backgroundColor: themeColors.cta },
   ctaText: { color: "#FFFFFF", fontSize: 15, fontWeight: "600" },
 });

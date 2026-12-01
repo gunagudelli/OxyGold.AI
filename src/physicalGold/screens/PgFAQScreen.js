@@ -3,17 +3,18 @@ import { View, Text, StyleSheet, ScrollView, TouchableOpacity } from "react-nati
 import { Ionicons } from "@expo/vector-icons";
 import PgLayout from "../components/PgLayout";
 import FadeSlideIn from "../components/FadeSlideIn";
+import { colors as themeColors } from "../theme";
 
 const C = {
   bg: "#FFFFFF",
   card: "#FFFFFF",
-  gold: "#503189",
-  goldLight: "#F7F7F9",
-  navy: "#333333",
+  gold: themeColors.primary,
+  goldLight: themeColors.bgSubtle,
+  navy: themeColors.text,
   navyMid: "#555555",
-  navyLight: "#757575",
-  border: "#E0E0E0",
-  divider: "#EEEEF3",
+  navyLight: themeColors.textMuted,
+  border: themeColors.border,
+  divider: themeColors.divider,
 };
 
 const FAQS = [

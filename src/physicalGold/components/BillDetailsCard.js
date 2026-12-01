@@ -7,15 +7,16 @@ import { Ionicons } from "@expo/vector-icons";
 // savings pill.
 
 const C = {
-  text: "#333333",
+  text: themeColors.text,
   label: "#555555",
-  muted: "#757575",
+  muted: themeColors.textMuted,
   free: "#1F8A4C",
-  border: "#EEEEF3",
-  divider: "#EEEEF3",
+  border: themeColors.divider,
+  divider: themeColors.divider,
 };
 
 import { formatPercent } from "../utils/makingCharges";
+import { colors as themeColors } from "../theme";
 
 const inr = (n) => `₹${Number(n || 0).toLocaleString("en-IN")}`;
 // Grand total always shows paise (₹1,26,562.20) — display only.
@@ -117,12 +118,7 @@ const s = StyleSheet.create({
     backgroundColor: "#FFFFFF",
     borderRadius: 16,
     borderWidth: 1,
-    borderColor: "#ECEAF2",
-    shadowColor: "#2A1F4A",
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.05,
-    shadowRadius: 8,
-    elevation: 1,
+    borderColor: themeColors.divider,
   },
   title: { fontSize: 15, fontWeight: "600", color: C.text, marginBottom: 10 },
   row: { flexDirection: "row", alignItems: "center", paddingVertical: 7 },

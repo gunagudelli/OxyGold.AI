@@ -38,6 +38,7 @@ import {
 import { performanceMonitor } from "../../utils/performanceMonitor";
 import { useApiCall } from "../../hooks/useApiCall";
 import { withPrice } from "../utils/productPrice";
+import { colors as themeColors } from "../theme";
 
 const { width: SW, height: SH } = Dimensions.get("window");
 
@@ -45,21 +46,21 @@ const { width: SW, height: SH } = Dimensions.get("window");
 const C = {
   bg: "#FFFFFF",
   card: "#FFFFFF",
-  gold: "#503189",
-  goldLight: "#F7F7F9",
-  goldMid: "#8A73B8",
-  goldDim: "rgba(80,49,137,0.10)",
-  navy: "#333333",
+  gold: themeColors.primary,
+  goldLight: themeColors.bgSubtle,
+  goldMid: themeColors.primaryLight,
+  goldDim: "rgba(118,81,13,0.10)",
+  navy: themeColors.text,
   navyMid: "#555555",
-  navyLight: "#757575",
+  navyLight: themeColors.textMuted,
   green: "#15803D",
   greenDark: "#15803D",
   greenLight: "#EAF8F1",
-  red: "#E53935",
-  redDark: "#E53935",
+  red: themeColors.danger,
+  redDark: themeColors.danger,
   redLight: "#FDECEA",
-  border: "#E0E0E0",
-  divider: "#EEEEF3",
+  border: themeColors.border,
+  divider: themeColors.divider,
 };
 
 const ALL_VIEWS = [
@@ -408,7 +409,6 @@ const PgProductDetailsScreen = ({ navigation, route }) => {
       openGuestSheet();
       return false;
     }
-    const t0 = Date.now();
     setCartLoading(true);
     setCartMsg({ text: "", type: "" });
     try {
@@ -421,26 +421,18 @@ const PgProductDetailsScreen = ({ navigation, route }) => {
         .catch(() => {});
       return true;
     } catch (e) {
-      setTimeout(
-        () => {
-          if (/complete your profile/i.test(e?.message || "")) {
-            showCartActionError(e, navigation);
-          } else {
-            setCartMsg({
-              text: e?.message || "Could not add to cart. Try again.",
-              type: "error",
-            });
-            setTimeout(() => setCartMsg({ text: "", type: "" }), 4000);
-          }
-        },
-        Math.max(0, 700 - (Date.now() - t0)),
-      );
+      if (/complete your profile/i.test(e?.message || "")) {
+        showCartActionError(e, navigation);
+      } else {
+        setCartMsg({
+          text: e?.message || "Could not add to cart. Try again.",
+          type: "error",
+        });
+        setTimeout(() => setCartMsg({ text: "", type: "" }), 4000);
+      }
       return false;
     } finally {
-      setTimeout(
-        () => setCartLoading(false),
-        Math.max(0, 700 - (Date.now() - t0)),
-      );
+      setCartLoading(false);
     }
   };
 
@@ -566,7 +558,7 @@ const PgProductDetailsScreen = ({ navigation, route }) => {
             onPress={() => navigation.goBack()}
             activeOpacity={0.85}
           >
-            <Ionicons name="arrow-back" size={15} color="#333333" style={{ marginRight: 6 }} />
+            <Ionicons name="arrow-back" size={15} color={themeColors.text} style={{ marginRight: 6 }} />
             <Text style={s.emptyBtnText}>Go Back</Text>
           </TouchableOpacity>
         </View>
@@ -645,7 +637,7 @@ const PgProductDetailsScreen = ({ navigation, route }) => {
               hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
               activeOpacity={0.8}
             >
-              <Ionicons name="share-social-outline" size={20} color="#503189" />
+              <Ionicons name="share-social-outline" size={20} color={themeColors.primary} />
             </TouchableOpacity>
 
             {/* Image */}
@@ -1063,6 +1055,8 @@ const PgProductDetailsScreen = ({ navigation, route }) => {
             <View style={s.footerActions}>
               <PgActionButton
                 size="lg"
+                variant="outline"
+                icon={cartQuantity > 0 ? "checkmark-circle-outline" : "cart-outline"}
                 label={cartQuantity > 0 ? `In Cart (${cartQuantity})` : "Add to Cart"}
                 onPress={cartQuantity > 0 ? () => navigation.navigate("PgCart") : handleAddToCart}
                 disabled={!selectedVariant || buyNowLoading}
@@ -1071,7 +1065,7 @@ const PgProductDetailsScreen = ({ navigation, route }) => {
 
               <PgActionButton
                 size="lg"
-                variant="cta"
+                icon="bag-handle"
                 label="Buy Now"
                 onPress={handleBuyNow}
                 disabled={!selectedVariant || cartLoading}
@@ -1253,13 +1247,13 @@ const s = StyleSheet.create({
     position: "absolute",
     top: 14,
     right: 14,
-    backgroundColor: C.redDark,
+    backgroundColor: themeColors.offerBg,
     borderRadius: 8,
     paddingHorizontal: 9,
     paddingVertical: 6,
     zIndex: 4,
   },
-  badgeOfferText: { fontSize: 11, fontWeight: "600", color: "#fff" },
+  badgeOfferText: { fontSize: 11, fontWeight: "700", color: themeColors.offer },
 
   // Arrows — circular translucent-white buttons so they stay visible over
   // any image content now that the hero is full-bleed.
@@ -1274,11 +1268,6 @@ const s = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     zIndex: 5,
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.15,
-    shadowRadius: 3,
-    elevation: 3,
   },
   arrowLeft: { left: 12 },
   arrowRight: { right: 12 },
@@ -1295,11 +1284,6 @@ const s = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     zIndex: 5,
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.15,
-    shadowRadius: 3,
-    elevation: 3,
   },
 
   // Dots
@@ -1314,7 +1298,7 @@ const s = StyleSheet.create({
     width: 5,
     height: 5,
     borderRadius: 3,
-    backgroundColor: "#E0E0E0",
+    backgroundColor: themeColors.border,
   },
   dotActive: { width: 16, backgroundColor: C.gold },
 
@@ -1339,7 +1323,7 @@ const s = StyleSheet.create({
   coinLine: {
     width: 44,
     height: 1,
-    backgroundColor: "rgba(80,49,137,0.3)",
+    backgroundColor: "rgba(118,81,13,0.3)",
     marginVertical: 4,
   },
   coinSub: { fontSize: 10, fontWeight: "500", color: C.gold },
@@ -1364,7 +1348,7 @@ const s = StyleSheet.create({
   priceValue: {
     fontSize: 24,
     fontWeight: "700",
-    color: C.green,
+    color: themeColors.text,
     letterSpacing: -0.5,
   },
   priceStrikeRow: {
@@ -1375,17 +1359,17 @@ const s = StyleSheet.create({
   },
   priceStrike: {
     fontSize: 13,
-    color: C.red,
+    color: themeColors.textMuted,
     textDecorationLine: "line-through",
     fontWeight: "500",
   },
   discPill: {
-    backgroundColor: C.goldLight,
+    backgroundColor: themeColors.offerBg,
     borderRadius: 6,
     paddingHorizontal: 6,
     paddingVertical: 2,
   },
-  discPillText: { fontSize: 10, fontWeight: "600", color: C.navy },
+  discPillText: { fontSize: 10, fontWeight: "600", color: themeColors.offer },
 
   // ── Trust icons strip ──────────────────────────────────────────────────────
   trustGrid: {
@@ -1487,7 +1471,7 @@ const s = StyleSheet.create({
     width: "100%",
     aspectRatio: 1,
     borderRadius: 12,
-    backgroundColor: "#F7F7F9",
+    backgroundColor: themeColors.bgSubtle,
     overflow: "hidden",
     marginBottom: 6,
   },
@@ -1497,7 +1481,7 @@ const s = StyleSheet.create({
     height: "100%",
     justifyContent: "center",
     alignItems: "center",
-    backgroundColor: "rgba(80,49,137,0.06)",
+    backgroundColor: "rgba(118,81,13,0.06)",
   },
   similarName: {
     fontSize: 12,
@@ -1658,15 +1642,10 @@ const s = StyleSheet.create({
 
   // ── Footer ────────────────────────────────────────────────────────────────
   footer: {
-    backgroundColor: "#fff",
+    backgroundColor: themeColors.footerBg,
     borderTopWidth: 1,
     borderTopColor: C.border,
     paddingBottom: 24,
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: -2 },
-    shadowOpacity: 0.05,
-    shadowRadius: 5,
-    elevation: 4,
   },
   footerPriceRow: {
     flexDirection: "row",
@@ -1684,7 +1663,7 @@ const s = StyleSheet.create({
   footerPrice: {
     fontSize: 20,
     fontWeight: "700",
-    color: C.green,
+    color: C.navy,
     letterSpacing: -0.5,
   },
 
@@ -1752,7 +1731,7 @@ const s = StyleSheet.create({
     paddingHorizontal: 28,
     paddingVertical: 13,
   },
-  emptyBtnText: { fontSize: 14, fontWeight: "500", color: "#333333" },
+  emptyBtnText: { fontSize: 14, fontWeight: "500", color: themeColors.text },
 
   // ── Fullscreen Modal ──────────────────────────────────────────────────────
   modal: {

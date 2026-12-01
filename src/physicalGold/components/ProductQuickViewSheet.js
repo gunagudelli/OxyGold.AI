@@ -1,3 +1,4 @@
+import { GoldFill, GOLD, GOLD_DARK } from "./PgActionButton";
 import React, { useEffect, useState } from "react";
 import {
   View,
@@ -12,19 +13,20 @@ import {
 import { Ionicons } from "@expo/vector-icons";
 import { getProductVariants, getProductImages, getVariantPriceBreakup } from "../api/physicalGoldApi";
 import { resolveImageUrl } from "../utils/resolveImageUrl";
+import { colors as themeColors } from "../theme";
 
 // ─── Product quick view (Home) ──────────────────────────────────────────────
 // Bottom sheet opened by tapping a product card on Home: image, name, weight
 // options, price, GST note and Buy Now — without leaving Home. "View Full
 // Details" still goes to the full Product Details screen.
 const C = {
-  navy: "#333333",
+  navy: themeColors.text,
   grey: "#6B6B6B",
-  line: "#EEEEF3",
+  line: themeColors.divider,
   gold: "#B8860B",
-  violet: "#503189",
+  violet: themeColors.primary,
   green: "#15803D",
-  accent: "#503189",
+  accent: themeColors.primary,
 };
 const fmt = (n) => Number(n || 0).toLocaleString("en-IN", { maximumFractionDigits: 2 });
 
@@ -201,6 +203,7 @@ const ProductQuickViewSheet = ({ visible, product, onClose, onBuyNow, buyingNow,
               onPress={() => onBuyNow?.(product, { id: selected.id, weight: selected.weight })}
               activeOpacity={0.85}
             >
+              <GoldFill />
               {buyingNow ? (
                 <ActivityIndicator size="small" color="#FFFFFF" />
               ) : (
@@ -225,7 +228,7 @@ const s = StyleSheet.create({
     maxHeight: "85%",
     paddingTop: 8,
   },
-  handle: { alignSelf: "center", width: 40, height: 4, borderRadius: 2, backgroundColor: "#E0E0E0" },
+  handle: { alignSelf: "center", width: 40, height: 4, borderRadius: 2, backgroundColor: themeColors.border },
   close: {
     position: "absolute",
     top: 12,
@@ -234,7 +237,7 @@ const s = StyleSheet.create({
     width: 32,
     height: 32,
     borderRadius: 16,
-    backgroundColor: "#F7F7F9",
+    backgroundColor: themeColors.bgSubtle,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -242,7 +245,7 @@ const s = StyleSheet.create({
   imageBox: {
     height: 200,
     borderRadius: 16,
-    backgroundColor: "#F7F7F9",
+    backgroundColor: themeColors.bgSubtle,
     alignItems: "center",
     justifyContent: "center",
     overflow: "hidden",
@@ -252,12 +255,12 @@ const s = StyleSheet.create({
     position: "absolute",
     top: 10,
     left: 10,
-    backgroundColor: "#D84315",
+    backgroundColor: themeColors.offerBg,
     borderRadius: 6,
     paddingHorizontal: 8,
     paddingVertical: 3,
   },
-  offBadgeText: { color: "#FFFFFF", fontSize: 11, fontWeight: "700" },
+  offBadgeText: { color: themeColors.offer, fontSize: 11, fontWeight: "700" },
   name: { marginTop: 14, fontSize: 18, fontWeight: "500", color: C.navy },
   purity: { marginTop: 3, fontSize: 13, fontWeight: "600" },
   priceRow: { flexDirection: "row", alignItems: "baseline", gap: 8, marginTop: 10 },
@@ -301,18 +304,20 @@ const s = StyleSheet.create({
   detailsBtn: {
     flex: 1,
     height: 48,
-    borderRadius: 12,
-    borderWidth: 1.3,
-    borderColor: C.accent,
+    borderRadius: 14,
+    borderWidth: 1.5,
+    borderColor: GOLD,
+    backgroundColor: "#FFFFFF",
     alignItems: "center",
     justifyContent: "center",
   },
-  detailsBtnText: { fontSize: 14, fontWeight: "600", color: C.accent },
+  detailsBtnText: { fontSize: 14, fontWeight: "600", color: GOLD_DARK },
   buyBtn: {
     flex: 1,
     height: 48,
-    borderRadius: 12,
-    backgroundColor: C.accent,
+    borderRadius: 14,
+    backgroundColor: GOLD_DARK,
+    overflow: "hidden",
     alignItems: "center",
     justifyContent: "center",
   },

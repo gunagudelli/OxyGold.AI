@@ -32,17 +32,18 @@ import {
 } from "../api/physicalGoldApi";
 import { debounce } from "../../utils/debounce";
 import { withPrice } from "../utils/productPrice";
+import { colors as themeColors } from "../theme";
 
 const C = {
   bg: "#FFFFFF",
   bgCard: "#FFFFFF",
-  gold: "#503189",
-  goldBright: "#8A73B8",
-  goldText: "#503189",
-  textPrimary: "#333333",
-  textSecondary: "#757575",
+  gold: themeColors.primary,
+  goldBright: themeColors.primaryLight,
+  goldText: themeColors.primary,
+  textPrimary: themeColors.text,
+  textSecondary: themeColors.textMuted,
   textMuted: "#9E9E9E",
-  border: "#E0E0E0",
+  border: themeColors.border,
 };
 
 const PgSearchScreen = ({ navigation }) => {
@@ -579,9 +580,9 @@ const styles = StyleSheet.create({
     width: 44,
     height: 44,
     borderRadius: 12,
-    backgroundColor: "rgba(80,49,137,0.08)",
+    backgroundColor: "rgba(118,81,13,0.08)",
     borderWidth: 1,
-    borderColor: "rgba(80,49,137,0.20)",
+    borderColor: "rgba(118,81,13,0.20)",
     justifyContent: "center",
     alignItems: "center",
   },
@@ -698,7 +699,7 @@ const styles = StyleSheet.create({
     borderColor: C.border,
   },
   sortOptionActive: {
-    backgroundColor: "rgba(80,49,137,0.08)",
+    backgroundColor: "rgba(118,81,13,0.08)",
     borderColor: C.gold,
   },
   sortOptionText: {
@@ -723,7 +724,7 @@ const styles = StyleSheet.create({
     borderColor: C.border,
   },
   purityChipActive: {
-    backgroundColor: "rgba(80,49,137,0.08)",
+    backgroundColor: "rgba(118,81,13,0.08)",
     borderColor: C.gold,
   },
   purityChipText: {

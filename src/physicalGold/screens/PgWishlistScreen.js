@@ -30,21 +30,22 @@ import {
   getCart,
 } from "../api/physicalGoldApi";
 import { resolveImageUrl } from "../utils/resolveImageUrl";
+import { colors as themeColors } from "../theme";
 
 const C = {
   bg: "#FFFFFF",
   card: "#FFFFFF",
-  gold: "#503189",
-  goldBright: "#8A73B8",
-  goldMuted: "rgba(80,49,137,0.10)",
-  goldBorder: "rgba(80,49,137,0.20)",
-  goldText: "#503189",
-  textPrimary: "#333333",
-  textSecondary: "#757575",
+  gold: themeColors.primary,
+  goldBright: themeColors.primaryLight,
+  goldMuted: "rgba(118,81,13,0.10)",
+  goldBorder: "rgba(118,81,13,0.20)",
+  goldText: themeColors.primary,
+  textPrimary: themeColors.text,
+  textSecondary: themeColors.textMuted,
   textMuted: "#9E9E9E",
-  border: "#E0E0E0",
+  border: themeColors.border,
   green: "#1F8A4C",
-  red: "#E53935",
+  red: themeColors.danger,
 };
 
 // ─── Resolve all possible field variations from API ───────────────────────────
@@ -143,8 +144,8 @@ const WishlistCard = React.memo(({ raw, onRemove, onAddToCart, onGoToCart, onVie
           activeOpacity={0.75}
         >
           {removing
-            ? <ActivityIndicator size="small" color={C.red} />
-            : <Ionicons name="heart" size={16} color={C.red} />
+            ? <ActivityIndicator size="small" color={themeColors.wishlist} />
+            : <Ionicons name="heart" size={16} color={themeColors.wishlist} />
           }
         </TouchableOpacity>
       </View>
@@ -188,6 +189,7 @@ const WishlistCard = React.memo(({ raw, onRemove, onAddToCart, onGoToCart, onVie
         ) : (
           <PgActionButton
             label="Add to Cart"
+            icon="cart-outline"
             onPress={() => onAddToCart(raw, item)}
             disabled={removing}
             loading={addingCart}
@@ -219,17 +221,20 @@ const PgWishlistScreen = ({ navigation }) => {
   useFocusEffect(
     useCallback(() => {
       if (!userId) return;
+      let active = true;
       setLoading(true);
       getWishlist(userId)
         .then((data) => {
+          if (!active) return;
           setItems(data || []);
           dispatch(setWishlistCount(data?.length || 0));
         })
-        .catch(() => setItems([]))
-        .finally(() => setLoading(false));
+        .catch(() => { if (active) setItems([]); })
+        .finally(() => { if (active) setLoading(false); });
 
       refreshCart();
-    }, [userId, dispatch]),
+      return () => { active = false; };
+    }, [userId, dispatch, refreshCart]),
   );
 
   // useCallback + stable references passed straight to WishlistCard below
@@ -315,7 +320,7 @@ const PgWishlistScreen = ({ navigation }) => {
   if (loading) {
     return (
       <PgLayout title="My Wishlist" showBack onBack={() => navigation.goBack()}>
-        <PgLoader />
+        <PgLoader label="Loading wishlist…" />
       </PgLayout>
     );
   }
@@ -434,12 +439,7 @@ const s = StyleSheet.create({
     borderRadius: 14,
     overflow: "hidden",
     borderWidth: 1,
-    borderColor: "#EEE8E0",
-    shadowColor: "#2A1F4A",
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.06,
-    shadowRadius: 6,
-    elevation: 2,
+    borderColor: themeColors.border,
   },
 
   // ── Image — white square, "contain" so every product sits the same size ──
@@ -463,12 +463,12 @@ const s = StyleSheet.create({
     position: "absolute",
     top: 8,
     left: 8,
-    backgroundColor: "#D84315", // orange-red, same as ProductCard
+    backgroundColor: themeColors.offerBg,
     borderRadius: 6,
     paddingHorizontal: 6,
     paddingVertical: 3,
   },
-  offBadgeText: { fontSize: 10, fontWeight: "700", color: "#FFFFFF", letterSpacing: 0.2 },
+  offBadgeText: { fontSize: 10, fontWeight: "700", color: themeColors.offer, letterSpacing: 0.2 },
 
   heartBtn: {
     position: "absolute",
@@ -478,13 +478,10 @@ const s = StyleSheet.create({
     height: 28,
     borderRadius: 14,
     backgroundColor: "#FFFFFF",
+    borderWidth: 1,
+    borderColor: themeColors.border,
     justifyContent: "center",
     alignItems: "center",
-    shadowColor: "rgba(34,30,28,0.18)",
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 1,
-    shadowRadius: 3,
-    elevation: 2,
   },
 
   // ── Info ─────────────────────────────────────────────────────────────────────
@@ -495,11 +492,11 @@ const s = StyleSheet.create({
   metaText: { fontSize: 10, fontWeight: "500", color: "#8B5A2B" },
   priceBlock: { flex: 1, justifyContent: "flex-end", marginTop: 8 },
   priceRow: { flexDirection: "row", alignItems: "baseline", gap: 1 },
-  priceRupee: { fontSize: 11, fontWeight: "600", color: "#15803D" },
-  priceAmount: { fontSize: 15, fontWeight: "700", color: "#15803D", lineHeight: 19, flexShrink: 1 },
+  priceRupee: { fontSize: 11, fontWeight: "600", color: themeColors.text },
+  priceAmount: { fontSize: 15, fontWeight: "700", color: themeColors.text, lineHeight: 19, flexShrink: 1 },
   priceStrike: {
     fontSize: 11,
-    color: "#E53935",
+    color: themeColors.textMuted,
     textDecorationLine: "line-through",
     fontWeight: "500",
     marginLeft: 6,
@@ -530,11 +527,6 @@ const s = StyleSheet.create({
     borderRadius: 14,
     paddingHorizontal: 28,
     paddingVertical: 13,
-    shadowColor: C.gold,
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.3,
-    shadowRadius: 6,
-    elevation: 4,
   },
   browseBtnText: { fontSize: 13, fontWeight: "700", color: "#fff" },
 });

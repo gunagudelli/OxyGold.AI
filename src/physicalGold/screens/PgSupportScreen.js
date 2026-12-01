@@ -25,19 +25,20 @@ import {
   cancelQuery,
   uploadQueryScreenshot,
 } from "../api/physicalGoldApi";
+import { colors as themeColors } from "../theme";
 
 const C = {
   bg: "#FFFFFF",
   card: "#FFFFFF",
-  gold: "#503189",
-  goldLight: "#F7F7F9",
-  goldTint: "rgba(80,49,137,0.08)",
-  navy: "#333333",
+  gold: themeColors.primary,
+  goldLight: themeColors.bgSubtle,
+  goldTint: "rgba(118,81,13,0.08)",
+  navy: themeColors.text,
   navyMid: "#555555",
-  navyLight: "#757575",
-  border: "#E0E0E0",
-  divider: "#EEEEF3",
-  danger: "#E53935",
+  navyLight: themeColors.textMuted,
+  border: themeColors.border,
+  divider: themeColors.divider,
+  danger: themeColors.danger,
   dangerTint: "rgba(192,57,43,0.08)",
   warn: "#B8860B",
   warnTint: "rgba(184,134,11,0.10)",
@@ -328,7 +329,7 @@ const PgSupportScreen = ({ navigation }) => {
           </View>
 
           {loading ? (
-            <PgLoader />
+            <PgLoader label="Loading support tickets…" fullscreen={false} />
           ) : tickets.length === 0 ? (
             <View style={styles.emptyBox}>
               <Ionicons name="headset-outline" size={32} color={C.navyLight} />
@@ -397,7 +398,7 @@ const styles = StyleSheet.create({
     flexDirection: "row", backgroundColor: C.goldLight, borderRadius: 10, padding: 3, marginBottom: 14,
   },
   tab: { flex: 1, alignItems: "center", paddingVertical: 8, borderRadius: 8 },
-  tabActive: { backgroundColor: "#fff", shadowColor: "#000", shadowOpacity: 0.06, shadowRadius: 3, shadowOffset: { width: 0, height: 1 }, elevation: 1 },
+  tabActive: { backgroundColor: "#fff", },
   tabText: { fontSize: 12, fontWeight: "600", color: C.navyLight },
   tabTextActive: { color: C.navy },
 

@@ -9,6 +9,7 @@ import {
   TouchableOpacity,
   ActivityIndicator,
 } from 'react-native';
+import { colors as themeColors } from "../theme";
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
@@ -159,7 +160,7 @@ const ProductImageSlider = ({ images, containerHeight = 280 }) => {
 const styles = StyleSheet.create({
   hero: {
     width: '100%',
-    backgroundColor: '#F7F7F9',
+    backgroundColor: themeColors.bgSubtle,
     borderRadius: 0,
     overflow: 'hidden',
     position: 'relative',
@@ -171,7 +172,7 @@ const styles = StyleSheet.create({
     height: '100%',
     justifyContent: 'center',
     alignItems: 'center',
-    backgroundColor: '#F7F7F9',
+    backgroundColor: themeColors.bgSubtle,
   },
 
   image: {
@@ -195,18 +196,18 @@ const styles = StyleSheet.create({
     width: 8,
     height: 8,
     borderRadius: 4,
-    backgroundColor: 'rgba(80,49,137, 0.3)',
+    backgroundColor: 'rgba(118,81,13, 0.3)',
   },
 
   dotActive: {
     width: 24,
     height: 8,
     borderRadius: 4,
-    backgroundColor: '#503189',
+    backgroundColor: themeColors.primary,
   },
 
   dotInactive: {
-    backgroundColor: 'rgba(80,49,137, 0.25)',
+    backgroundColor: 'rgba(118,81,13, 0.25)',
   },
 
   // Image counter
@@ -233,14 +234,14 @@ const styles = StyleSheet.create({
     height: '100%',
     justifyContent: 'center',
     alignItems: 'center',
-    backgroundColor: '#F7F7F9',
+    backgroundColor: themeColors.bgSubtle,
   },
 
   errorIconBox: {
     width: 80,
     height: 80,
     borderRadius: 40,
-    backgroundColor: '#F7F7F9',
+    backgroundColor: themeColors.bgSubtle,
     justifyContent: 'center',
     alignItems: 'center',
     borderWidth: 1,
@@ -256,7 +257,7 @@ const styles = StyleSheet.create({
     height: '100%',
     justifyContent: 'center',
     alignItems: 'center',
-    backgroundColor: '#F7F7F9',
+    backgroundColor: themeColors.bgSubtle,
   },
 
   noImageIcon: {

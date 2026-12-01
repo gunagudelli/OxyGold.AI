@@ -4,6 +4,7 @@
  * Production-ready with proper styling and error handling
  */
 
+import { GoldFill, GOLD_DARK } from '../components/PgActionButton';
 import React, { useState } from 'react';
 import {
   View, Text, ScrollView, StyleSheet, TouchableOpacity,
@@ -14,6 +15,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { PG_HEADER_GRADIENT } from '../constants/physicalGoldColors';
 import FadeSlideIn from '../components/FadeSlideIn';
+import { colors as themeColors } from "../theme";
 
 const PgPaymentMethodScreen = ({ navigation, route }) => {
   const { userId, accessToken, cartTotal, cartItems } = route?.params || {};
@@ -27,7 +29,7 @@ const PgPaymentMethodScreen = ({ navigation, route }) => {
       name: 'UPI Payment',
       description: 'Pay using UPI via Cashfree',
       icon: 'phone-portrait-outline',
-      color: '#4F46E5',
+      color: themeColors.primary,
       badge: 'Recommended',
     },
     {
@@ -69,7 +71,6 @@ const PgPaymentMethodScreen = ({ navigation, route }) => {
     <SafeAreaView style={styles.root} edges={['bottom', 'left', 'right']}>
       <StatusBar barStyle="light-content" backgroundColor={PG_HEADER_GRADIENT[0]} />
 
-      {/* Header — same purple gradient as every other screen's header */}
       <LinearGradient
         colors={PG_HEADER_GRADIENT}
         style={[styles.header, { paddingTop: insets.top + 12 }]}
@@ -150,7 +151,7 @@ const PgPaymentMethodScreen = ({ navigation, route }) => {
 
         {/* Info Box */}
         <View style={styles.infoBox}>
-          <Ionicons name="information-circle" size={20} color="#503189" />
+          <Ionicons name="information-circle" size={20} color={themeColors.primary} />
           <Text style={styles.infoText}>
             Your payment is secure and encrypted. We accept all major payment methods.
           </Text>
@@ -172,6 +173,7 @@ const PgPaymentMethodScreen = ({ navigation, route }) => {
           disabled={loading}
           activeOpacity={0.85}
         >
+          <GoldFill />
           {loading ? (
             <ActivityIndicator color="#fff" size="small" />
           ) : (
@@ -203,7 +205,7 @@ const styles = StyleSheet.create({
     padding: 16,
     marginBottom: 24,
     borderWidth: 1,
-    borderColor: '#E0E0E0',
+    borderColor: themeColors.border,
   },
   summaryRow: {
     flexDirection: 'row',
@@ -211,11 +213,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginBottom: 12,
   },
-  summaryLabel: { fontSize: 13, color: '#757575', fontWeight: '500' },
-  summaryValue: { fontSize: 14, fontWeight: '600', color: '#333333' },
+  summaryLabel: { fontSize: 13, color: themeColors.textMuted, fontWeight: '500' },
+  summaryValue: { fontSize: 14, fontWeight: '600', color: themeColors.text },
 
   methodsContainer: { marginBottom: 24 },
-  methodsTitle: { fontSize: 16, fontWeight: '600', color: '#333333', marginBottom: 14 },
+  methodsTitle: { fontSize: 16, fontWeight: '600', color: themeColors.text, marginBottom: 14 },
 
   methodCard: {
     backgroundColor: '#fff',
@@ -223,14 +225,14 @@ const styles = StyleSheet.create({
     padding: 16,
     marginBottom: 12,
     borderWidth: 1.5,
-    borderColor: '#E0E0E0',
+    borderColor: themeColors.border,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
   },
   methodCardActive: {
-    borderColor: '#503189',
-    backgroundColor: '#F7F7F9',
+    borderColor: themeColors.primary,
+    backgroundColor: themeColors.bgSubtle,
   },
 
   methodLeft: {
@@ -254,7 +256,7 @@ const styles = StyleSheet.create({
     gap: 8,
     marginBottom: 4,
   },
-  methodName: { fontSize: 15, fontWeight: '600', color: '#333333' },
+  methodName: { fontSize: 15, fontWeight: '600', color: themeColors.text },
   badge: {
     backgroundColor: '#EAF8F1',
     borderRadius: 4,
@@ -262,37 +264,37 @@ const styles = StyleSheet.create({
     paddingVertical: 2,
   },
   badgeText: { fontSize: 10, color: '#1F8A4C', fontWeight: '500' },
-  methodDescription: { fontSize: 12, color: '#757575' },
+  methodDescription: { fontSize: 12, color: themeColors.textMuted },
 
   radioButton: {
     width: 20,
     height: 20,
     borderRadius: 10,
     borderWidth: 2,
-    borderColor: '#E0E0E0',
+    borderColor: themeColors.border,
     justifyContent: 'center',
     alignItems: 'center',
   },
   radioButtonActive: {
-    borderColor: '#503189',
+    borderColor: themeColors.primary,
   },
   radioDot: {
     width: 10,
     height: 10,
     borderRadius: 5,
-    backgroundColor: '#503189',
+    backgroundColor: themeColors.primary,
   },
 
   infoBox: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#F7F7F9',
+    backgroundColor: themeColors.bgSubtle,
     borderRadius: 8,
     padding: 12,
     marginBottom: 12,
     gap: 10,
   },
-  infoText: { fontSize: 12, color: '#757575', flex: 1, lineHeight: 16 },
+  infoText: { fontSize: 12, color: themeColors.textMuted, flex: 1, lineHeight: 16 },
 
   securityBadge: {
     flexDirection: 'row',
@@ -310,16 +312,17 @@ const styles = StyleSheet.create({
     bottom: 0,
     left: 0,
     right: 0,
-    backgroundColor: '#fff',
+    backgroundColor: themeColors.footerBg,
     borderTopWidth: 1,
-    borderTopColor: '#E0E0E0',
+    borderTopColor: themeColors.border,
     paddingHorizontal: 16,
     paddingVertical: 12,
   },
   continueBtn: {
-    backgroundColor: '#503189',
+    backgroundColor: GOLD_DARK,
+    overflow: 'hidden',
     paddingVertical: 16,
-    borderRadius: 12,
+    borderRadius: 14,
     justifyContent: 'center',
     alignItems: 'center',
   },

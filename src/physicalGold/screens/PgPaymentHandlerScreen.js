@@ -29,17 +29,18 @@ import {
   generateInvoice,
   getInvoicePdfUrl,
 } from "../api/physicalGoldApi";
+import { colors as themeColors } from "../theme";
 
 const C = {
   bg: "#FFFFFF",
   card: "#FFFFFF",
-  gold: "#503189",
-  navy: "#333333",
-  navyLight: "#757575",
+  gold: themeColors.primary,
+  navy: themeColors.text,
+  navyLight: themeColors.textMuted,
   textMuted: "#9E9E9E",
-  border: "#E0E0E0",
+  border: themeColors.border,
   green: "#1F8A4C",
-  red: "#E53935",
+  red: themeColors.danger,
 };
 
 const PgPaymentHandlerScreen = ({ navigation, route }) => {
@@ -59,6 +60,7 @@ const PgPaymentHandlerScreen = ({ navigation, route }) => {
   const [loading, setLoading] = useState(false);
   const [status, setStatus] = useState(null); // null | 'success' | 'failed'
   const [invoiceUrl, setInvoiceUrl] = useState(null);
+  const isPending = loading || status === null;
 
   const spinAnim = useRef(new Animated.Value(0)).current;
   const pulseAnim = useRef(new Animated.Value(1)).current;
@@ -66,21 +68,22 @@ const PgPaymentHandlerScreen = ({ navigation, route }) => {
 
   // Prevent back button during payment
   useEffect(() => {
-    const sub = BackHandler.addEventListener("hardwareBackPress", () => true);
+    const sub = BackHandler.addEventListener("hardwareBackPress", () => navigation.isFocused());
     return () => sub.remove();
-  }, []);
+  }, [navigation]);
 
   // Animations
   useEffect(() => {
-    Animated.loop(
+    if (!isPending) return;
+    const rotation = Animated.loop(
       Animated.timing(spinAnim, {
         toValue: 1,
         duration: 1200,
         easing: Easing.linear,
         useNativeDriver: true, isInteraction: false,
       }),
-    ).start();
-    Animated.loop(
+    );
+    const pulse = Animated.loop(
       Animated.sequence([
         Animated.timing(pulseAnim, {
           toValue: 1.12,
@@ -93,8 +96,14 @@ const PgPaymentHandlerScreen = ({ navigation, route }) => {
           useNativeDriver: true, isInteraction: false,
         }),
       ]),
-    ).start();
-  }, []);
+    );
+    rotation.start();
+    pulse.start();
+    return () => {
+      rotation.stop();
+      pulse.stop();
+    };
+  }, [isPending, spinAnim, pulseAnim]);
 
   // Start payment flow on mount
   useEffect(() => {
@@ -305,7 +314,7 @@ const PgPaymentHandlerScreen = ({ navigation, route }) => {
   };
 
   // ── Loading view (during verification) ──────────────────────────────────
-  if (loading || status === null) {
+  if (isPending) {
     const spin = spinAnim.interpolate({
       inputRange: [0, 1],
       outputRange: ["0deg", "360deg"],
@@ -323,7 +332,7 @@ const PgPaymentHandlerScreen = ({ navigation, route }) => {
               <View style={styles.spinnerArc} />
             </Animated.View>
             <View style={styles.spinnerInner}>
-              <Ionicons name="card" size={32} color="#503189" />
+              <Ionicons name="card" size={32} color={themeColors.primary} />
             </View>
           </Animated.View>
           <Text style={styles.processingTitle}>Processing Payment</Text>
@@ -423,7 +432,7 @@ const PgPaymentHandlerScreen = ({ navigation, route }) => {
       <SafeAreaView style={styles.root}>
         <StatusBar barStyle="dark-content" backgroundColor={C.bg} />
         <View style={styles.centerContainer}>
-          <Ionicons name="close-circle" size={80} color="#E53935" />
+          <Ionicons name="close-circle" size={80} color={themeColors.danger} />
           <Text style={styles.failedTitle}>Payment Failed</Text>
           <Text style={styles.failedSubtitle}>
             Unable to process your payment
@@ -490,15 +499,15 @@ const styles = StyleSheet.create({
     borderWidth: 4,
     borderColor: "transparent",
     borderTopColor: C.gold,
-    borderRightColor: "rgba(80,49,137,0.25)",
+    borderRightColor: "rgba(118,81,13,0.25)",
   },
   spinnerInner: {
     width: 80,
     height: 80,
     borderRadius: 40,
-    backgroundColor: "rgba(80,49,137,0.08)",
+    backgroundColor: "rgba(118,81,13,0.08)",
     borderWidth: 1,
-    borderColor: "rgba(80,49,137,0.20)",
+    borderColor: "rgba(118,81,13,0.20)",
     justifyContent: "center",
     alignItems: "center",
   },

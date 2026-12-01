@@ -1,8 +1,7 @@
 import React from 'react';
-import { NavigationContainer } from '@react-navigation/native';
+import { DefaultTheme, NavigationContainer } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
-import { useSelector } from 'react-redux';
-import { selectAccessToken } from '../store/authSlice';
+import { colors } from '../physicalGold/theme';
 
 // ── Physical Gold ─────────────────────────────────────────────────────────────
 import SplashScreen            from '../screens/SplashScreen';
@@ -31,9 +30,22 @@ import PgCookiePolicyScreen         from '../physicalGold/screens/PgCookiePolicy
 import PgCancellationPolicyScreen   from '../physicalGold/screens/PgCancellationPolicyScreen';
 import PgLegalScreen                from '../physicalGold/screens/PgLegalScreen';
 import PgSupportScreen              from '../physicalGold/screens/PgSupportScreen';
+import PgAboutScreen                from '../physicalGold/screens/PgAboutScreen';
 
 const Stack = createNativeStackNavigator();
-const SCREEN = { headerShown: false, animation: 'slide_from_right' };
+const SCREEN = { headerShown: false, contentStyle: { backgroundColor: colors.bg } };
+const TAB_SCREEN = { animation: 'none' };
+const NAVIGATION_THEME = {
+  ...DefaultTheme,
+  colors: {
+    ...DefaultTheme.colors,
+    primary: colors.primary,
+    background: colors.bg,
+    card: colors.bg,
+    text: colors.text,
+    border: colors.border,
+  },
+};
 
 /**
  * @param {{ navigationRef: React.RefObject }} props
@@ -46,34 +58,29 @@ const SCREEN = { headerShown: false, animation: 'slide_from_right' };
  */
 const AppNavigator = ({ navigationRef }) => {
   return (
-    <NavigationContainer ref={navigationRef}>
-        <Stack.Navigator initialRouteName="Splash" screenOptions={SCREEN}>
+    <NavigationContainer ref={navigationRef} theme={NAVIGATION_THEME}>
+      <Stack.Navigator initialRouteName="Splash" screenOptions={SCREEN}>
 
         {/* ── SPLASH ── */}
         <Stack.Screen name="Splash" component={SplashScreen} />
 
-        {/* ── PHYSICAL GOLD ──
-            Home/Wishlist/Profile are the bottom-tab destinations — they get
-            animation: 'none' so switching tabs feels instant instead of
-            playing the same slide_from_right transition used for actually
-            drilling into a screen (Cart, Product Details, etc). */}
-        <Stack.Screen name="PgHome"           component={PgHomeScreen} options={{ animation: 'none' }} />
+        <Stack.Screen name="PgHome"           component={PgHomeScreen} options={TAB_SCREEN} />
         {/* A category's products — same screen component as Home, opened with
             { category } so it gets its own back/swipe-back. */}
         <Stack.Screen name="PgCategory"       component={PgHomeScreen} />
         <Stack.Screen name="PgProductDetails" component={PgProductDetailsScreen} />
-        <Stack.Screen name="PgCart"           component={PgCartScreen} />
+        <Stack.Screen name="PgCart"           component={PgCartScreen} options={TAB_SCREEN} />
         <Stack.Screen name="PgAddress"        component={PgAddressScreen} />
         <Stack.Screen name="PgOrders"         component={PgOrdersScreen} />
-        <Stack.Screen name="PgProfile"        component={PgProfileScreen} options={{ animation: 'none' }} />
+        <Stack.Screen name="PgProfile"        component={PgProfileScreen} options={TAB_SCREEN} />
         <Stack.Screen name="PgWallet"         component={PgWalletScreen} />
         <Stack.Screen name="PgPaymentMethod"  component={PgPaymentMethodScreen} />
         <Stack.Screen name="PgCheckout"       component={PgCheckoutScreen} />
-        <Stack.Screen name="PgPaymentHandler" component={PgPaymentHandlerScreen} />
+        <Stack.Screen name="PgPaymentHandler" component={PgPaymentHandlerScreen} options={{ gestureEnabled: false }} />
         <Stack.Screen name="PgPaymentStatus"   component={PgPaymentStatusScreen} />
         <Stack.Screen name="PgInvoiceViewer"   component={PgInvoiceViewerScreen} />
         <Stack.Screen name="PgInvoiceDetails"  component={PgInvoiceDetailsScreen} />
-        <Stack.Screen name="PgWishlist"        component={PgWishlistScreen} options={{ animation: 'none' }} />
+        <Stack.Screen name="PgWishlist"        component={PgWishlistScreen} options={TAB_SCREEN} />
         <Stack.Screen name="PgTerms"           component={PgTermsScreen} />
         <Stack.Screen name="PgSearch"          component={PgSearchScreen} />
         <Stack.Screen name="PgAllRates"        component={PgAllRatesScreen} />
@@ -85,6 +92,7 @@ const AppNavigator = ({ navigationRef }) => {
         <Stack.Screen name="PgCancellationPolicy" component={PgCancellationPolicyScreen} />
         <Stack.Screen name="PgLegal"               component={PgLegalScreen} />
         <Stack.Screen name="PgSupport"              component={PgSupportScreen} />
+        <Stack.Screen name="PgAbout"                component={PgAboutScreen} />
 
       </Stack.Navigator>
     </NavigationContainer>

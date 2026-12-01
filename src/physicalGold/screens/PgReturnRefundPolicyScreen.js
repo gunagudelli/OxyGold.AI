@@ -2,17 +2,18 @@ import React from "react";
 import { View, Text, StyleSheet, ScrollView } from "react-native";
 import PgLayout from "../components/PgLayout";
 import FadeSlideIn from "../components/FadeSlideIn";
+import { colors as themeColors } from "../theme";
 
 const C = {
   bg: "#FFFFFF",
   card: "#FFFFFF",
-  gold: "#503189",
-  goldLight: "#F7F7F9",
-  navy: "#333333",
+  gold: themeColors.primary,
+  goldLight: themeColors.bgSubtle,
+  navy: themeColors.text,
   navyMid: "#555555",
-  navyLight: "#757575",
-  border: "#E0E0E0",
-  divider: "#EEEEF3",
+  navyLight: themeColors.textMuted,
+  border: themeColors.border,
+  divider: themeColors.divider,
 };
 
 const PgReturnRefundPolicyScreen = ({ navigation }) => {
@@ -88,11 +89,6 @@ const styles = StyleSheet.create({
     padding: 20,
     borderWidth: 1,
     borderColor: C.border,
-    shadowColor: "rgba(34,30,28,0.06)",
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 1,
-    shadowRadius: 4,
-    elevation: 2,
   },
   mainTitle: { fontSize: 18, fontWeight: "600", color: C.navy, letterSpacing: -0.3 },
   updated: { fontSize: 12, color: C.navyLight, marginTop: 4, marginBottom: 18 },

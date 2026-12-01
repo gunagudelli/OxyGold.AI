@@ -1,4 +1,5 @@
- import React, { useState, useEffect, useRef } from "react";
+import { GoldFill, GOLD_DARK } from "../components/PgActionButton";
+import React, { useState, useEffect, useRef, useCallback } from "react";
 import {
   View,
   Text,
@@ -13,6 +14,7 @@ import {
   FlatList,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
+import { useFocusEffect } from "@react-navigation/native";
 import { useSelector, useDispatch } from "react-redux";
 import { selectUserId } from "../../store/authSlice";
 import { setCartCount } from "../../store/cartSlice";
@@ -29,22 +31,23 @@ import PgQtyStepper from "../components/PgQtyStepper";
 import { getProductImages, getUserAddresses } from "../api/physicalGoldApi";
 import { performanceMonitor } from "../../utils/performanceMonitor";
 import { FLATLIST_OPTIMIZATIONS, keyExtractor } from "../../utils/flatListOptimizations";
+import { colors as themeColors } from "../theme";
 
 const C = {
   bg: "#FFFFFF",
   card: "#FFFFFF",
-  gold: "#503189",
-  goldLight: "#F4F0FA",
-  goldMid: "#8A73B8",
-  goldDim: "rgba(80,49,137,0.10)",
-  goldDimBorder: "rgba(80,49,137,0.25)",
-  navy: "#333333",
+  gold: themeColors.primary,
+  goldLight: themeColors.primaryTint,
+  goldMid: themeColors.primaryLight,
+  goldDim: "rgba(118,81,13,0.10)",
+  goldDimBorder: "rgba(118,81,13,0.25)",
+  navy: themeColors.text,
   navyMid: "#555555",
-  navyLight: "#757575",
+  navyLight: themeColors.textMuted,
   green: "#1F8A4C", // savings/FREE — ASKOXY.AI's softer green
-  red: "#E53935",
-  border: "#E0E0E0",
-  divider: "#EEEEF3",
+  red: themeColors.danger,
+  border: themeColors.border,
+  divider: themeColors.divider,
   surfaceAlt: "#FFFFFF",
 };
 
@@ -185,6 +188,8 @@ const PgCartScreen = ({ navigation }) => {
 
   const [cartItems, setCartItems] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
+  const [loadAttempt, setLoadAttempt] = useState(0);
   const [itemLoading, setItemLoading] = useState({});
   const [itemImages, setItemImages] = useState({});
   const [showImageModal, setShowImageModal] = useState(false);
@@ -213,16 +218,6 @@ const PgCartScreen = ({ navigation }) => {
   const selectedAddressIdRef = useRef(null);
 
   useEffect(() => {
-    performanceMonitor.startMeasure('PgCartScreen');
-    if (userId) fetchCartData();
-  }, [userId]);
-
-  useEffect(() => {
-    const unsub = navigation.addListener("focus", () => { if (userId) fetchCartData(); });
-    return unsub;
-  }, [navigation, userId]);
-
-  useEffect(() => {
     cartItems.forEach((item) => {
       if (item.productId && !itemImages[item.productId]) {
         getProductImages(item.productId)
@@ -232,7 +227,7 @@ const PgCartScreen = ({ navigation }) => {
     });
   }, [cartItems]);
 
-  const applyCartData = (data) => {
+  const applyCartData = useCallback((data) => {
     setCartItems(data?.itemsInCart || []);
     setTotalCartValue(data?.totalCartValue || 0);
     setTotalGstCharges(data?.totalGstCharges || 0);
@@ -246,12 +241,12 @@ const PgCartScreen = ({ navigation }) => {
     setDeliveryDistanceKm(data?.deliveryDistanceKm ?? null);
     setRatePerKm(data?.ratePerKm ?? null);
     dispatch(setCartCount(data?.itemsInCart?.length || 0));
-  };
+  }, [dispatch]);
 
   // Picks the same "preferred default" address the web cart uses: the first
   // address that actually has coordinates, falling back to the first address
   // overall (which then just won't produce a delivery fee).
-  const resolveDefaultAddressId = async () => {
+  const resolveDefaultAddressId = useCallback(async () => {
     if (selectedAddressIdRef.current) return selectedAddressIdRef.current;
     try {
       const addresses = await getUserAddresses(userId);
@@ -261,28 +256,39 @@ const PgCartScreen = ({ navigation }) => {
       selectedAddressIdRef.current = null;
     }
     return selectedAddressIdRef.current;
-  };
+  }, [userId]);
 
-  const fetchCartData = async (silent = false) => {
-    if (!silent) setLoading(true);
-    const t0 = Date.now();
-    try {
-      const addressId = await resolveDefaultAddressId();
-      const data = await apiGet(`${PHYSICAL_GOLD_BASE_URL}/cart/customer-cart-info`, {
-        params: addressId ? { customerId: userId, addressId } : { customerId: userId },
-      });
-      applyCartData(data);
-      if (!silent) performanceMonitor.endMeasure('PgCartScreen');
-    } catch (err) {
-      if (err?.status === 404) setCartItems([]);
-      else setCartItems([]);
-    } finally {
-      const wait = silent ? 0 : Math.max(0, 800 - (Date.now() - t0));
-      setTimeout(() => {
-        setLoading(false);
-      }, wait);
-    }
-  };
+  useFocusEffect(useCallback(() => {
+    if (!userId) return;
+    let active = true;
+    setLoading(true);
+    setLoadError(false);
+    performanceMonitor.startMeasure("PgCartScreen");
+
+    const load = async () => {
+      try {
+        const addressId = await resolveDefaultAddressId();
+        if (!active) return;
+        const data = await apiGet(`${PHYSICAL_GOLD_BASE_URL}/cart/customer-cart-info`, {
+          params: addressId ? { customerId: userId, addressId } : { customerId: userId },
+        });
+        if (active) applyCartData(data);
+      } catch (error) {
+        if (active) {
+          if (error?.status === 404) applyCartData(null);
+          else setLoadError(true);
+        }
+      } finally {
+        if (active) {
+          performanceMonitor.endMeasure("PgCartScreen");
+          setLoading(false);
+        }
+      }
+    };
+    load();
+
+    return () => { active = false; };
+  }, [userId, applyCartData, resolveDefaultAddressId, loadAttempt]));
 
   const silentRefresh = async (cartId) => {
     try {
@@ -390,17 +396,24 @@ const PgCartScreen = ({ navigation }) => {
   }
 
   // ── Empty state ──
-  if (cartItems.length === 0) {
+  if (loadError || cartItems.length === 0) {
     return (
       <PgLayout title="My Cart" showBack onBack={() => navigation.goBack()} hideCart>
         <View style={styles.emptyState}>
           <View style={styles.emptyIconBox}>
-            <Ionicons name="cart-outline" size={32} color={C.gold} />
+            <Ionicons name={loadError ? "cloud-offline-outline" : "cart-outline"} size={32} color={C.gold} />
           </View>
-          <Text style={styles.emptyTitle}>Your Cart is Empty</Text>
-          <Text style={styles.emptySubtitle}>Add gold products to get started</Text>
-          <TouchableOpacity style={styles.browseBtn} onPress={() => navigation.navigate("PgHome")} activeOpacity={0.85}>
-            <Text style={styles.browseBtnText}>Browse Store</Text>
+          <Text style={styles.emptyTitle}>{loadError ? "Couldn't load your cart" : "Your Cart is Empty"}</Text>
+          <Text style={styles.emptySubtitle}>
+            {loadError ? "Check your connection and try again." : "Add gold products to get started"}
+          </Text>
+          <TouchableOpacity
+            style={styles.browseBtn}
+            accessibilityRole="button"
+            onPress={loadError ? () => setLoadAttempt((attempt) => attempt + 1) : () => navigation.navigate("PgHome")}
+            activeOpacity={0.85}
+          >
+            <Text style={styles.browseBtnText}>{loadError ? "Try again" : "Browse Store"}</Text>
           </TouchableOpacity>
         </View>
       </PgLayout>
@@ -485,6 +498,7 @@ const PgCartScreen = ({ navigation }) => {
               activeOpacity={0.85}
               onPress={handleCheckout}
             >
+              <GoldFill />
               <Text style={styles.checkoutBtnText}>Checkout</Text>
               <Ionicons name="arrow-forward" size={16} color="#fff" style={{ marginLeft: 6 }} />
             </TouchableOpacity>
@@ -526,7 +540,7 @@ const PgCartScreen = ({ navigation }) => {
 // ─── Styles ───────────────────────────────────────────────────────────────────
 const styles = StyleSheet.create({
   // Light grey page with white cards — same look as My Orders / Checkout.
-  root: { flex: 1, backgroundColor: "#F4F3F8" },
+  root: { flex: 1, backgroundColor: "#FFFFFF" },
   scroll: { paddingTop: 12, paddingBottom: 24 },
 
   sectionHeader: { paddingHorizontal: 16, paddingTop: 14, paddingBottom: 4 },
@@ -539,12 +553,7 @@ const styles = StyleSheet.create({
     backgroundColor: "#FFFFFF",
     borderRadius: 16,
     borderWidth: 1,
-    borderColor: "#ECEAF2",
-    shadowColor: "#2A1F4A",
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.05,
-    shadowRadius: 8,
-    elevation: 1,
+    borderColor: themeColors.divider,
   },
   itemDivider: { height: 1, backgroundColor: C.divider, marginHorizontal: 14 },
 
@@ -569,7 +578,7 @@ const styles = StyleSheet.create({
     width: 108,
     height: 108,
     borderRadius: 14,
-    backgroundColor: "#F7F7F9",
+    backgroundColor: themeColors.bgSubtle,
     justifyContent: "center",
     alignItems: "center",
     overflow: "hidden",
@@ -654,9 +663,9 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
     paddingHorizontal: 16,
     borderBottomWidth: 1,
-    borderBottomColor: "#EEEEF3",
+    borderBottomColor: themeColors.divider,
   },
-  priceHeaderText: { fontSize: 16, fontWeight: "700", color: "#333333" },
+  priceHeaderText: { fontSize: 16, fontWeight: "700", color: themeColors.text },
   priceBody: { paddingHorizontal: 16, paddingTop: 6 },
   priceDivider: {
     borderTopWidth: 1,
@@ -682,15 +691,15 @@ const styles = StyleSheet.create({
   specValue: { fontSize: 14, fontWeight: "500", color: C.navy },
   specFree: { fontSize: 14, fontWeight: "600", color: C.green },
   discountLabelRow: { flexDirection: "row", alignItems: "center", gap: 4 },
-  discountText: { fontSize: 14, fontWeight: "500", color: C.green },
+  discountText: { fontSize: 14, fontWeight: "500", color: themeColors.offer },
   strikeValue: { fontSize: 12, color: C.navyLight, textDecorationLine: "line-through" },
   deliveryRateNote: { fontSize: 11, color: C.navyLight, textAlign: "right", marginTop: -3, marginBottom: 6 },
   grandRow: {
     flexDirection: "row", justifyContent: "space-between", alignItems: "center",
     paddingVertical: 4,
   },
-  grandLabel: { fontSize: 15, fontWeight: "700", color: "#333333" },
-  grandValue: { fontSize: 18, fontWeight: "700", color: "#333333" },
+  grandLabel: { fontSize: 15, fontWeight: "700", color: themeColors.text },
+  grandValue: { fontSize: 18, fontWeight: "700", color: themeColors.text },
   secureNoteRow: {
     flexDirection: "row", alignItems: "center", justifyContent: "center",
     gap: 5, marginTop: 14, marginBottom: 6,
@@ -699,14 +708,11 @@ const styles = StyleSheet.create({
 
   // ── Footer ──
   footer: {
-    backgroundColor: C.card,
+    backgroundColor: themeColors.footerBg,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: themeColors.border,
     paddingBottom: 18,
     paddingTop: 12,
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: -2 },
-    shadowOpacity: 0.08,
-    shadowRadius: 6,
-    elevation: 10,
   },
   footerInner: { flexDirection: "row", alignItems: "center", paddingHorizontal: 16, gap: 16 },
   footerLeft: { flex: 1 },
@@ -716,7 +722,7 @@ const styles = StyleSheet.create({
   checkoutBtn: {
     flex: 1,
     flexDirection: "row",
-    backgroundColor: "#FB641B", borderRadius: 6, height: 48,
+    backgroundColor: GOLD_DARK, borderRadius: 14, height: 48, overflow: "hidden",
     justifyContent: "center", alignItems: "center",
   },
   checkoutBtnText: { fontSize: 15, fontWeight: "700", color: "#fff", letterSpacing: 0.3 },

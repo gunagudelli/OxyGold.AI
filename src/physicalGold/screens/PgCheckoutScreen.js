@@ -4,6 +4,7 @@
  * No functional changes — only styles updated.
  */
 
+import { GoldFill, GOLD_DARK } from "../components/PgActionButton";
 import React, { useState, useCallback, useRef, useEffect } from "react";
 import {
   View,
@@ -13,7 +14,6 @@ import {
   TouchableOpacity,
   ActivityIndicator,
   Alert,
-  Animated,
   Image,
   TextInput,
 } from "react-native";
@@ -42,44 +42,41 @@ import BillDetailsCard from "../components/BillDetailsCard";
 import { makingChargesPercent } from "../utils/makingCharges";
 import PgQtyStepper from "../components/PgQtyStepper";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { colors as themeColors } from "../theme";
 
 // ─── Design Tokens (mirrors PgCartScreen exactly) ────────────────────────────
-// Colours follow the ASKOXY.AI app's payment screen — a deeper, calmer purple
-// and neutral greys, easier on the eyes than the bright purple.
 const C = {
   bg: "#FFFFFF",
   card: "#FFFFFF",
-  gold: "#503189",
-  goldLight: "#F4F0FA",
-  goldMid: "#8A73B8",
-  goldDim: "rgba(80,49,137,0.08)",
-  goldDimBorder: "rgba(80,49,137,0.22)",
-  navy: "#333333",
+  gold: themeColors.primary,
+  goldLight: themeColors.primaryTint,
+  goldMid: themeColors.primaryLight,
+  goldDim: "rgba(118,81,13,0.08)",
+  goldDimBorder: "rgba(118,81,13,0.22)",
+  navy: themeColors.text,
   navyMid: "#555555",
-  navyLight: "#757575",
+  navyLight: themeColors.textMuted,
   green: "#1F8A4C",
   greenBg: "#EAF8F1",
   greenBorder: "#EAF8F1",
-  red: "#E53935",
+  red: themeColors.danger,
   redBg: "#FDECEA",
   redBorder: "#FDECEA",
-  border: "#E0E0E0",
-  divider: "#EEEEF3",
+  border: themeColors.border,
+  divider: themeColors.divider,
   surfaceAlt: "#FFFFFF",
-  grey: "#E0E0E0",
+  grey: themeColors.border,
   warn: "#F59E0B",
   warnBg: "#FFF8E6",
   warnBorder: "#F59E0B",
 };
 
-// Soft lavender page behind the white section cards (no hard borders).
-const PAGE_BG = "#F4F3F8";
+const PAGE_BG = "#FFFFFF";
 // Thin grey band between flat sections (instead of boxed cards).
-const SECTION_GAP = "#F7F7F9";
-// Savings/discounts use the brand purple instead of bright green.
-const SAVE = "#503189";
+const SECTION_GAP = themeColors.bgSubtle;
+const SAVE = themeColors.offer;
 // Place Order — ASKOXY.AI's orange call-to-action.
-const CTA = "#FB641B";
+const CTA = themeColors.cta;
 
 // Cash on Delivery is offered from this payable amount (₹1,00,000) upward;
 // below it, online payment only — same rule as the ASKOXY.AI app.
@@ -214,13 +211,12 @@ const PgCheckoutScreen = ({ navigation, route }) => {
     (item) => /silver/i.test(String(item?.productName || "")) || /silver/i.test(String(item?.purity || "")),
   );
 
-  const fadeAnim = useRef(new Animated.Value(0)).current;
-  const slideAnim = useRef(new Animated.Value(20)).current;
-
   useFocusEffect(
     useCallback(() => {
-      loadCheckoutData();
+      let active = true;
+      loadCheckoutData(() => active);
       loadCoupons();
+      return () => { active = false; };
     }, [userId]),
   );
 
@@ -370,16 +366,19 @@ const PgCheckoutScreen = ({ navigation, route }) => {
     );
   };
 
-  const loadCheckoutData = async () => {
-    if (!userId) return;
+  const loadCheckoutData = async (isActive) => {
+    if (!userId) {
+      setLoading(false);
+      return;
+    }
     setLoading(true);
-    const startTime = Date.now();
     try {
       const [profileRes, addrRes, cartRes] = await Promise.allSettled([
         getUserProfile(userId),
         getUserAddresses(userId),
         getCart(userId),
       ]);
+      if (!isActive()) return;
 
       if (profileRes.status === "fulfilled") {
         const p =
@@ -475,25 +474,7 @@ const PgCheckoutScreen = ({ navigation, route }) => {
     } catch (err) {
       console.error("[Checkout] loadCheckoutData error:", err.message);
     } finally {
-      const elapsed = Date.now() - startTime;
-      const wait = Math.max(0, 1500 - elapsed);
-      setTimeout(() => {
-        setLoading(false);
-        Animated.parallel([
-          Animated.timing(fadeAnim, {
-            toValue: 1,
-            duration: 500,
-            delay: 100,
-            useNativeDriver: true,
-          }),
-          Animated.timing(slideAnim, {
-            toValue: 0,
-            duration: 500,
-            delay: 100,
-            useNativeDriver: true,
-          }),
-        ]).start();
-      }, wait);
+      if (isActive()) setLoading(false);
     }
   };
 
@@ -502,8 +483,10 @@ const PgCheckoutScreen = ({ navigation, route }) => {
   // whenever the user picks a different saved address.
   useEffect(() => {
     if (!userId || !selectedAddressId) return;
+    let active = true;
     getCart(userId, selectedAddressId)
       .then((cart) => {
+        if (!active) return;
         setCartItems(cart?.itemsInCart || []);
         setCartTotal(cart?.totalPayableAmount || 0);
         setCartSubtotal(cart?.totalCartValue || 0);
@@ -516,6 +499,7 @@ const PgCheckoutScreen = ({ navigation, route }) => {
         setRatePerKm(cart?.ratePerKm ?? null);
       })
       .catch(() => {});
+    return () => { active = false; };
   }, [userId, selectedAddressId]);
 
   const handleDeleteAddress = async (addressId) => {
@@ -697,10 +681,9 @@ const PgCheckoutScreen = ({ navigation, route }) => {
   return (
     <PgLayout title="Checkout" showBack onBack={() => navigation.goBack()} hideCart hideBottomBar>
       <View style={styles.root}>
-        <Animated.ScrollView
+        <ScrollView
           showsVerticalScrollIndicator={false}
           contentContainerStyle={styles.scrollContent}
-          style={{ opacity: fadeAnim, transform: [{ translateY: slideAnim }] }}
         >
           {/* ── Profile Warning ── */}
           {!profileComplete && (
@@ -976,7 +959,7 @@ const PgCheckoutScreen = ({ navigation, route }) => {
               onDiscountPress={() => setShowGstModal(true)}
             />
           </View>
-        </Animated.ScrollView>
+        </ScrollView>
 
         {/* ── Bottom panel (same layout as the ASKOXY.AI app's payment
             screen): choose payment method, then total + Place Order. ── */}
@@ -1038,6 +1021,7 @@ const PgCheckoutScreen = ({ navigation, route }) => {
               activeOpacity={0.85}
               onPress={handlePay}
             >
+              {!(checkoutLoading || !selectedAddressId || !profileComplete || Object.values(cartUpdating).some(Boolean)) && <GoldFill />}
               {checkoutLoading ? (
                 <ActivityIndicator size="small" color="#fff" />
               ) : (
@@ -1102,12 +1086,7 @@ const styles = StyleSheet.create({
     backgroundColor: "#FFFFFF",
     borderRadius: 16,
     borderWidth: 1,
-    borderColor: "#ECEAF2",
-    shadowColor: "#2A1F4A",
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.05,
-    shadowRadius: 8,
-    elevation: 1,
+    borderColor: themeColors.divider,
   },
   cardHeaderRow: {
     flexDirection: "row",
@@ -1152,7 +1131,7 @@ const styles = StyleSheet.create({
     width: 76,
     height: 76,
     borderRadius: 12,
-    backgroundColor: "#F7F7F9",
+    backgroundColor: themeColors.bgSubtle,
     overflow: "hidden",
     justifyContent: "center",
     alignItems: "center",
@@ -1182,7 +1161,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  quantityActionOff: { backgroundColor: "#F7F7F9" },
+  quantityActionOff: { backgroundColor: themeColors.bgSubtle },
   quantityActionText: { fontSize: 16, fontWeight: "500", color: C.navy, lineHeight: 18 },
   removeProductAction: {
     width: 28,
@@ -1279,8 +1258,8 @@ const styles = StyleSheet.create({
   couponTitle: { fontSize: 14, fontWeight: "600", color: C.navy },
   // Compact delivery address
   addrRow: { flexDirection: "row", alignItems: "flex-start", gap: 8, paddingVertical: 2 },
-  addrRowSelected: { backgroundColor: "#F7F4FC", borderRadius: 10, marginHorizontal: -8, paddingHorizontal: 8 },
-  addrType: { fontSize: 13.5, fontWeight: "700", color: "#222222" },
+  addrRowSelected: { backgroundColor: themeColors.primaryTint, borderRadius: 10, marginHorizontal: -8, paddingHorizontal: 8 },
+  addrType: { fontSize: 13.5, fontWeight: "700", color: themeColors.text },
   addrLine: { fontSize: 13, color: "#3A3A3A", lineHeight: 18, marginTop: 1 },
   addrPin: { fontSize: 11.5, color: C.navyLight, marginTop: 2 },
   changeAddrBtn: { flexDirection: "row", alignItems: "center", alignSelf: "flex-start", gap: 4, marginTop: 6 },
@@ -1291,7 +1270,7 @@ const styles = StyleSheet.create({
     flex: 1,
     height: 40,
     borderWidth: 1,
-    borderColor: "#D8D2E6",
+    borderColor: themeColors.border,
     borderRadius: 9,
     paddingHorizontal: 12,
     paddingVertical: 0,
@@ -1315,7 +1294,7 @@ const styles = StyleSheet.create({
   couponAppliedRow: { flexDirection: "row", alignItems: "center", gap: 10 },
   couponAppliedCode: { fontSize: 14, fontWeight: "600", color: C.navy },
   couponAppliedSave: { fontSize: 12, color: SAVE, fontWeight: "500", marginTop: 2 },
-  couponRemove: { fontSize: 13, fontWeight: "600", color: "#E53935" },
+  couponRemove: { fontSize: 13, fontWeight: "600", color: themeColors.danger },
   couponErrorText: { fontSize: 12, color: C.red, fontWeight: "500", marginTop: 8 },
 
   // Delete Address Button
@@ -1393,20 +1372,17 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 10,
     borderRadius: 10,
-    backgroundColor: "#F4F0FA",
+    backgroundColor: themeColors.primaryTint,
   },
   savingsText: { flex: 1, fontSize: 13, fontWeight: "600", color: SAVE },
 
-  // ── Bottom panel (ASKOXY.AI payment-screen layout, OxyGold purple) ──
+  // ── Bottom panel ──
   footer: {
-    backgroundColor: C.card,
+    backgroundColor: themeColors.footerBg,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: themeColors.border,
     borderTopLeftRadius: 18,
     borderTopRightRadius: 18,
-    shadowColor: "#2A1F4A",
-    shadowOffset: { width: 0, height: -3 },
-    shadowOpacity: 0.08,
-    shadowRadius: 10,
-    elevation: 12,
   },
   payHeaderText: {
     fontSize: 13,
@@ -1416,7 +1392,7 @@ const styles = StyleSheet.create({
     paddingTop: 14,
     paddingBottom: 10,
     borderBottomWidth: 1,
-    borderBottomColor: "#F7F7F9",
+    borderBottomColor: themeColors.bgSubtle,
   },
   payOptionsRow: {
     flexDirection: "row",
@@ -1434,10 +1410,10 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
     borderRadius: 10,
     borderWidth: 1.5,
-    borderColor: "#E0E0E0",
-    backgroundColor: "#F7F7F9",
+    borderColor: themeColors.border,
+    backgroundColor: themeColors.bgSubtle,
   },
-  payOptionSelected: { borderColor: C.gold, backgroundColor: "#F4F0FA" },
+  payOptionSelected: { borderColor: C.gold, backgroundColor: themeColors.primaryTint },
   payOptionText: { fontSize: 13, fontWeight: "500", color: C.navyMid },
   payOptionTextSelected: { color: C.gold, fontWeight: "600" },
   payOptionDot: {
@@ -1458,9 +1434,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 8,
     borderRadius: 8,
-    backgroundColor: "#F4F0FA",
+    backgroundColor: themeColors.primaryTint,
   },
-  payNoteText: { flex: 1, fontSize: 12, fontWeight: "500", color: "#4B3A7A" },
+  payNoteText: { flex: 1, fontSize: 12, fontWeight: "500", color: themeColors.chromeSoft },
   footerBottomBar: {
     flexDirection: "row",
     alignItems: "center",
@@ -1470,15 +1446,16 @@ const styles = StyleSheet.create({
     paddingTop: 12,
     marginTop: 6,
     borderTopWidth: 1,
-    borderTopColor: "#F0EEF5",
+    borderTopColor: themeColors.divider,
   },
   footerPriceLabel: { fontSize: 12, color: C.navyLight, marginBottom: 1 },
   footerPriceValue: { fontSize: 20, fontWeight: "700", color: C.navy, letterSpacing: -0.3 },
   footerPriceSub: { fontSize: 11, color: C.gold, fontWeight: "500", marginTop: 2 },
 
   checkoutBtn: {
-    backgroundColor: CTA,
-    borderRadius: 10,
+    backgroundColor: GOLD_DARK,
+    overflow: "hidden",
+    borderRadius: 14,
     height: 48,
     paddingHorizontal: 28,
     minWidth: 150,

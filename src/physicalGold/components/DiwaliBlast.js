@@ -1,5 +1,6 @@
 import React, { memo, useEffect, useMemo, useRef } from "react";
 import { Animated, Dimensions, Easing, StyleSheet, View } from "react-native";
+import { colors as themeColors } from "../theme";
 
 // Festive firework "blast" — a few bursts of gold / saffron / pink sparks that
 // fly out, fall slightly and fade. Plays once each time `playKey` changes
@@ -145,14 +146,9 @@ const greet = StyleSheet.create({
     paddingHorizontal: 22,
     borderWidth: 1,
     borderColor: "rgba(255,209,102,0.45)",
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 10 },
-    shadowOpacity: 0.3,
-    shadowRadius: 20,
-    elevation: 12,
   },
   diya: { fontSize: 40 },
   title: { fontSize: 24, fontWeight: "700", color: "#FFD166", marginTop: 6 },
   text: { fontSize: 14, color: "#F3E8FF", textAlign: "center", lineHeight: 20, marginTop: 6 },
-  from: { fontSize: 12, color: "#C9BEE6", marginTop: 10 },
+  from: { fontSize: 12, color: themeColors.primaryBorder, marginTop: 10 },
 });

@@ -14,6 +14,7 @@ import { getProductImages, getProductVariants } from '../api/physicalGoldApi';
 import { resolveImageUrl } from '../utils/resolveImageUrl';
 import PgActionButton from './PgActionButton';
 import PgQtyStepper from './PgQtyStepper';
+import { colors as themeColors } from "../theme";
 
 const ProductCard = ({
   product,
@@ -38,9 +39,6 @@ const ProductCard = ({
   // — lets one screen show a smaller image without affecting every other
   // screen that uses this same card.
   imageAspectRatio,
-  // Flat look — square corners, thin border, no shadow — for lists where
-  // cards sit edge to edge (category product list).
-  flat,
 }) => {
   const [imgError, setImgError]   = useState(false);
   const [imageUrl, setImageUrl]   = useState(
@@ -183,7 +181,7 @@ const ProductCard = ({
   };
 
   return (
-    <TouchableOpacity style={[s.card, flat && s.cardFlat]} onPress={() => onPress?.(product)} activeOpacity={0.9}>
+    <TouchableOpacity style={s.card} onPress={() => onPress?.(product)} activeOpacity={0.9}>
 
       {/* ── Image — white tile, contained product shot ─────────────────────── */}
       <View style={[s.imageWrap, imageAspectRatio ? { aspectRatio: imageAspectRatio } : null]}>
@@ -225,7 +223,7 @@ const ProductCard = ({
               <Ionicons
                 name={isInWishlist ? 'heart' : 'heart-outline'}
                 size={16}
-                color={isInWishlist ? '#C85A54' : '#7A7A80'}
+                color={isInWishlist ? themeColors.wishlist : themeColors.textMuted}
               />
             </Animated.View>
           </TouchableOpacity>
@@ -266,6 +264,8 @@ const ProductCard = ({
         {onBuyNow ? (
           <PgActionButton
             label="Buy Now"
+            variant="gold"
+            icon="bag-handle"
             onPress={() => onBuyNow(product, defaultVariant)}
             disabled={!defaultVariant}
             loading={buyingNow}
@@ -274,6 +274,7 @@ const ProductCard = ({
         ) : onAddToCart && !inCart ? (
           <PgActionButton
             label="Add to Cart"
+            icon="cart-outline"
             onPress={() => onAddToCart(product, defaultVariant)}
             disabled={!defaultVariant}
             loading={addingCart}
@@ -322,26 +323,13 @@ const ProductCard = ({
 
 const s = StyleSheet.create({
 
-  // ── Card shell — rounded, hairline border, whisper of shadow ──────────────
   card: {
     flex: 1,
-    backgroundColor: '#FFFFFF',
-    borderRadius: 14,
+    backgroundColor: themeColors.bg,
+    borderRadius: 12,
     overflow: 'hidden',
     borderWidth: 1,
-    borderColor: '#EEE8E0',
-    shadowColor: '#2A1F4A',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.06,
-    shadowRadius: 6,
-    elevation: 2,
-  },
-
-  cardFlat: {
-    borderRadius: 0,
-    borderColor: '#E5E7EB',
-    shadowOpacity: 0,
-    elevation: 0,
+    borderColor: themeColors.border,
   },
 
   // ── Image area — square tile on plain white ───────────────────────────────
@@ -351,7 +339,9 @@ const s = StyleSheet.create({
     backgroundColor: '#FFFFFF',
     position: 'relative',
     overflow: 'hidden',
-    padding: 12,
+    padding: 14,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: themeColors.divider,
   },
   image: {
     width: '100%',
@@ -369,17 +359,12 @@ const s = StyleSheet.create({
     position: 'absolute',
     top: 8,
     left: 8,
-    backgroundColor: '#D84315', // orange-red — reads as "sale", unlike green
+    backgroundColor: themeColors.offerBg,
     borderRadius: 6,
-    paddingHorizontal: 6,
-    paddingVertical: 3,
+    paddingHorizontal: 7,
+    paddingVertical: 4,
   },
-  offBadgeText: {
-    fontSize: 9.5,
-    fontWeight: '800',
-    color: '#FFFFFF',
-    letterSpacing: 0.2,
-  },
+  offBadgeText: { fontSize: 9.5, fontWeight: '700', color: themeColors.offer },
 
   // ── Other status badge (e.g. out of stock) ────────────────────────────────
   badgeDark: {
@@ -409,11 +394,8 @@ const s = StyleSheet.create({
     backgroundColor: '#FFFFFF',
     justifyContent: 'center',
     alignItems: 'center',
-    shadowColor: 'rgba(34,30,28,0.18)',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 1,
-    shadowRadius: 3,
-    elevation: 2,
+    borderWidth: 1,
+    borderColor: themeColors.border,
   },
 
   // ── Info ───────────────────────────────────────────────────────────────────
@@ -427,7 +409,7 @@ const s = StyleSheet.create({
   name: {
     fontSize: 13,
     fontWeight: '600',
-    color: '#1C1C1E',
+    color: themeColors.text,
     lineHeight: 18,
     minHeight: 36, // two lines, so cards in a row line up
   },
@@ -459,20 +441,22 @@ const s = StyleSheet.create({
   priceRupee: {
     fontSize: 11,
     fontWeight: '700',
-    color: '#0E6B57',
+    color: themeColors.text,
+    fontVariant: ['tabular-nums'],
   },
   priceAmount: {
     fontSize: 15,
-    fontWeight: '900',
-    color: '#0E6B57',
+    fontWeight: '700',
+    color: themeColors.text,
+    fontVariant: ['tabular-nums'],
     lineHeight: 19,
     flexShrink: 1,
   },
   priceStrike: {
     fontSize: 11,
-    color: '#C0392B',
+    color: themeColors.textMuted,
     textDecorationLine: 'line-through',
-    fontWeight: '600',
+    fontWeight: '500',
     marginLeft: 6,
     flexShrink: 1,
   },
@@ -484,7 +468,7 @@ const s = StyleSheet.create({
   },
 
   // ── Action — full card width under the price ──────────────────────────────
-  cta: { marginTop: 10, height: 34 },
+  cta: { marginTop: 10, height: 36 },
   inCartBtn: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -501,13 +485,13 @@ const s = StyleSheet.create({
     justifyContent: 'center',
     borderRadius: 20,
     borderWidth: 1,
-    borderColor: '#D6C7F2',
-    backgroundColor: '#F3ECFA',
+    borderColor: themeColors.primaryBorder,
+    backgroundColor: themeColors.primaryTint,
   },
   detailsBtnText: {
     fontSize: 12,
     fontWeight: '700',
-    color: '#6C4AB6',
+    color: themeColors.primary,
   },
 });
 

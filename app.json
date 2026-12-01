@@ -17,7 +17,11 @@
         "backgroundColor": "#FFFFFF",
         "foregroundImage": "./assets/app-icon-mark.png"
       },
-      "package": "com.digitalgold"
+      "package": "com.oxygold.ai",
+      "permissions": [
+        "android.permission.ACCESS_COARSE_LOCATION",
+        "android.permission.ACCESS_FINE_LOCATION"
+      ]
     },
     "web": {
       "favicon": "./assets/favicon.png"
@@ -35,9 +39,9 @@
     ],
     "extra": {
       "eas": {
-        "projectId": "c5c83e30-bfcc-4ff1-8d2a-256e33649ee6"
+        "projectId": "c30702a3-cc5d-4bc2-858d-8c6473db42b8"
       }
     },
-    "owner": "guna123"
+    "owner": "oxyrice"
   }
 }

@@ -13,6 +13,7 @@ import {
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { colors as themeColors } from "../theme";
 
 // "Apply Coupon" bottom sheet — same content as the oxygold.ai web cart's
 // coupons modal: a code input on top, then every available coupon with its
@@ -20,15 +21,15 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 // Same calm palette as the checkout (ASKOXY.AI payment-screen colours).
 const C = {
-  purple: "#503189",
-  purpleTint: "#F4F0FA",
-  navy: "#333333",
+  purple: themeColors.primary,
+  purpleTint: themeColors.primaryTint,
+  navy: themeColors.text,
   navyMid: "#555555",
-  muted: "#757575",
-  border: "#E0E0E0",
-  green: "#503189", // savings/offer text in purple, not bright green
-  greenBg: "#F4F0FA",
-  red: "#E53935",
+  muted: themeColors.textMuted,
+  border: themeColors.border,
+  green: themeColors.primary, // savings/offer text in purple, not bright green
+  greenBg: themeColors.primaryTint,
+  red: themeColors.danger,
 };
 
 // Backend sends LocalDateTime without a zone — treat it as UTC, like the web.
@@ -85,7 +86,7 @@ const Countdown = ({ endDateTime }) => {
   if (!label) return null;
   return (
     <View style={s.countdown}>
-      <Ionicons name="time-outline" size={11} color="#E53935" />
+      <Ionicons name="time-outline" size={11} color={themeColors.danger} />
       <Text style={s.countdownText}>Ends in {label}</Text>
     </View>
   );
@@ -310,7 +311,7 @@ const s = StyleSheet.create({
     width: 40,
     height: 4,
     borderRadius: 2,
-    backgroundColor: "#E0E0E0",
+    backgroundColor: themeColors.border,
     marginBottom: 10,
   },
   header: { flexDirection: "row", alignItems: "flex-start", marginBottom: 14 },
@@ -365,8 +366,8 @@ const s = StyleSheet.create({
     marginBottom: 12,
     backgroundColor: "#FFFFFF",
   },
-  cardApplied: { borderColor: C.purple, backgroundColor: "#F4F0FA" },
-  cardDisabled: { backgroundColor: "#F7F7F9" },
+  cardApplied: { borderColor: C.purple, backgroundColor: themeColors.primaryTint },
+  cardDisabled: { backgroundColor: themeColors.bgSubtle },
   cardTop: { flexDirection: "row", alignItems: "center", gap: 12 },
   codeStub: {
     borderWidth: 1.5,
@@ -396,7 +397,7 @@ const s = StyleSheet.create({
     borderWidth: 1,
     borderColor: "#FECDD3",
   },
-  countdownText: { fontSize: 11, fontWeight: "700", color: "#E53935" },
+  countdownText: { fontSize: 11, fontWeight: "700", color: themeColors.danger },
 
   metaRow: { flexDirection: "row", flexWrap: "wrap", gap: 12, marginTop: 10 },
   metaItem: { flexDirection: "row", alignItems: "center", gap: 4 },
@@ -410,7 +411,7 @@ const s = StyleSheet.create({
     marginTop: 12,
     paddingTop: 10,
     borderTopWidth: 1,
-    borderTopColor: "#EEEEF3",
+    borderTopColor: themeColors.divider,
     borderStyle: "dashed",
   },
   saveText: { flex: 1, fontSize: 12, fontWeight: "600", color: C.green },
@@ -427,7 +428,7 @@ const s = StyleSheet.create({
     justifyContent: "center",
   },
   btnApplied: { backgroundColor: "#15803D" },
-  btnDisabled: { backgroundColor: "#EEEEF3" },
+  btnDisabled: { backgroundColor: themeColors.divider },
   btnText: { color: "#FFFFFF", fontSize: 12, fontWeight: "700", letterSpacing: 0.5 },
   btnTextDisabled: { color: "#9E9E9E" },
 

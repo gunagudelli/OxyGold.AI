@@ -16,19 +16,20 @@ import { getWalletBalance, getWalletTransactions } from '../api/physicalGoldApi'
 import PgLayout from '../components/PgLayout';
 import PgLoader from '../components/PgLoader';
 import FadeSlideIn from '../components/FadeSlideIn';
+import { colors as themeColors } from "../theme";
 
 const C = {
   bg: '#FFFFFF',
   card: '#FFFFFF',
-  gold: '#503189',
-  navy: '#333333',
-  navyLight: '#757575',
+  gold: themeColors.primary,
+  navy: themeColors.text,
+  navyLight: themeColors.textMuted,
   green: '#1F8A4C',
   greenBg: '#EAF8F1',
-  red: '#E53935',
+  red: themeColors.danger,
   redBg: '#FDECEA',
-  border: '#E0E0E0',
-  divider: '#EEEEF3',
+  border: themeColors.border,
+  divider: themeColors.divider,
   textMuted: '#9E9E9E',
 };
 
@@ -54,7 +55,6 @@ const PgWalletScreen = ({ navigation }) => {
   const fetchWalletData = useCallback(async () => {
     if (!userId) return;
 
-    const startTime = Date.now();
     patch({ isLoading: true, error: null });
 
     try {
@@ -62,12 +62,6 @@ const PgWalletScreen = ({ navigation }) => {
         getWalletBalance(userId),
         getWalletTransactions(userId),
       ]);
-
-      // Ensure 2-second minimum loader
-      const elapsed = Date.now() - startTime;
-      if (elapsed < 2000) {
-        await new Promise((resolve) => setTimeout(resolve, 2000 - elapsed));
-      }
 
       patch({
         balance: balRes?.balance || 0,
@@ -258,11 +252,6 @@ const styles = StyleSheet.create({
     backgroundColor: C.navy,
     borderRadius: 20,
     padding: 20,
-    shadowColor: 'rgba(28,20,14,0.25)',
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 1,
-    shadowRadius: 14,
-    elevation: 4,
   },
   balanceHeaderRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 16 },
   balanceIconWrap: {

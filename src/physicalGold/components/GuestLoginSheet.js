@@ -17,13 +17,14 @@ import { useDispatch } from "react-redux";
 import { setTokens } from "../../store/authSlice";
 import { persistTokens } from "../../services/apiClient";
 import { API_AUTH, API_ROLE } from "../../constants/api";
+import { colors as themeColors } from "../theme";
 
 const C = {
-  emerald: "#503189",
-  charcoal: "#333333",
-  muted: "#757575",
-  border: "#E0E0E0",
-  error: "#E53935",
+  emerald: themeColors.primary,
+  charcoal: themeColors.text,
+  muted: themeColors.textMuted,
+  border: themeColors.border,
+  error: themeColors.danger,
 };
 
 // ─── Half-screen login sheet ────────────────────────────────────────────────
@@ -330,7 +331,7 @@ const s = StyleSheet.create({
     width: 40,
     height: 4,
     borderRadius: 2,
-    backgroundColor: "#E0E0E0",
+    backgroundColor: themeColors.border,
     alignSelf: "center",
     marginBottom: 16,
   },
@@ -355,7 +356,7 @@ const s = StyleSheet.create({
     fontSize: 15,
     fontWeight: "500",
     color: C.charcoal,
-    backgroundColor: "#F7F7F9",
+    backgroundColor: themeColors.bgSubtle,
   },
   input: { flex: 1, paddingHorizontal: 12, paddingVertical: 14, fontSize: 15, color: C.charcoal },
   otpRow: { flexDirection: "row", gap: 10 },

@@ -3,15 +3,16 @@ import { View, Text, StyleSheet, ScrollView, TouchableOpacity } from "react-nati
 import { Ionicons } from "@expo/vector-icons";
 import PgLayout from "../components/PgLayout";
 import FadeSlideIn from "../components/FadeSlideIn";
+import { colors as themeColors } from "../theme";
 
 const C = {
   bg: "#FFFFFF",
   card: "#FFFFFF",
-  gold: "#503189",
-  navy: "#333333",
-  navyLight: "#757575",
-  border: "#E0E0E0",
-  divider: "#EEEEF3",
+  gold: themeColors.primary,
+  navy: themeColors.text,
+  navyLight: themeColors.textMuted,
+  border: themeColors.border,
+  divider: themeColors.divider,
 };
 
 const LINKS = [

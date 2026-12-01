@@ -15,21 +15,22 @@ import PgLayout from "../components/PgLayout";
 import PgLoader from "../components/PgLoader";
 import FadeSlideIn from "../components/FadeSlideIn";
 import { getAllGoldRates } from "../api/physicalGoldApi";
+import { colors as themeColors } from "../theme";
 
 const C = {
   bg:           "#FFFFFF",
   bgCard:       "#FFFFFF",
-  navy:         "#15151A",
-  gold:         "#503189",
-  goldBright:   "#8A73B8",
-  goldMuted:    "rgba(80,49,137,0.08)",
-  textPrimary:  "#333333",
-  textSecondary:"#757575",
+  navy:         themeColors.chrome,
+  gold:         themeColors.primary,
+  goldBright:   themeColors.primaryLight,
+  goldMuted:    "rgba(118,81,13,0.08)",
+  textPrimary:  themeColors.text,
+  textSecondary:themeColors.textMuted,
   textMuted:    "#9E9E9E",
   green:        "#15803D",
-  red:          "#E53935",
-  border:       "#E0E0E0",
-  divider:      "#EEEEF3",
+  red:          themeColors.danger,
+  border:       themeColors.border,
+  divider:      themeColors.divider,
   shadowDark:   "rgba(34,30,28,0.08)",
 };
 
@@ -380,7 +381,7 @@ const styles = StyleSheet.create({
   hero: {
     position: "relative", overflow: "hidden",
     backgroundColor: C.navy, borderRadius: 20, padding: 16, marginBottom: 20,
-    shadowColor: "rgba(0,0,0,0.2)", shadowOffset: { width: 0, height: 4 }, shadowOpacity: 1, shadowRadius: 10, elevation: 3,
+
   },
   trendSvg: { position: "absolute", left: 0, top: 4 },
   heroTopRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 12 },

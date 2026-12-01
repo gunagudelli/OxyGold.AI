@@ -5,43 +5,49 @@
 //
 //   import { colors, type, space, radius } from "../theme";
 //
-// Look: ASKOXY.AI style — deep purple brand, neutral greys, orange used only
-// for the main buy/checkout action, soft green for savings, red for errors.
+// Dark brown anchors actions and navigation. Pale gold highlights offers.
 
 export const colors = {
   // Brand
-  primary: "#503189", // links, selected states, icons, secondary buttons
-  primaryLight: "#8A73B8",
-  primaryTint: "#F4F0FA", // selected backgrounds, chips
-  primaryBorder: "#DCD3F0",
+  primary: "#4C3322",
+  primaryLight: "#866344",
+  primaryTint: "#F4EAE0",
+  primaryBorder: "#D9C6B3",
 
   // Main call-to-action (Place Order / Checkout / Buy) — use sparingly
-  cta: "#FB641B",
+  cta: "#4C3322",
 
   // Text
-  text: "#333333", // titles, prices, body
-  textSecondary: "#555555", // labels
-  textMuted: "#757575", // hints, meta
+  text: "#31251C",
+  textSecondary: "#544438",
+  textMuted: "#6F5D4E",
   textDisabled: "#9E9E9E",
   onPrimary: "#FFFFFF",
 
   // Surfaces
   bg: "#FFFFFF",
-  bgSubtle: "#F7F7F9", // image tiles, section bands, input fills
-  divider: "#EEEEF3",
-  border: "#E0E0E0",
+  bgSubtle: "#FAF7F2",
+  footerBg: "#FBF6EC", // light cream for the bottom tab bar & sticky footers
+  divider: "#EEE4D8",
+  border: "#E5D8CA",
 
   // Status
   success: "#1F8A4C", // savings, FREE, price up
   successDark: "#15803D",
   successTint: "#EAF8F1",
-  danger: "#E53935", // errors, delete, price down
+  danger: "#AF3028",
+  wishlist: "#E53935", // filled wishlist heart
   dangerTint: "#FDECEA",
   warning: "#F59E0B",
   warningTint: "#FFF8E6",
 
   // Header / footer chrome
-  chrome: "#4B3888", // header / footer violet
+  chrome: "#4D3424",
+  chromeDeep: "#38271B",
+  chromeSoft: "#644832",
+  onChromeMuted: "#EEDFD0",
+  offer: "#704B0A",
+  offerBg: "#F7EACE",
 };
 
 // Type scale — use only these sizes.

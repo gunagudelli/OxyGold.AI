@@ -37,34 +37,6 @@ export const createRevealHub = () => {
 const ScrollRevealContext = createContext(null);
 export const ScrollRevealProvider = ScrollRevealContext.Provider;
 
-// useInView(ref) — true while the referenced view is (at least partly) on
-// screen inside the hub's ScrollView. Used to run continuous animations only
-// while they can be seen. Without a provider it always returns true.
-export const useInView = (ref) => {
-  const hub = useContext(ScrollRevealContext);
-  const [inView, setInView] = React.useState(true);
-  const lastRef = useRef(true);
-  const check = React.useCallback(() => {
-    if (!ref.current) return;
-    ref.current.measureInWindow((x, y, w, h) => {
-      if (!h && !w) return;
-      const windowH = Dimensions.get("window").height;
-      const visible = y < windowH && y + h > 0;
-      if (visible !== lastRef.current) {
-        lastRef.current = visible;
-        setInView(visible);
-      }
-    });
-  }, [ref]);
-  useEffect(() => {
-    if (!hub) return undefined;
-    const unsub = hub.subscribe(check);
-    requestAnimationFrame(check);
-    return unsub;
-  }, [hub, check]);
-  return { inView, onLayout: () => requestAnimationFrame(check) };
-};
-
 // How far up from the bottom edge a card must come before it reveals.
 const REVEAL_OFFSET = 40;
 

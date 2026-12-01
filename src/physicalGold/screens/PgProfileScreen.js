@@ -30,6 +30,7 @@ import PgLoader from "../components/PgLoader";
 import FadeSlideIn from "../components/FadeSlideIn";
 import GuestLoginSheet from "../components/GuestLoginSheet";
 import { getUserOrders, getUserAddresses } from "../api/physicalGoldApi";
+import { colors as themeColors } from "../theme";
 
 // Wallet is hidden for now — flip to true to bring back the Wallet tile on
 // the profile summary (the PgWallet screen and API are untouched).
@@ -37,16 +38,16 @@ const SHOW_WALLET = false;
 
 // ─── Design Tokens — premium, restrained. One accent, used sparingly. ────────
 const T = {
-  ink: "#333333",
-  subtle: "#757575",
+  ink: themeColors.text,
+  subtle: themeColors.textMuted,
   faint: "#ACACB2",
   bg: "#FFFFFF",
   surface: "#FFFFFF",
-  divider: "#EEEEF3",
-  gold: "#503189",
-  goldTint: "rgba(80,49,137,0.08)",
-  goldBorder: "rgba(80,49,137,0.24)",
-  danger: "#E53935",
+  divider: themeColors.divider,
+  gold: themeColors.primary,
+  goldTint: "rgba(118,81,13,0.08)",
+  goldBorder: "rgba(118,81,13,0.24)",
+  danger: themeColors.danger,
 };
 
 // ─── SectionHead — title + optional subtitle above a group of rows ──────────
@@ -170,7 +171,6 @@ const PgProfileScreen = ({ navigation, route }) => {
       setLoading(false);
       return;
     }
-    const startTime = Date.now();
     try {
       setLoading(true);
 
@@ -219,6 +219,7 @@ const PgProfileScreen = ({ navigation, route }) => {
       // Show message if any required field is missing
       if (!hasFirstName || !hasLastName || !hasEmail || !hasGender || !hasWhatsapp) {
         setTimeout(() => {
+          if (!navigation.isFocused()) return;
           Alert.alert(
             "Complete Your Profile",
             "Please fill your profile details",
@@ -262,6 +263,7 @@ const PgProfileScreen = ({ navigation, route }) => {
 
         // Show message for new user to fill profile
         setTimeout(() => {
+          if (!navigation.isFocused()) return;
           Alert.alert(
             "Complete Your Profile",
             "Please fill your profile details",
@@ -277,8 +279,7 @@ const PgProfileScreen = ({ navigation, route }) => {
       }
       // For other errors, silently handle and show empty profile
     } finally {
-      const remaining = Math.max(0, 2000 - (Date.now() - startTime));
-      setTimeout(() => setLoading(false), remaining);
+      setLoading(false);
     }
   };
 
@@ -551,7 +552,7 @@ const PgProfileScreen = ({ navigation, route }) => {
       {/* ── Profile Hero — fixed at the top, doesn't scroll away ── */}
       <FadeSlideIn delay={0}>
         <LinearGradient
-          colors={["#4B3888", "#6B52B5"]}
+          colors={[themeColors.chrome, themeColors.chromeSoft]}
           start={{ x: 0, y: 0 }}
           end={{ x: 1, y: 1 }}
           style={styles.heroFixed}
@@ -865,7 +866,7 @@ const PgProfileScreen = ({ navigation, route }) => {
 
 // ─── Styles ───────────────────────────────────────────────────────────────────
 const styles = StyleSheet.create({
-  scroll: { paddingHorizontal: 16, paddingTop: 4, paddingBottom: 48, backgroundColor: "#F4F3F8" },
+  scroll: { paddingHorizontal: 16, paddingTop: 4, paddingBottom: 48, backgroundColor: "#FFFFFF" },
 
   // ── The one cohesive surface — Summary through Quick Actions live here ──
   panel: {
@@ -874,12 +875,7 @@ const styles = StyleSheet.create({
     padding: 16,
     marginTop: 12,
     borderWidth: 1,
-    borderColor: "#ECE8F3",
-    shadowColor: "#2E1E62",
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.05,
-    shadowRadius: 8,
-    elevation: 1,
+    borderColor: themeColors.border,
   },
 
   // ── Hairline between sections inside the panel ──
@@ -916,7 +912,7 @@ const styles = StyleSheet.create({
     marginBottom: 22,
   },
   guestLoginBtn: {
-    backgroundColor: "#503189",
+    backgroundColor: themeColors.primary,
     borderRadius: 12,
     paddingHorizontal: 32,
     paddingVertical: 13,
@@ -941,7 +937,7 @@ const styles = StyleSheet.create({
     marginBottom: 2,
     letterSpacing: -0.2,
   },
-  heroEmail: { fontSize: 12, fontWeight: "400", color: "#DCD3F0" },
+  heroEmail: { fontSize: 12, fontWeight: "400", color: themeColors.primaryBorder },
   idBadge: {
     alignSelf: "flex-start",
     backgroundColor: "rgba(255,255,255,0.16)",
@@ -978,16 +974,14 @@ const styles = StyleSheet.create({
     width: 34,
     height: 34,
     borderRadius: 17,
-    backgroundColor: "#F4F0FA",
+    backgroundColor: themeColors.primaryTint,
     justifyContent: "center",
     alignItems: "center",
     marginBottom: 2,
   },
-  // ── Same lavender / burgundy / plum family used on Home, each on a light
-  // grey-tinted box — so the three stats read as distinct, not one flat green ──
-  statIconBoxWallet:    { backgroundColor: "rgba(150,140,210,0.16)" },
-  statIconBoxOrders:    { backgroundColor: "rgba(140,47,59,0.14)" },
-  statIconBoxAddresses: { backgroundColor: "rgba(106,44,110,0.14)" },
+  statIconBoxWallet:    { backgroundColor: themeColors.offerBg },
+  statIconBoxOrders:    { backgroundColor: themeColors.primaryTint },
+  statIconBoxAddresses: { backgroundColor: themeColors.bgSubtle },
   statLabel: { fontSize: 11.5, fontWeight: "500", color: T.subtle },
   statValue: { fontSize: 18, fontWeight: "700", color: T.ink, marginTop: -2 },
 
@@ -1035,7 +1029,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: T.divider,
     borderRadius: 8,
-    backgroundColor: "#F7F7F9",
+    backgroundColor: themeColors.bgSubtle,
   },
   infoInputFocused: {
     borderColor: T.gold,
@@ -1050,19 +1044,19 @@ const styles = StyleSheet.create({
     height: 46,
     borderRadius: 10,
     borderWidth: 1,
-    borderColor: "#E2DDEA",
-    backgroundColor: "#FAF9FC",
+    borderColor: themeColors.border,
+    backgroundColor: themeColors.bgSubtle,
     paddingHorizontal: 12,
     fontSize: 14.5,
     fontWeight: "500",
     color: T.ink,
   },
-  fieldInputFocused: { borderColor: "#503189", backgroundColor: "#FFFFFF" },
+  fieldInputFocused: { borderColor: themeColors.primary, backgroundColor: "#FFFFFF" },
   fieldInputDisabled: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    backgroundColor: "#F2F1F5",
+    backgroundColor: themeColors.bgSubtle,
   },
   fieldDisabledText: { fontSize: 14.5, fontWeight: "500", color: T.subtle },
   genderSeg: { flexDirection: "row", gap: 10 },
@@ -1071,14 +1065,14 @@ const styles = StyleSheet.create({
     height: 46,
     borderRadius: 10,
     borderWidth: 1,
-    borderColor: "#E2DDEA",
-    backgroundColor: "#FAF9FC",
+    borderColor: themeColors.border,
+    backgroundColor: themeColors.bgSubtle,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
     gap: 6,
   },
-  genderSegBtnActive: { backgroundColor: "#503189", borderColor: "#503189" },
+  genderSegBtnActive: { backgroundColor: themeColors.primary, borderColor: themeColors.primary },
   genderSegText: { fontSize: 14, fontWeight: "600", color: T.subtle },
   genderSegTextActive: { color: "#FFFFFF" },
   genderOption: {
@@ -1134,7 +1128,7 @@ const styles = StyleSheet.create({
     width: 32,
     height: 32,
     borderRadius: 16,
-    backgroundColor: "#F4F0FA",
+    backgroundColor: themeColors.primaryTint,
     justifyContent: "center",
     alignItems: "center",
   },

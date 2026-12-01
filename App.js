@@ -13,6 +13,8 @@ import {
 import { SessionProvider } from "./src/contexts/SessionContext";
 import AppNavigator from "./src/navigation/AppNavigator";
 import ErrorBoundary from "./src/components/ErrorBoundary";
+import PgLoader from "./src/physicalGold/components/PgLoader";
+import { colors } from "./src/physicalGold/theme";
 
 // Wire Redux store into apiClient at module load time — before any component renders.
 // This ensures getToken() works from the very first API call.
@@ -55,7 +57,7 @@ const AppWithHydration = () => {
     })();
   }, []);
 
-  if (!ready) return null;
+  if (!ready) return <PgLoader label="Opening OXYGOLD.AI…" dark />;
 
   return (
     <SessionProvider navigationRef={navRef}>
@@ -69,7 +71,7 @@ export default function App() {
     <ErrorBoundary>
       <Provider store={store}>
         <SafeAreaProvider>
-          <StatusBar style="light" backgroundColor="#080810" />
+          <StatusBar style="light" backgroundColor={colors.chromeDeep} />
           <AppWithHydration />
         </SafeAreaProvider>
       </Provider>

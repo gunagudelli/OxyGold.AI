@@ -25,13 +25,13 @@ import { colors } from "../theme";
 const C = {
   bg: "#FFFFFF",
   surface: "#FFFFFF",
-  border: "#E0E0E0",
-  gold: "#503189",
-  goldLight: "#503189",
-  goldDim: "rgba(80,49,137,0.10)",
-  goldDimBorder: "rgba(80,49,137,0.22)",
-  textPri: "#333333",
-  textSec: "#757575",
+  border: colors.border,
+  gold: colors.primary,
+  goldLight: colors.primary,
+  goldDim: "rgba(118,81,13,0.10)",
+  goldDimBorder: "rgba(118,81,13,0.22)",
+  textPri: colors.text,
+  textSec: colors.textMuted,
   textTer: "#9E9E9E",
   success: "#1F8A4C",
   successBg: "#EAF8F1",
@@ -49,9 +49,9 @@ const getStatusColor = (status) => {
     case "PROCESSING":
       return { bg: C.warningBg, color: C.warning, icon: "time" };
     case "CANCELLED":
-      return { bg: "#FDECEA", color: "#E53935", icon: "close-circle" };
+      return { bg: "#FDECEA", color: colors.danger, icon: "close-circle" };
     default:
-      return { bg: "#EEEEF3", color: C.textTer, icon: "help-circle" };
+      return { bg: colors.divider, color: C.textTer, icon: "help-circle" };
   }
 };
 
@@ -300,9 +300,6 @@ const PgOrdersScreen = ({ navigation, route }) => {
   const [downloadingOrder, setDownloadingOrder] = useState(null);
 
   useEffect(() => {
-  }, [reduxAccessToken, reduxUserId]);
-
-  useEffect(() => {
     if (userId) {
       fetchOrders();
     }
@@ -310,7 +307,6 @@ const PgOrdersScreen = ({ navigation, route }) => {
 
   const fetchOrders = async () => {
     if (!userId) return;
-    const startTime = Date.now();
     try {
       setLoading(true);
       const orders = await getUserOrders(userId);
@@ -319,11 +315,7 @@ const PgOrdersScreen = ({ navigation, route }) => {
       console.error("[Orders Error]", error.message);
       Alert.alert("Error", "Failed to load orders");
     } finally {
-      const elapsedTime = Date.now() - startTime;
-      const remainingTime = Math.max(0, 800 - elapsedTime);
-      setTimeout(() => {
-        setLoading(false);
-      }, remainingTime);
+      setLoading(false);
     }
   };
 
@@ -374,7 +366,7 @@ const PgOrdersScreen = ({ navigation, route }) => {
     return order.orderStatus?.toUpperCase() === filter.toUpperCase();
   });
 
-  if (loading) {
+  if (userId && loading) {
     return (
       <PgLayout
         title="My Orders"
@@ -487,7 +479,7 @@ const PgOrdersScreen = ({ navigation, route }) => {
 
 const styles = StyleSheet.create({
   // Light grey page so the white order cards stand out (was all white).
-  root: { flex: 1, backgroundColor: "#F4F3F8" },
+  root: { flex: 1, backgroundColor: "#FFFFFF" },
   center: { justifyContent: "center", alignItems: "center" },
 
   /* FILTER - Modern Compact Design */
@@ -495,7 +487,7 @@ const styles = StyleSheet.create({
     backgroundColor: "#FFFFFF",
     paddingVertical: 12,
     borderBottomWidth: 1,
-    borderBottomColor: "#ECEAF2",
+    borderBottomColor: colors.divider,
   },
 
   filterContent: {
@@ -512,7 +504,7 @@ const styles = StyleSheet.create({
     borderRadius: 20,
     backgroundColor: "#FFFFFF",
     borderWidth: 1,
-    borderColor: "#DCD6E6",
+    borderColor: colors.border,
   },
 
   // Selected filter: filled brand purple, white text.
@@ -540,12 +532,7 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     marginBottom: 12,
     borderWidth: 1,
-    borderColor: "#ECEAF2",
-    shadowColor: "#2A1F4A",
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.06,
-    shadowRadius: 8,
-    elevation: 2,
+    borderColor: colors.divider,
   },
   ocTop: {
     flexDirection: "row",
@@ -574,9 +561,9 @@ const styles = StyleSheet.create({
     width: 68,
     height: 68,
     borderRadius: 12,
-    backgroundColor: "#F7F5FB",
+    backgroundColor: colors.primaryTint,
     borderWidth: 1,
-    borderColor: "#ECEAF2",
+    borderColor: colors.divider,
     alignItems: "center",
     justifyContent: "center",
     overflow: "hidden",
@@ -589,8 +576,8 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     borderTopWidth: 1,
-    borderTopColor: "#ECEAF2",
-    backgroundColor: "#FAF8FD",
+    borderTopColor: colors.divider,
+    backgroundColor: colors.bgSubtle,
     borderBottomLeftRadius: 16,
     borderBottomRightRadius: 16,
   },
@@ -603,12 +590,12 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
   },
   ocActionText: { fontSize: 13, fontWeight: "600", color: colors.primary },
-  ocActionDivider: { width: 1, height: 20, backgroundColor: "#E4E0EC" },
+  ocActionDivider: { width: 1, height: 20, backgroundColor: colors.border },
   ocTracking: {
     paddingHorizontal: 14,
     paddingBottom: 16,
     borderTopWidth: 1,
-    borderTopColor: "#ECEAF2",
+    borderTopColor: colors.divider,
   },
 
   /* TRACK ORDER — status banner, info box, stepper */
@@ -627,8 +614,8 @@ const styles = StyleSheet.create({
     marginTop: 12,
     borderRadius: 12,
     borderWidth: 1,
-    borderColor: "#ECEAF2",
-    backgroundColor: "#FAF8FD",
+    borderColor: colors.divider,
+    backgroundColor: colors.bgSubtle,
     paddingHorizontal: 12,
     paddingVertical: 4,
   },
@@ -667,7 +654,7 @@ const styles = StyleSheet.create({
   tkStepDotCurrent: {
     backgroundColor: colors.primary,
     borderWidth: 4,
-    borderColor: "#E4DAF7",
+    borderColor: colors.primaryBorder,
     width: 24,
     height: 24,
     borderRadius: 12,
@@ -742,7 +729,7 @@ const styles = StyleSheet.create({
     marginBottom: 12,
     paddingBottom: 12,
     borderBottomWidth: 1,
-    borderBottomColor: "#EEEEF3",
+    borderBottomColor: colors.divider,
   },
 
   itemInfo: {
@@ -814,7 +801,7 @@ const styles = StyleSheet.create({
     marginTop: 10,
     paddingTop: 10,
     borderTopWidth: 1,
-    borderTopColor: "#EEEEF3",
+    borderTopColor: colors.divider,
   },
   trackToggleText: { fontSize: 12, fontWeight: "500", color: C.textSec },
 

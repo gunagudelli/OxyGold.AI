@@ -1,10 +1,9 @@
 import React, { useEffect, useRef } from "react";
 import { Animated } from "react-native";
 
-// Single shared entrance animation — used across Physical Gold screens so
-// every screen fades/slides in the same subtle way (opacity + 14px rise).
-const FadeSlideIn = ({ children, style, delay = 0, distance = 14, duration = 360 }) => {
-  const opacity = useRef(new Animated.Value(0)).current;
+// Keep the content visible while the native screen transition plays.
+const FadeSlideIn = ({ children, style, delay = 0, distance = 5, duration = 160 }) => {
+  const opacity = useRef(new Animated.Value(0.9)).current;
   const translateY = useRef(new Animated.Value(distance)).current;
 
   useEffect(() => {
@@ -14,12 +13,14 @@ const FadeSlideIn = ({ children, style, delay = 0, distance = 14, duration = 360
         duration,
         delay,
         useNativeDriver: true,
+        isInteraction: false,
       }),
       Animated.timing(translateY, {
         toValue: 0,
         duration,
         delay,
         useNativeDriver: true,
+        isInteraction: false,
       }),
     ]);
     anim.start();

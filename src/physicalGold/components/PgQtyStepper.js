@@ -1,11 +1,12 @@
 import React, { memo } from "react";
 import { View, Text, TouchableOpacity, ActivityIndicator, StyleSheet } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
+import { colors as themeColors } from "../theme";
 
 // − qty + stepper shown in place of "Add to Cart" once the item is in the
 // cart. Same white pill and pink-magenta edge as PgActionButton, so the
 // button keeps its shape and simply turns into a counter.
-const ACCENT = "#503189";
+const ACCENT = themeColors.primary;
 
 const PgQtyStepper = ({ qty, onIncrement, onDecrement, loading, style }) => (
   <View style={[styles.wrap, style]}>

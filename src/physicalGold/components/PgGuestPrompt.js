@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { View, Text, TouchableOpacity, StyleSheet } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import GuestLoginSheet from "./GuestLoginSheet";
+import { colors as themeColors } from "../theme";
 
 // Shown on login-only screens (Wishlist, Cart) when the user is a guest.
 // Opens the half-screen OTP login; once logged in, userId changes in the
@@ -11,7 +12,7 @@ const PgGuestPrompt = ({ icon = "person-circle-outline", title, subtitle }) => {
   return (
     <View style={s.wrap}>
       <View style={s.iconCircle}>
-        <Ionicons name={icon} size={44} color="#503189" />
+        <Ionicons name={icon} size={44} color={themeColors.primary} />
       </View>
       <Text style={s.title}>{title}</Text>
       {!!subtitle && <Text style={s.subtitle}>{subtitle}</Text>}
@@ -33,14 +34,14 @@ const s = StyleSheet.create({
     width: 84,
     height: 84,
     borderRadius: 42,
-    backgroundColor: "#F4F0FA",
+    backgroundColor: themeColors.primaryTint,
     alignItems: "center",
     justifyContent: "center",
     marginBottom: 16,
   },
-  title: { fontSize: 18, fontWeight: "600", color: "#333333", marginBottom: 6, textAlign: "center" },
-  subtitle: { fontSize: 13, color: "#757575", textAlign: "center", lineHeight: 19, marginBottom: 22 },
-  btn: { backgroundColor: "#503189", borderRadius: 24, paddingHorizontal: 48, paddingVertical: 12 },
+  title: { fontSize: 18, fontWeight: "600", color: themeColors.text, marginBottom: 6, textAlign: "center" },
+  subtitle: { fontSize: 13, color: themeColors.textMuted, textAlign: "center", lineHeight: 19, marginBottom: 22 },
+  btn: { backgroundColor: themeColors.primary, borderRadius: 24, paddingHorizontal: 48, paddingVertical: 12 },
   btnText: { color: "#fff", fontSize: 15, fontWeight: "600" },
 });
 

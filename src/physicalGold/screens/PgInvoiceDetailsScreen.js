@@ -14,16 +14,17 @@ import { selectAccessToken } from '../../store/authSlice';
 import PgLayout from '../components/PgLayout';
 import FadeSlideIn from '../components/FadeSlideIn';
 import { downloadInvoicePDF, openInvoicePDF, shareInvoicePDF } from '../../utils/downloadInvoice';
+import { colors as themeColors } from "../theme";
 
 const C = {
   bg: '#FFFFFF',
   surface: '#FFFFFF',
-  border: '#E0E0E0',
-  gold: '#503189',
-  goldDim: 'rgba(80,49,137,0.10)',
-  goldDimBorder: 'rgba(80,49,137,0.22)',
-  textPri: '#333333',
-  textSec: '#757575',
+  border: themeColors.border,
+  gold: themeColors.primary,
+  goldDim: 'rgba(118,81,13,0.10)',
+  goldDimBorder: 'rgba(118,81,13,0.22)',
+  textPri: themeColors.text,
+  textSec: themeColors.textMuted,
   textTer: '#9E9E9E',
   success: '#1F8A4C',
   successBg: '#EAF8F1',
@@ -305,7 +306,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingVertical: 8,
     borderBottomWidth: 1,
-    borderBottomColor: '#EEEEF3',
+    borderBottomColor: themeColors.divider,
   },
 
   rowLabel: {
@@ -335,7 +336,7 @@ const styles = StyleSheet.create({
   },
 
   itemCard: {
-    backgroundColor: '#EEEEF3',
+    backgroundColor: themeColors.divider,
     padding: 12,
     borderRadius: 8,
     marginBottom: 8,
@@ -358,7 +359,7 @@ const styles = StyleSheet.create({
   itemPrice: {
     fontSize: 14,
     fontWeight: '700',
-    color: '#503189',
+    color: themeColors.primary,
   },
 
   itemDetails: {

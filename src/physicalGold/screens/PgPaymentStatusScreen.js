@@ -10,6 +10,7 @@ import PgLoader from '../components/PgLoader';
 import FadeSlideIn from '../components/FadeSlideIn';
 import { getOrderDetails } from '../api/physicalGoldApi';
 import { selectUserId } from '../../store/authSlice';
+import { colors as themeColors } from "../theme";
 
 const PgPaymentStatusScreen = ({ navigation, route }) => {
   const [status, setStatus] = useState('LOADING'); // LOADING, SUCCESS, FAILED
@@ -138,7 +139,7 @@ const PgPaymentStatusScreen = ({ navigation, route }) => {
           {/* Failed Icon */}
           <View style={styles.failedContainer}>
             <View style={styles.failedIcon}>
-              <Ionicons name="close" size={40} color="#E53935" />
+              <Ionicons name="close" size={40} color={themeColors.danger} />
             </View>
             <Text style={styles.failedTitle}>Payment Failed</Text>
             <Text style={styles.failedSubtitle}>Unable to process your payment</Text>
@@ -190,10 +191,10 @@ const PgPaymentStatusScreen = ({ navigation, route }) => {
 const C = {
   bg: '#FFFFFF',
   surface: '#FFFFFF',
-  border: '#E0E0E0',
-  gold: '#503189',
-  textPri: '#333333',
-  textSec: '#757575',
+  border: themeColors.border,
+  gold: themeColors.primary,
+  textPri: themeColors.text,
+  textSec: themeColors.textMuted,
   textTer: '#9E9E9E',
 };
 
@@ -229,7 +230,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginBottom: 4,
   },
-  xmark: { fontSize: 28, color: '#E53935', fontWeight: '700' },
+  xmark: { fontSize: 28, color: themeColors.danger, fontWeight: '700' },
   failedTitle: { fontSize: 18, fontWeight: '700', color: C.textPri },
   failedSubtitle: { fontSize: 13, color: C.textSec, textAlign: 'center' },
 
@@ -246,14 +247,14 @@ const styles = StyleSheet.create({
   detailLabel: { fontSize: 13, color: C.textSec, fontWeight: '500' },
   detailValue: { fontSize: 13, fontWeight: '600', color: C.textPri, flex: 1, textAlign: 'right', marginLeft: 12 },
   statusSuccess: { color: '#1F8A4C' },
-  statusFailed: { color: '#E53935' },
+  statusFailed: { color: themeColors.danger },
   divider: { height: 1, backgroundColor: C.border },
 
   btnRow: { flexDirection: 'row', justifyContent: 'center', gap: 10 },
   primaryBtn: {
     flex: 1,
     maxWidth: 160,
-    backgroundColor: '#503189',
+    backgroundColor: themeColors.primary,
     paddingVertical: 11,
     borderRadius: 10,
     justifyContent: 'center',

@@ -15,16 +15,17 @@ import { BASE_URL } from '../../constants/api';
 import PgLayout from '../components/PgLayout';
 import PgLoader from '../components/PgLoader';
 import { downloadInvoicePDF, openInvoicePDF } from '../../utils/downloadInvoice';
+import { colors as themeColors } from "../theme";
 
 const C = {
   bg: '#FFFFFF',
   surface: '#FFFFFF',
-  border: '#E0E0E0',
-  gold: '#503189',
-  textPri: '#333333',
-  textSec: '#757575',
+  border: themeColors.border,
+  gold: themeColors.primary,
+  textPri: themeColors.text,
+  textSec: themeColors.textMuted,
   textTer: '#9E9E9E',
-  error: '#E53935',
+  error: themeColors.danger,
 };
 
 const PgInvoiceViewerScreen = ({ navigation, route }) => {

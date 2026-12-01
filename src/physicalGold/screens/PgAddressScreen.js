@@ -31,6 +31,7 @@ import {
 import { performanceMonitor } from "../../utils/performanceMonitor";
 import { useApiCall } from "../../hooks/useApiCall";
 import { FLATLIST_OPTIMIZATIONS, keyExtractor } from "../../utils/flatListOptimizations";
+import { colors as themeColors } from "../theme";
 
 const INDIAN_STATES = [
   "Andhra Pradesh", "Arunachal Pradesh", "Assam", "Bihar", "Chhattisgarh",
@@ -46,15 +47,15 @@ const INDIAN_STATES = [
 const C = {
   bg: "#FFFFFF",
   surface: "#FFFFFF",
-  border: "#E0E0E0",
-  gold: "#503189",
-  goldLight: "#8A73B8",
-  goldDim: "rgba(80,49,137,0.10)",
-  goldDimBorder: "rgba(80,49,137,0.20)",
-  textPri: "#333333",
-  textSec: "#757575",
+  border: themeColors.border,
+  gold: themeColors.primary,
+  goldLight: themeColors.primaryLight,
+  goldDim: "rgba(118,81,13,0.10)",
+  goldDimBorder: "rgba(118,81,13,0.20)",
+  textPri: themeColors.text,
+  textSec: themeColors.textMuted,
   textTer: "#9E9E9E",
-  error: "#E53935",
+  error: themeColors.danger,
   success: "#1F8A4C",
 };
 
@@ -884,11 +885,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 22,
     marginTop: 20,
     marginBottom: 20,
-    shadowColor: C.gold,
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.25,
-    shadowRadius: 6,
-    elevation: 2,
   },
   addBtnText: { fontSize: 14, fontWeight: "600", color: "#fff", letterSpacing: 0.2 },
 
@@ -899,11 +895,6 @@ const styles = StyleSheet.create({
     padding: 14,
     borderWidth: 1,
     borderColor: C.border,
-    shadowColor: "rgba(34,30,28,0.06)",
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 1,
-    shadowRadius: 8,
-    elevation: 1,
   },
   addressHeader: {
     flexDirection: "row",

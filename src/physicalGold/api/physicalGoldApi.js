@@ -1271,8 +1271,7 @@ export const getOxygoldRates = async () => {
       gold22k: Number(oxy.rate22kt) || 0,
       silverPerGram: Number(oxy.silverprice1g) || 0,
     };
-  } catch (error) {
-    console.error('[PhysicalGoldApi] getOxygoldRates failed:', error.message);
+  } catch {
     return null;
   }
 };
