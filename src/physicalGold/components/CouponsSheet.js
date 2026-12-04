@@ -1,3 +1,4 @@
+import * as pgTheme from "../theme";
 import React, { useEffect, useState } from "react";
 import {
   View,
@@ -13,7 +14,6 @@ import {
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { colors as themeColors } from "../theme";
 
 // "Apply Coupon" bottom sheet — same content as the oxygold.ai web cart's
 // coupons modal: a code input on top, then every available coupon with its
@@ -21,15 +21,15 @@ import { colors as themeColors } from "../theme";
 
 // Same calm palette as the checkout (ASKOXY.AI payment-screen colours).
 const C = {
-  purple: themeColors.primary,
-  purpleTint: themeColors.primaryTint,
-  navy: themeColors.text,
-  navyMid: "#555555",
-  muted: themeColors.textMuted,
-  border: themeColors.border,
-  green: themeColors.primary, // savings/offer text in purple, not bright green
-  greenBg: themeColors.primaryTint,
-  red: themeColors.danger,
+  purple: pgTheme.colors.primary,
+  purpleTint: pgTheme.colors.primaryTint,
+  navy: pgTheme.colors.text,
+  navyMid: pgTheme.colors.textMuted,
+  muted: pgTheme.colors.textMuted,
+  border: pgTheme.colors.border,
+  green: pgTheme.colors.primary, // savings/offer text in purple, not bright green
+  greenBg: pgTheme.colors.primaryTint,
+  red: pgTheme.colors.danger,
 };
 
 // Backend sends LocalDateTime without a zone — treat it as UTC, like the web.
@@ -86,7 +86,7 @@ const Countdown = ({ endDateTime }) => {
   if (!label) return null;
   return (
     <View style={s.countdown}>
-      <Ionicons name="time-outline" size={11} color={themeColors.danger} />
+      <Ionicons name="time-outline" size={11} color={pgTheme.colors.danger} />
       <Text style={s.countdownText}>Ends in {label}</Text>
     </View>
   );
@@ -154,19 +154,19 @@ const CouponCard = ({ coupon, amount, applied, applying, onApply, onRemove }) =>
           </Text>
         )}
         {applied ? (
-          <TouchableOpacity style={[s.btn, s.btnApplied]} onPress={onRemove} activeOpacity={0.8}>
-            <Ionicons name="checkmark-circle" size={14} color="#fff" />
-            <Text style={s.btnText}>Applied</Text>
+          <TouchableOpacity accessibilityRole="button" style={[s.btn, s.btnApplied]} onPress={onRemove} activeOpacity={0.8}>
+            <Ionicons name="checkmark-circle" size={14} color={pgTheme.colors.onPrimary} />
+            <Text style={[s.btnText, s.btnTextOnColor]}>Applied</Text>
           </TouchableOpacity>
         ) : (
-          <TouchableOpacity
+          <TouchableOpacity accessibilityRole="button"
             style={[s.btn, !applicable && s.btnDisabled]}
             onPress={() => onApply(coupon.code)}
             disabled={!applicable || applying}
             activeOpacity={0.8}
           >
             {applying ? (
-              <ActivityIndicator size="small" color="#fff" />
+              <ActivityIndicator size="small" color={pgTheme.colors.onCheckoutCta} />
             ) : (
               <Text style={[s.btnText, !applicable && s.btnTextDisabled]}>Apply</Text>
             )}
@@ -212,13 +212,13 @@ const CouponsSheet = ({
               <Text style={s.title}>Apply Coupon</Text>
               <Text style={s.subtitle}>Use a coupon code to get the best offer</Text>
             </View>
-            <TouchableOpacity onPress={onClose} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
+            <TouchableOpacity accessibilityRole="button" accessibilityLabel="Close" onPress={onClose} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
               <Ionicons name="close" size={24} color={C.navy} />
             </TouchableOpacity>
           </View>
 
           <View style={s.inputRow}>
-            <TextInput
+            <TextInput accessibilityLabel="Enter coupon code"
               style={s.input}
               placeholder="Enter coupon code"
               placeholderTextColor={C.muted}
@@ -230,23 +230,23 @@ const CouponsSheet = ({
               onSubmitEditing={() => input.trim() && !typedIsApplied && onApply(input)}
             />
             {typedIsApplied ? (
-              <TouchableOpacity
+              <TouchableOpacity accessibilityRole="button"
                 style={[s.inputBtn, { backgroundColor: C.red }]}
                 onPress={() => {
                   onRemove();
                   setInput("");
                 }}
               >
-                <Text style={s.btnText}>REMOVE</Text>
+                <Text style={[s.btnText, s.btnTextOnColor]}>REMOVE</Text>
               </TouchableOpacity>
             ) : (
-              <TouchableOpacity
+              <TouchableOpacity accessibilityRole="button"
                 style={[s.inputBtn, (!input.trim() || !!applyingCode) && { opacity: 0.45 }]}
                 disabled={!input.trim() || !!applyingCode}
                 onPress={() => onApply(input)}
               >
                 {applyingCode && applyingCode === input.trim().toUpperCase() ? (
-                  <ActivityIndicator size="small" color="#fff" />
+                  <ActivityIndicator size="small" color={pgTheme.colors.onCheckoutCta} />
                 ) : (
                   <Text style={s.btnText}>APPLY</Text>
                 )}
@@ -263,7 +263,7 @@ const CouponsSheet = ({
           <Text style={s.listLabel}>Available Coupons</Text>
           <ScrollView
             style={{ flexGrow: 0 }}
-            contentContainerStyle={{ paddingBottom: 8 }}
+            contentContainerStyle={{ paddingBottom: pgTheme.space.sm }}
             keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}
           >
@@ -271,7 +271,7 @@ const CouponsSheet = ({
               <ActivityIndicator color={C.purple} style={{ marginVertical: 30 }} />
             ) : coupons.length === 0 ? (
               <View style={s.empty}>
-                <Ionicons name="pricetag-outline" size={34} color="#C9C2BB" />
+                <Ionicons name="pricetag-outline" size={34} color={pgTheme.colors.textDisabled} />
                 <Text style={s.emptyText}>No coupons available right now</Text>
               </View>
             ) : (
@@ -297,59 +297,59 @@ const CouponsSheet = ({
 export default CouponsSheet;
 
 const s = StyleSheet.create({
-  overlay: { flex: 1, justifyContent: "flex-end", backgroundColor: "rgba(0,0,0,0.45)" },
+  overlay: { flex: 1, justifyContent: "flex-end", backgroundColor: pgTheme.colors.overlay },
   sheet: {
     maxHeight: "88%",
-    backgroundColor: "#FFFFFF",
+    backgroundColor: pgTheme.colors.bg,
     borderTopLeftRadius: 22,
     borderTopRightRadius: 22,
-    paddingHorizontal: 16,
-    paddingTop: 8,
+    paddingHorizontal: pgTheme.space.lg,
+    paddingTop: pgTheme.space.sm,
   },
   handle: {
     alignSelf: "center",
     width: 40,
     height: 4,
     borderRadius: 2,
-    backgroundColor: themeColors.border,
+    backgroundColor: pgTheme.colors.border,
     marginBottom: 10,
   },
   header: { flexDirection: "row", alignItems: "flex-start", marginBottom: 14 },
-  title: { fontSize: 18, fontWeight: "600", color: C.navy },
-  subtitle: { fontSize: 12, color: C.muted, marginTop: 2 },
+  title: { fontSize: pgTheme.type.heading.fontSize, fontWeight: "600", color: C.navy },
+  subtitle: { fontSize: pgTheme.type.small.fontSize, color: C.muted, marginTop: 2 },
 
   inputRow: {
     flexDirection: "row",
     alignItems: "center",
     borderWidth: 1,
     borderColor: C.border,
-    borderRadius: 12,
-    padding: 4,
-    backgroundColor: "#FFFFFF",
+    borderRadius: pgTheme.radius.md,
+    padding: pgTheme.space.xs,
+    backgroundColor: pgTheme.colors.bg,
   },
   input: {
     flex: 1,
     paddingHorizontal: 10,
     paddingVertical: Platform.OS === "ios" ? 10 : 6,
-    fontSize: 14,
+    fontSize: pgTheme.type.label.fontSize,
     fontWeight: "700",
     letterSpacing: 1,
     color: C.navy,
   },
   inputBtn: {
-    backgroundColor: C.purple,
+    backgroundColor: pgTheme.colors.checkoutCta,
     borderRadius: 9,
-    paddingHorizontal: 16,
+    paddingHorizontal: pgTheme.space.lg,
     paddingVertical: 10,
     minWidth: 76,
     alignItems: "center",
     justifyContent: "center",
   },
-  errorRow: { flexDirection: "row", alignItems: "center", gap: 6, marginTop: 8 },
-  errorText: { flex: 1, fontSize: 12, fontWeight: "500", color: C.red },
+  errorRow: { flexDirection: "row", alignItems: "center", gap: 6, marginTop: pgTheme.space.sm },
+  errorText: { flex: 1, fontSize: pgTheme.type.small.fontSize, fontWeight: "500", color: C.red },
 
   listLabel: {
-    fontSize: 12,
+    fontSize: pgTheme.type.small.fontSize,
     fontWeight: "700",
     color: C.navyMid,
     letterSpacing: 0.6,
@@ -361,65 +361,65 @@ const s = StyleSheet.create({
   card: {
     borderWidth: 1,
     borderColor: C.border,
-    borderRadius: 16,
+    borderRadius: pgTheme.radius.lg,
     padding: 14,
-    marginBottom: 12,
-    backgroundColor: "#FFFFFF",
+    marginBottom: pgTheme.space.md,
+    backgroundColor: pgTheme.colors.bg,
   },
-  cardApplied: { borderColor: C.purple, backgroundColor: themeColors.primaryTint },
-  cardDisabled: { backgroundColor: themeColors.bgSubtle },
-  cardTop: { flexDirection: "row", alignItems: "center", gap: 12 },
+  cardApplied: { borderColor: C.purple, backgroundColor: pgTheme.colors.primaryTint },
+  cardDisabled: { backgroundColor: pgTheme.colors.bgSubtle },
+  cardTop: { flexDirection: "row", alignItems: "center", gap: pgTheme.space.md },
   codeStub: {
     borderWidth: 1.5,
     borderStyle: "dashed",
     borderColor: C.purple,
     borderRadius: 10,
     paddingHorizontal: 10,
-    paddingVertical: 8,
+    paddingVertical: pgTheme.space.sm,
     backgroundColor: C.purpleTint,
     minWidth: 84,
     alignItems: "center",
   },
-  codeText: { fontSize: 13, fontWeight: "700", color: C.purple, letterSpacing: 0.8 },
-  cardName: { fontSize: 14, fontWeight: "500", color: C.navy },
-  offerText: { fontSize: 13, fontWeight: "600", color: C.green, marginTop: 2, lineHeight: 17 },
+  codeText: { fontSize: pgTheme.type.body.fontSize, fontWeight: "700", color: C.purple, letterSpacing: 0.8 },
+  cardName: { fontSize: pgTheme.type.label.fontSize, fontWeight: "500", color: C.navy },
+  offerText: { fontSize: pgTheme.type.body.fontSize, fontWeight: "600", color: C.green, marginTop: 2, lineHeight: 17 },
 
   countdown: {
     flexDirection: "row",
     alignItems: "center",
     alignSelf: "flex-start",
-    gap: 4,
+    gap: pgTheme.space.xs,
     marginTop: 10,
-    paddingHorizontal: 8,
+    paddingHorizontal: pgTheme.space.sm,
     paddingVertical: 3,
     borderRadius: 20,
-    backgroundColor: "#FDECEA",
+    backgroundColor: pgTheme.colors.dangerTint,
     borderWidth: 1,
-    borderColor: "#FECDD3",
+    borderColor: pgTheme.colors.dangerBorder,
   },
-  countdownText: { fontSize: 11, fontWeight: "700", color: themeColors.danger },
+  countdownText: { fontSize: pgTheme.type.caption.fontSize, fontWeight: "700", color: pgTheme.colors.danger },
 
-  metaRow: { flexDirection: "row", flexWrap: "wrap", gap: 12, marginTop: 10 },
-  metaItem: { flexDirection: "row", alignItems: "center", gap: 4 },
-  metaText: { fontSize: 11, color: C.muted },
+  metaRow: { flexDirection: "row", flexWrap: "wrap", gap: pgTheme.space.md, marginTop: 10 },
+  metaItem: { flexDirection: "row", alignItems: "center", gap: pgTheme.space.xs },
+  metaText: { fontSize: pgTheme.type.caption.fontSize, color: C.muted },
   metaBold: { fontWeight: "600", color: C.navy },
 
   cardBottom: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    marginTop: 12,
+    marginTop: pgTheme.space.md,
     paddingTop: 10,
     borderTopWidth: 1,
-    borderTopColor: themeColors.divider,
+    borderTopColor: pgTheme.colors.divider,
     borderStyle: "dashed",
   },
-  saveText: { flex: 1, fontSize: 12, fontWeight: "600", color: C.green },
-  unlockText: { flex: 1, fontSize: 12, fontWeight: "600", color: C.red },
+  saveText: { flex: 1, fontSize: pgTheme.type.small.fontSize, fontWeight: "600", color: C.green },
+  unlockText: { flex: 1, fontSize: pgTheme.type.small.fontSize, fontWeight: "600", color: C.red },
   btn: {
     flexDirection: "row",
     gap: 5,
-    backgroundColor: C.purple,
+    backgroundColor: pgTheme.colors.checkoutCta,
     borderRadius: 10,
     paddingHorizontal: 18,
     paddingVertical: 9,
@@ -427,11 +427,12 @@ const s = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  btnApplied: { backgroundColor: "#15803D" },
-  btnDisabled: { backgroundColor: themeColors.divider },
-  btnText: { color: "#FFFFFF", fontSize: 12, fontWeight: "700", letterSpacing: 0.5 },
-  btnTextDisabled: { color: "#9E9E9E" },
+  btnApplied: { backgroundColor: pgTheme.colors.successDark },
+  btnDisabled: { backgroundColor: pgTheme.colors.divider },
+  btnTextOnColor: { color: pgTheme.colors.onPrimary }, // on the green "Applied" / red "REMOVE" buttons
+  btnText: { color: pgTheme.colors.onCheckoutCta, fontSize: pgTheme.type.small.fontSize, fontWeight: "700", letterSpacing: 0.5 },
+  btnTextDisabled: { color: pgTheme.colors.textDisabled },
 
-  empty: { alignItems: "center", paddingVertical: 30, gap: 8 },
-  emptyText: { fontSize: 13, color: C.muted, fontWeight: "500" },
+  empty: { alignItems: "center", paddingVertical: 30, gap: pgTheme.space.sm },
+  emptyText: { fontSize: pgTheme.type.body.fontSize, color: C.muted, fontWeight: "500" },
 });

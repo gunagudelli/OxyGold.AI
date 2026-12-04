@@ -33,14 +33,14 @@ import PgSupportScreen              from '../physicalGold/screens/PgSupportScree
 import PgAboutScreen                from '../physicalGold/screens/PgAboutScreen';
 
 const Stack = createNativeStackNavigator();
-const SCREEN = { headerShown: false, contentStyle: { backgroundColor: colors.bg } };
+const SCREEN = { headerShown: false, contentStyle: { backgroundColor: colors.background } };
 const TAB_SCREEN = { animation: 'none' };
 const NAVIGATION_THEME = {
   ...DefaultTheme,
   colors: {
     ...DefaultTheme.colors,
     primary: colors.primary,
-    background: colors.bg,
+    background: colors.background,
     card: colors.bg,
     text: colors.text,
     border: colors.border,
@@ -77,7 +77,7 @@ const AppNavigator = ({ navigationRef }) => {
         <Stack.Screen name="PgPaymentMethod"  component={PgPaymentMethodScreen} />
         <Stack.Screen name="PgCheckout"       component={PgCheckoutScreen} />
         <Stack.Screen name="PgPaymentHandler" component={PgPaymentHandlerScreen} options={{ gestureEnabled: false }} />
-        <Stack.Screen name="PgPaymentStatus"   component={PgPaymentStatusScreen} />
+        <Stack.Screen name="PgPaymentStatus"   component={PgPaymentStatusScreen} options={{ gestureEnabled: false }} />
         <Stack.Screen name="PgInvoiceViewer"   component={PgInvoiceViewerScreen} />
         <Stack.Screen name="PgInvoiceDetails"  component={PgInvoiceDetailsScreen} />
         <Stack.Screen name="PgWishlist"        component={PgWishlistScreen} options={TAB_SCREEN} />

@@ -1,4 +1,5 @@
-import { GoldFill, GOLD, GOLD_DARK } from "./PgActionButton";
+import * as pgTheme from "../theme";
+import ProductImage from "./ProductImage";
 import React, { useEffect, useState } from "react";
 import {
   View,
@@ -6,31 +7,36 @@ import {
   StyleSheet,
   TouchableOpacity,
   Modal,
-  Image,
   ScrollView,
   ActivityIndicator,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { getProductVariants, getProductImages, getVariantPriceBreakup } from "../api/physicalGoldApi";
 import { resolveImageUrl } from "../utils/resolveImageUrl";
-import { colors as themeColors } from "../theme";
+import { getProductCardCopy } from "../utils/productCardContent";
 
 // ─── Product quick view (Home) ──────────────────────────────────────────────
 // Bottom sheet opened by tapping a product card on Home: image, name, weight
 // options, price, GST note and Buy Now — without leaving Home. "View Full
 // Details" still goes to the full Product Details screen.
 const C = {
-  navy: themeColors.text,
-  grey: "#6B6B6B",
-  line: themeColors.divider,
-  gold: "#B8860B",
-  violet: themeColors.primary,
-  green: "#15803D",
-  accent: themeColors.primary,
+  navy: pgTheme.colors.text,
+  grey: pgTheme.colors.textMuted,
+  line: pgTheme.colors.divider,
+  gold: pgTheme.colors.brandGold,
+  violet: pgTheme.colors.primary,
+  green: pgTheme.colors.success,
+  accent: pgTheme.colors.primary,
 };
 const fmt = (n) => Number(n || 0).toLocaleString("en-IN", { maximumFractionDigits: 2 });
 
-const ProductQuickViewSheet = ({ visible, product, onClose, onBuyNow, buyingNow, onViewFull }) => {
+// onAddToCart (preferred) shows "Add to Cart" — or "Go to Cart" when the
+// selected variant is already in `cartVariantIds`; onBuyNow is kept for any
+// caller that still wants the old Buy Now button.
+const ProductQuickViewSheet = ({
+  visible, product, onClose, onBuyNow, buyingNow, onViewFull,
+  onAddToCart, addingCart, cartVariantIds,
+}) => {
   const [loading, setLoading] = useState(false);
   const [variants, setVariants] = useState([]);
   const [selected, setSelected] = useState(null);
@@ -112,7 +118,7 @@ const ProductQuickViewSheet = ({ visible, product, onClose, onBuyNow, buyingNow,
 
         <View style={s.sheet}>
           <View style={s.handle} />
-          <TouchableOpacity style={s.close} onPress={onClose} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
+          <TouchableOpacity accessibilityRole="button" accessibilityLabel="Close" style={s.close} onPress={onClose} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
             <Ionicons name="close" size={20} color={C.navy} />
           </TouchableOpacity>
 
@@ -120,9 +126,9 @@ const ProductQuickViewSheet = ({ visible, product, onClose, onBuyNow, buyingNow,
             {/* Image */}
             <View style={s.imageBox}>
               {imageUrl ? (
-                <Image source={{ uri: imageUrl }} style={s.image} resizeMode="contain" />
+                <ProductImage uri={imageUrl} style={s.image} />
               ) : (
-                <Ionicons name="image-outline" size={40} color="#CCCCCC" />
+                <Ionicons name="image-outline" size={40} color={pgTheme.colors.textDisabled} />
               )}
               {offPct > 0 && (
                 <View style={s.offBadge}>
@@ -131,14 +137,19 @@ const ProductQuickViewSheet = ({ visible, product, onClose, onBuyNow, buyingNow,
               )}
             </View>
 
-            {/* Name + purity */}
-            <Text style={s.name}>{name}</Text>
-            {!!selected?.purity && (
-              <Text style={[s.purity, { color: metalColor }]}>{selected.purity}</Text>
-            )}
+            {/* Clean name + weight · purity — same text as the product cards */}
+            {(() => {
+              const { title, metadata } = getProductCardCopy(name, selected?.weight, selected?.purity);
+              return (
+                <>
+                  <Text style={s.name}>{title}</Text>
+                  {!!metadata && <Text style={s.purity}>{metadata}</Text>}
+                </>
+              );
+            })()}
 
             {loading ? (
-              <ActivityIndicator style={{ marginVertical: 24 }} color={metalColor} />
+              <ActivityIndicator style={{ marginVertical: pgTheme.space.xl }} color={metalColor} />
             ) : (
               <>
                 {/* Price */}
@@ -156,12 +167,12 @@ const ProductQuickViewSheet = ({ visible, product, onClose, onBuyNow, buyingNow,
                 {/* Weight options */}
                 {variants.length > 1 && (
                   <>
-                    <Text style={s.sectionLabel}>Select Weight</Text>
+                    <Text accessibilityRole="header" style={s.sectionLabel}>Select Weight</Text>
                     <View style={s.chips}>
                       {variants.map((v) => {
                         const active = String(v.id) === String(selected?.id);
                         return (
-                          <TouchableOpacity
+                          <TouchableOpacity accessibilityRole="button"
                             key={v.id}
                             onPress={() => setSelected(v)}
                             activeOpacity={0.8}
@@ -190,26 +201,36 @@ const ProductQuickViewSheet = ({ visible, product, onClose, onBuyNow, buyingNow,
 
           {/* Footer */}
           <View style={s.footer}>
-            <TouchableOpacity
+            <TouchableOpacity accessibilityRole="button"
               style={s.detailsBtn}
               onPress={() => onViewFull?.(product)}
               activeOpacity={0.8}
             >
-              <Text style={s.detailsBtnText}>View Full Details</Text>
+              <Text style={s.detailsBtnText}>View Details</Text>
             </TouchableOpacity>
-            <TouchableOpacity
-              style={[s.buyBtn, (!selected || outOfStock || buyingNow) && s.buyBtnDisabled]}
-              disabled={!selected || outOfStock || buyingNow}
-              onPress={() => onBuyNow?.(product, { id: selected.id, weight: selected.weight })}
-              activeOpacity={0.85}
-            >
-              <GoldFill />
-              {buyingNow ? (
-                <ActivityIndicator size="small" color="#FFFFFF" />
-              ) : (
-                <Text style={s.buyBtnText}>{outOfStock ? "Out of Stock" : "Buy Now"}</Text>
-              )}
-            </TouchableOpacity>
+            {(() => {
+              const useCart = !!onAddToCart;
+              const busy = useCart ? addingCart : buyingNow;
+              const inCart = useCart && !!selected?.id && !!cartVariantIds?.has?.(String(selected.id));
+              const label = outOfStock ? "Out of Stock" : useCart ? (inCart ? "Go to Cart" : "Add to Cart") : "Buy Now";
+              const variant = selected ? { id: selected.id, weight: selected.weight, purity: selected.purity } : null;
+              return (
+                <TouchableOpacity accessibilityRole="button"
+                  accessibilityLabel={label}
+                  accessibilityState={{ disabled: !selected || outOfStock || !!busy, busy: !!busy }}
+                  style={[s.buyBtn, (!selected || outOfStock || busy) && s.buyBtnDisabled]}
+                  disabled={!selected || outOfStock || !!busy}
+                  onPress={() => (useCart ? onAddToCart(product, variant) : onBuyNow?.(product, variant))}
+                  activeOpacity={0.85}
+                >
+                  {busy ? (
+                    <ActivityIndicator size="small" color={pgTheme.colors.buyNowInk} />
+                  ) : (
+                    <Text style={s.buyBtnText}>{label}</Text>
+                  )}
+                </TouchableOpacity>
+              );
+            })()}
           </View>
         </View>
       </View>
@@ -220,15 +241,15 @@ const ProductQuickViewSheet = ({ visible, product, onClose, onBuyNow, buyingNow,
 export default ProductQuickViewSheet;
 
 const s = StyleSheet.create({
-  overlay: { flex: 1, backgroundColor: "rgba(0,0,0,0.5)", justifyContent: "flex-end" },
+  overlay: { flex: 1, backgroundColor: pgTheme.colors.overlay, justifyContent: "flex-end" },
   sheet: {
-    backgroundColor: "#FFFFFF",
+    backgroundColor: pgTheme.colors.bg,
     borderTopLeftRadius: 22,
     borderTopRightRadius: 22,
     maxHeight: "85%",
-    paddingTop: 8,
+    paddingTop: pgTheme.space.sm,
   },
-  handle: { alignSelf: "center", width: 40, height: 4, borderRadius: 2, backgroundColor: themeColors.border },
+  handle: { alignSelf: "center", width: 40, height: 4, borderRadius: 2, backgroundColor: pgTheme.colors.border },
   close: {
     position: "absolute",
     top: 12,
@@ -236,16 +257,16 @@ const s = StyleSheet.create({
     zIndex: 2,
     width: 32,
     height: 32,
-    borderRadius: 16,
-    backgroundColor: themeColors.bgSubtle,
+    borderRadius: pgTheme.radius.lg,
+    backgroundColor: pgTheme.colors.bgSubtle,
     alignItems: "center",
     justifyContent: "center",
   },
-  content: { paddingHorizontal: 20, paddingTop: 16, paddingBottom: 12 },
+  content: { paddingHorizontal: 20, paddingTop: pgTheme.space.lg, paddingBottom: pgTheme.space.md },
   imageBox: {
     height: 200,
-    borderRadius: 16,
-    backgroundColor: themeColors.bgSubtle,
+    borderRadius: pgTheme.radius.lg,
+    backgroundColor: pgTheme.colors.bgSubtle,
     alignItems: "center",
     justifyContent: "center",
     overflow: "hidden",
@@ -255,31 +276,31 @@ const s = StyleSheet.create({
     position: "absolute",
     top: 10,
     left: 10,
-    backgroundColor: themeColors.offerBg,
+    backgroundColor: pgTheme.colors.offerBg,
     borderRadius: 6,
-    paddingHorizontal: 8,
+    paddingHorizontal: pgTheme.space.sm,
     paddingVertical: 3,
   },
-  offBadgeText: { color: themeColors.offer, fontSize: 11, fontWeight: "700" },
-  name: { marginTop: 14, fontSize: 18, fontWeight: "500", color: C.navy },
-  purity: { marginTop: 3, fontSize: 13, fontWeight: "600" },
-  priceRow: { flexDirection: "row", alignItems: "baseline", gap: 8, marginTop: 10 },
-  price: { fontSize: 22, fontWeight: "700", color: C.navy },
-  mrp: { fontSize: 14, color: C.grey, textDecorationLine: "line-through" },
+  offBadgeText: { color: pgTheme.colors.offer, fontSize: pgTheme.type.caption.fontSize, fontWeight: "700" },
+  name: { marginTop: 14, fontSize: pgTheme.type.heading.fontSize, fontWeight: "500", color: C.navy },
+  purity: { marginTop: 3, fontSize: pgTheme.type.body.fontSize, color: pgTheme.colors.cardMuted },
+  priceRow: { flexDirection: "row", alignItems: "baseline", gap: pgTheme.space.sm, marginTop: 10 },
+  price: { fontSize: pgTheme.type.priceLarge.fontSize, fontWeight: "700", color: C.navy },
+  mrp: { fontSize: pgTheme.type.label.fontSize, color: C.grey, textDecorationLine: "line-through" },
   gstTag: {
     flexDirection: "row",
     alignItems: "center",
     alignSelf: "flex-start",
     gap: 5,
-    marginTop: 8,
-    backgroundColor: "#EAF8F1",
-    borderRadius: 8,
+    marginTop: pgTheme.space.sm,
+    backgroundColor: pgTheme.colors.successTint,
+    borderRadius: pgTheme.radius.sm,
     paddingHorizontal: 10,
     paddingVertical: 5,
   },
-  gstTagText: { fontSize: 12, fontWeight: "600", color: C.green },
-  sectionLabel: { marginTop: 16, marginBottom: 8, fontSize: 13, fontWeight: "600", color: C.navy },
-  chips: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  gstTagText: { fontSize: pgTheme.type.small.fontSize, fontWeight: "600", color: C.green },
+  sectionLabel: { marginTop: pgTheme.space.lg, marginBottom: pgTheme.space.sm, fontSize: pgTheme.type.body.fontSize, fontWeight: "600", color: C.navy },
+  chips: { flexDirection: "row", flexWrap: "wrap", gap: pgTheme.space.sm },
   chip: {
     minWidth: 60,
     alignItems: "center",
@@ -287,40 +308,40 @@ const s = StyleSheet.create({
     borderColor: C.line,
     borderRadius: 10,
     paddingHorizontal: 14,
-    paddingVertical: 8,
+    paddingVertical: pgTheme.space.sm,
   },
-  chipText: { fontSize: 13, fontWeight: "500", color: C.navy },
-  weightOnly: { marginTop: 12, fontSize: 13, fontWeight: "500", color: C.navy },
-  desc: { marginTop: 14, fontSize: 13, lineHeight: 19, color: C.grey },
+  chipText: { fontSize: pgTheme.type.body.fontSize, fontWeight: "500", color: C.navy },
+  weightOnly: { marginTop: pgTheme.space.md, fontSize: pgTheme.type.body.fontSize, fontWeight: "500", color: C.navy },
+  desc: { marginTop: 14, fontSize: pgTheme.type.body.fontSize, lineHeight: 19, color: C.grey },
   footer: {
     flexDirection: "row",
     gap: 10,
     paddingHorizontal: 20,
-    paddingTop: 12,
-    paddingBottom: 24,
+    paddingTop: pgTheme.space.md,
+    paddingBottom: pgTheme.space.xl,
     borderTopWidth: 1,
     borderTopColor: C.line,
   },
   detailsBtn: {
+    minHeight: pgTheme.layout.touchTarget,
     flex: 1,
-    height: 48,
-    borderRadius: 14,
-    borderWidth: 1.5,
-    borderColor: GOLD,
-    backgroundColor: "#FFFFFF",
+    borderRadius: pgTheme.radius.sm,
+    borderWidth: 1,
+    borderColor: pgTheme.colors.goldAccent,
+    backgroundColor: pgTheme.colors.bg,
     alignItems: "center",
     justifyContent: "center",
   },
-  detailsBtnText: { fontSize: 14, fontWeight: "600", color: GOLD_DARK },
+  detailsBtnText: { fontSize: pgTheme.type.label.fontSize, fontWeight: "600", color: pgTheme.colors.goldText },
   buyBtn: {
+    minHeight: pgTheme.layout.touchTarget,
     flex: 1,
-    height: 48,
-    borderRadius: 14,
-    backgroundColor: GOLD_DARK,
+    borderRadius: pgTheme.radius.sm,
+    backgroundColor: pgTheme.colors.buyNowBg,
     overflow: "hidden",
     alignItems: "center",
     justifyContent: "center",
   },
   buyBtnDisabled: { opacity: 0.5 },
-  buyBtnText: { fontSize: 15, fontWeight: "700", color: "#FFFFFF" },
+  buyBtnText: { fontSize: pgTheme.type.label.fontSize, fontWeight: "600", color: pgTheme.colors.buyNowInk },
 });

@@ -1,3 +1,4 @@
+import * as pgTheme from "../theme";
 import React, { useState, useCallback } from "react";
 import {
   View,
@@ -25,23 +26,23 @@ import {
   cancelQuery,
   uploadQueryScreenshot,
 } from "../api/physicalGoldApi";
-import { colors as themeColors } from "../theme";
+import { logger } from '../../utils/logger';
 
 const C = {
-  bg: "#FFFFFF",
-  card: "#FFFFFF",
-  gold: themeColors.primary,
-  goldLight: themeColors.bgSubtle,
-  goldTint: "rgba(118,81,13,0.08)",
-  navy: themeColors.text,
-  navyMid: "#555555",
-  navyLight: themeColors.textMuted,
-  border: themeColors.border,
-  divider: themeColors.divider,
-  danger: themeColors.danger,
-  dangerTint: "rgba(192,57,43,0.08)",
-  warn: "#B8860B",
-  warnTint: "rgba(184,134,11,0.10)",
+  bg: pgTheme.colors.bg,
+  card: pgTheme.colors.bg,
+  gold: pgTheme.colors.primary,
+  goldLight: pgTheme.colors.bgSubtle,
+  goldTint: pgTheme.colors.goldWash,
+  navy: pgTheme.colors.text,
+  navyMid: pgTheme.colors.textMuted,
+  navyLight: pgTheme.colors.textMuted,
+  border: pgTheme.colors.border,
+  divider: pgTheme.colors.divider,
+  danger: pgTheme.colors.danger,
+  dangerTint: pgTheme.colors.dangerTint,
+  warn: pgTheme.colors.brandGold,
+  warnTint: pgTheme.colors.goldWash,
 };
 
 const STATUS_TABS = [
@@ -102,7 +103,7 @@ const TicketCard = ({ item, onCancel, cancelling }) => {
       )}
 
       {item.queryStatus === "PENDING" && (
-        <TouchableOpacity
+        <TouchableOpacity accessibilityRole="button"
           style={styles.cancelBtn}
           onPress={() => onCancel(item)}
           disabled={cancelling}
@@ -144,7 +145,7 @@ const PgSupportScreen = ({ navigation }) => {
         const list = await getAllQueries({ userId, queryStatus: status });
         setTickets(Array.isArray(list) ? list : []);
       } catch (error) {
-        console.error("[PgSupport] getAllQueries failed:", error.message);
+        logger.error("[PgSupport] getAllQueries failed:", error.message);
       } finally {
         setLoading(false);
         setRefreshing(false);
@@ -203,7 +204,7 @@ const PgSupportScreen = ({ navigation }) => {
         try {
           await uploadQueryScreenshot(userId, res.ticketId, attachment);
         } catch (uploadErr) {
-          console.error("[PgSupport] screenshot upload failed:", uploadErr.message);
+          logger.error("[PgSupport] screenshot upload failed:", uploadErr.message);
         }
       }
 
@@ -258,14 +259,14 @@ const PgSupportScreen = ({ navigation }) => {
           </Text>
 
           {!showForm ? (
-            <TouchableOpacity style={styles.newQueryBtn} onPress={() => setShowForm(true)} activeOpacity={0.85}>
-              <Ionicons name="add-circle-outline" size={15} color="#fff" />
+            <TouchableOpacity accessibilityRole="button" style={styles.newQueryBtn} onPress={() => setShowForm(true)} activeOpacity={0.85}>
+              <Ionicons name="add-circle-outline" size={15} color={pgTheme.colors.buyNowInk} />
               <Text style={styles.newQueryBtnText}>Raise a New Query</Text>
             </TouchableOpacity>
           ) : (
             <View style={styles.formCard}>
               <Text style={styles.formLabel}>Describe your issue</Text>
-              <TextInput
+              <TextInput accessibilityLabel="Tell us what went wrong"
                 style={styles.formInput}
                 value={queryText}
                 onChangeText={setQueryText}
@@ -275,7 +276,7 @@ const PgSupportScreen = ({ navigation }) => {
                 textAlignVertical="top"
               />
 
-              <TouchableOpacity style={styles.attachBtn} onPress={handlePickImage}>
+              <TouchableOpacity accessibilityRole="button" style={styles.attachBtn} onPress={handlePickImage}>
                 <Ionicons name="image-outline" size={16} color={C.gold} />
                 <Text style={styles.attachBtnText}>
                   {attachment ? "Change screenshot" : "Attach a screenshot (optional)"}
@@ -285,14 +286,14 @@ const PgSupportScreen = ({ navigation }) => {
               {attachment && (
                 <View style={styles.previewRow}>
                   <Image source={{ uri: attachment.uri }} style={styles.previewImg} />
-                  <TouchableOpacity onPress={() => setAttachment(null)} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+                  <TouchableOpacity accessibilityRole="button" accessibilityLabel="Clear" onPress={() => setAttachment(null)} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
                     <Ionicons name="close-circle" size={20} color={C.navyLight} />
                   </TouchableOpacity>
                 </View>
               )}
 
               <View style={styles.formActions}>
-                <TouchableOpacity
+                <TouchableOpacity accessibilityRole="button"
                   style={styles.formCancelBtn}
                   onPress={() => {
                     setShowForm(false);
@@ -303,9 +304,9 @@ const PgSupportScreen = ({ navigation }) => {
                 >
                   <Text style={styles.formCancelBtnText}>Cancel</Text>
                 </TouchableOpacity>
-                <TouchableOpacity style={styles.formSubmitBtn} onPress={handleSubmit} disabled={submitting}>
+                <TouchableOpacity accessibilityRole="button" style={styles.formSubmitBtn} onPress={handleSubmit} disabled={submitting}>
                   {submitting ? (
-                    <ActivityIndicator size="small" color="#fff" />
+                    <ActivityIndicator size="small" color={pgTheme.colors.buyNowInk} />
                   ) : (
                     <Text style={styles.formSubmitBtnText}>Submit</Text>
                   )}
@@ -316,7 +317,7 @@ const PgSupportScreen = ({ navigation }) => {
 
           <View style={styles.tabsRow}>
             {STATUS_TABS.map((tab) => (
-              <TouchableOpacity
+              <TouchableOpacity accessibilityRole="button"
                 key={tab.key}
                 style={[styles.tab, activeStatus === tab.key && styles.tabActive]}
                 onPress={() => handleTabPress(tab.key)}
@@ -358,77 +359,77 @@ const PgSupportScreen = ({ navigation }) => {
 };
 
 const styles = StyleSheet.create({
-  scroll: { paddingHorizontal: 16, paddingTop: 16, paddingBottom: 40 },
-  mainTitle: { fontSize: 18, fontWeight: "600", color: C.navy, letterSpacing: -0.3, marginBottom: 4 },
-  subtitle: { fontSize: 13, color: C.navyLight, marginBottom: 16, lineHeight: 19 },
+  scroll: { paddingHorizontal: pgTheme.space.lg, paddingTop: pgTheme.space.lg, paddingBottom: 40 },
+  mainTitle: { fontSize: pgTheme.type.heading.fontSize, fontWeight: "600", color: C.navy, letterSpacing: -0.3, marginBottom: pgTheme.space.xs },
+  subtitle: { fontSize: pgTheme.type.body.fontSize, color: C.navyLight, marginBottom: pgTheme.space.lg, lineHeight: 19 },
 
   newQueryBtn: {
     flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6,
     alignSelf: "flex-start",
-    backgroundColor: C.gold, borderRadius: 9, paddingVertical: 8, paddingHorizontal: 14, marginBottom: 18,
+    backgroundColor: pgTheme.colors.buyNowBg, borderRadius: 9, paddingVertical: pgTheme.space.sm, paddingHorizontal: 14, marginBottom: 18,
   },
-  newQueryBtnText: { color: "#fff", fontSize: 13, fontWeight: "700" },
+  newQueryBtnText: { color: pgTheme.colors.buyNowInk, fontSize: pgTheme.type.body.fontSize, fontWeight: "700" },
 
   formCard: {
     backgroundColor: C.card, borderRadius: 14, borderWidth: 1, borderColor: C.border,
-    padding: 16, marginBottom: 18,
+    padding: pgTheme.space.lg, marginBottom: 18,
   },
-  formLabel: { fontSize: 13, fontWeight: "600", color: C.navy, marginBottom: 8 },
+  formLabel: { fontSize: pgTheme.type.body.fontSize, fontWeight: "600", color: C.navy, marginBottom: pgTheme.space.sm },
   formInput: {
-    borderWidth: 1, borderColor: C.border, borderRadius: 10, padding: 12,
-    fontSize: 13, color: C.navy, minHeight: 90, marginBottom: 12,
+    borderWidth: 1, borderColor: C.border, borderRadius: 10, padding: pgTheme.space.md,
+    fontSize: pgTheme.type.body.fontSize, color: C.navy, minHeight: 90, marginBottom: pgTheme.space.md,
   },
   attachBtn: { flexDirection: "row", alignItems: "center", gap: 6, marginBottom: 10 },
-  attachBtnText: { fontSize: 13, color: C.gold, fontWeight: "600" },
-  previewRow: { flexDirection: "row", alignItems: "center", gap: 10, marginBottom: 12 },
-  previewImg: { width: 56, height: 56, borderRadius: 8, backgroundColor: C.divider },
-  formActions: { flexDirection: "row", gap: 10, marginTop: 4 },
+  attachBtnText: { fontSize: pgTheme.type.body.fontSize, color: C.gold, fontWeight: "600" },
+  previewRow: { flexDirection: "row", alignItems: "center", gap: 10, marginBottom: pgTheme.space.md },
+  previewImg: { width: 56, height: 56, borderRadius: pgTheme.radius.sm, backgroundColor: C.divider },
+  formActions: { flexDirection: "row", gap: 10, marginTop: pgTheme.space.xs },
   formCancelBtn: {
-    flex: 1, alignItems: "center", paddingVertical: 12, borderRadius: 10,
+    flex: 1, alignItems: "center", paddingVertical: pgTheme.space.md, borderRadius: 10,
     borderWidth: 1, borderColor: C.border,
   },
-  formCancelBtnText: { fontSize: 13, fontWeight: "600", color: C.navyMid },
+  formCancelBtnText: { fontSize: pgTheme.type.body.fontSize, fontWeight: "600", color: C.navyMid },
   formSubmitBtn: {
-    flex: 1, alignItems: "center", justifyContent: "center", paddingVertical: 12, borderRadius: 10,
-    backgroundColor: C.gold,
+    flex: 1, alignItems: "center", justifyContent: "center", paddingVertical: pgTheme.space.md, borderRadius: 10,
+    backgroundColor: pgTheme.colors.buyNowBg,
   },
-  formSubmitBtnText: { fontSize: 13, fontWeight: "700", color: "#fff" },
+  formSubmitBtnText: { fontSize: pgTheme.type.body.fontSize, fontWeight: "700", color: pgTheme.colors.buyNowInk},
 
   tabsRow: {
     flexDirection: "row", backgroundColor: C.goldLight, borderRadius: 10, padding: 3, marginBottom: 14,
   },
-  tab: { flex: 1, alignItems: "center", paddingVertical: 8, borderRadius: 8 },
-  tabActive: { backgroundColor: "#fff", },
-  tabText: { fontSize: 12, fontWeight: "600", color: C.navyLight },
+  tab: { flex: 1, alignItems: "center", paddingVertical: pgTheme.space.sm, borderRadius: pgTheme.radius.sm },
+  tabActive: { backgroundColor: pgTheme.colors.bg, },
+  tabText: { fontSize: pgTheme.type.small.fontSize, fontWeight: "600", color: C.navyLight },
   tabTextActive: { color: C.navy },
 
   emptyBox: { alignItems: "center", justifyContent: "center", paddingVertical: 40, gap: 10 },
-  emptyText: { fontSize: 13, color: C.navyLight, fontWeight: "500" },
+  emptyText: { fontSize: pgTheme.type.body.fontSize, color: C.navyLight, fontWeight: "500" },
 
   ticketCard: {
-    backgroundColor: C.card, borderRadius: 12, borderWidth: 1, borderColor: C.border,
+    backgroundColor: C.card, borderRadius: pgTheme.radius.md, borderWidth: 1, borderColor: C.border,
     padding: 14, marginBottom: 10,
   },
-  ticketHead: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 8, gap: 8 },
-  ticketId: { fontSize: 13, fontWeight: "700", color: C.navy, flex: 1 },
-  statusPill: { flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 8, paddingVertical: 4, borderRadius: 20 },
-  statusPillText: { fontSize: 10, fontWeight: "700" },
-  ticketQuery: { fontSize: 13, color: C.navyMid, lineHeight: 19, marginBottom: 6, fontWeight: "500" },
-  ticketDate: { fontSize: 11, color: C.navyLight, marginBottom: 4 },
+  ticketHead: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: pgTheme.space.sm, gap: pgTheme.space.sm },
+  ticketId: { fontSize: pgTheme.type.body.fontSize, fontWeight: "700", color: C.navy, flex: 1 },
+  statusPill: { flexDirection: "row", alignItems: "center", gap: pgTheme.space.xs, paddingHorizontal: pgTheme.space.sm, paddingVertical: pgTheme.space.xs, borderRadius: 20 },
+  statusPillText: { fontSize: pgTheme.type.caption.fontSize, fontWeight: "700" },
+  ticketQuery: { fontSize: pgTheme.type.body.fontSize, color: C.navyMid, lineHeight: 19, marginBottom: 6, fontWeight: "500" },
+  ticketDate: { fontSize: pgTheme.type.caption.fontSize, color: C.navyLight, marginBottom: pgTheme.space.xs },
   attachRow: { flexDirection: "row", alignItems: "center", gap: 5, marginTop: 2 },
-  attachText: { fontSize: 12, color: C.navyLight, flex: 1 },
-  replyBox: { marginTop: 10, padding: 10, backgroundColor: C.goldTint, borderRadius: 8 },
-  replyLabel: { fontSize: 11, fontWeight: "700", color: C.gold, marginBottom: 4 },
-  replyText: { fontSize: 13, color: C.navyMid, lineHeight: 18 },
+  attachText: { fontSize: pgTheme.type.small.fontSize, color: C.navyLight, flex: 1 },
+  replyBox: { marginTop: 10, padding: 10, backgroundColor: C.goldTint, borderRadius: pgTheme.radius.sm },
+  replyLabel: { fontSize: pgTheme.type.caption.fontSize, fontWeight: "700", color: C.gold, marginBottom: pgTheme.space.xs },
+  replyText: { fontSize: pgTheme.type.body.fontSize, color: C.navyMid, lineHeight: 18 },
   cancelBtn: { flexDirection: "row", alignItems: "center", gap: 5, alignSelf: "flex-start", marginTop: 10 },
-  cancelBtnText: { fontSize: 12, fontWeight: "600", color: C.danger },
+  cancelBtnText: { fontSize: pgTheme.type.small.fontSize, fontWeight: "600", color: C.danger },
 
   helpBox: {
     marginTop: 10, padding: 18, backgroundColor: C.goldLight, borderRadius: 14,
     borderWidth: 1, borderColor: C.border,
   },
-  helpTitle: { fontSize: 14, fontWeight: "600", color: C.navy, marginBottom: 8 },
-  helpLine: { fontSize: 13, color: C.navyMid, lineHeight: 21 },
+  helpTitle: { fontSize: pgTheme.type.label.fontSize, fontWeight: "600", color: C.navy, marginBottom: pgTheme.space.sm },
+  helpLine: { fontSize: pgTheme.type.body.fontSize, color: C.navyMid, lineHeight: 21 },
   helpLabel: { fontWeight: "700", color: C.navy },
 });
 

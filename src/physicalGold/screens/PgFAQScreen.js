@@ -1,20 +1,21 @@
+import * as pgTheme from "../theme";
 import React, { useState } from "react";
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import PgLayout from "../components/PgLayout";
 import FadeSlideIn from "../components/FadeSlideIn";
-import { colors as themeColors } from "../theme";
+
 
 const C = {
-  bg: "#FFFFFF",
-  card: "#FFFFFF",
-  gold: themeColors.primary,
-  goldLight: themeColors.bgSubtle,
-  navy: themeColors.text,
-  navyMid: "#555555",
-  navyLight: themeColors.textMuted,
-  border: themeColors.border,
-  divider: themeColors.divider,
+  bg: pgTheme.colors.bg,
+  card: pgTheme.colors.bg,
+  gold: pgTheme.colors.primary,
+  goldLight: pgTheme.colors.bgSubtle,
+  navy: pgTheme.colors.text,
+  navyMid: pgTheme.colors.textMuted,
+  navyLight: pgTheme.colors.textMuted,
+  border: pgTheme.colors.border,
+  divider: pgTheme.colors.divider,
 };
 
 const FAQS = [
@@ -62,7 +63,7 @@ const FAQS = [
 
 const FAQItem = ({ item, open, onToggle }) => (
   <View style={styles.faqCard}>
-    <TouchableOpacity style={styles.faqHead} onPress={onToggle} activeOpacity={0.75}>
+    <TouchableOpacity accessibilityRole="button" style={styles.faqHead} onPress={onToggle} activeOpacity={0.75}>
       <Text style={styles.faqQuestion}>{item.question}</Text>
       <Ionicons name={open ? "chevron-up" : "chevron-down"} size={18} color={C.gold} />
     </TouchableOpacity>
@@ -114,26 +115,26 @@ const PgFAQScreen = ({ navigation }) => {
 };
 
 const styles = StyleSheet.create({
-  scroll: { paddingHorizontal: 16, paddingTop: 16, paddingBottom: 40 },
-  mainTitle: { fontSize: 18, fontWeight: "600", color: C.navy, letterSpacing: -0.3, marginBottom: 4 },
-  subtitle: { fontSize: 13, color: C.navyLight, marginBottom: 18, lineHeight: 19 },
+  scroll: { paddingHorizontal: pgTheme.space.lg, paddingTop: pgTheme.space.lg, paddingBottom: 40 },
+  mainTitle: { fontSize: pgTheme.type.heading.fontSize, fontWeight: "600", color: C.navy, letterSpacing: -0.3, marginBottom: pgTheme.space.xs },
+  subtitle: { fontSize: pgTheme.type.body.fontSize, color: C.navyLight, marginBottom: 18, lineHeight: 19 },
 
   faqCard: {
-    backgroundColor: C.card, borderRadius: 12, borderWidth: 1, borderColor: C.border,
+    backgroundColor: C.card, borderRadius: pgTheme.radius.md, borderWidth: 1, borderColor: C.border,
     marginBottom: 10, overflow: "hidden",
   },
-  faqHead: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", padding: 14, gap: 12 },
-  faqQuestion: { flex: 1, fontSize: 14, fontWeight: "600", color: C.navy, lineHeight: 19 },
+  faqHead: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", padding: 14, gap: pgTheme.space.md },
+  faqQuestion: { flex: 1, fontSize: pgTheme.type.label.fontSize, fontWeight: "600", color: C.navy, lineHeight: 19 },
   faqBody: { paddingHorizontal: 14, paddingBottom: 14, paddingTop: 2, borderTopWidth: 1, borderTopColor: C.divider },
-  faqAnswer: { fontSize: 13, color: C.navyMid, lineHeight: 20, fontWeight: "500" },
+  faqAnswer: { fontSize: pgTheme.type.body.fontSize, color: C.navyMid, lineHeight: 20, fontWeight: "500" },
 
   helpBox: {
     marginTop: 10, padding: 18, backgroundColor: C.goldLight, borderRadius: 14,
     borderWidth: 1, borderColor: C.border,
   },
-  helpTitle: { fontSize: 15, fontWeight: "600", color: C.navy, marginBottom: 6 },
-  helpText: { fontSize: 13, color: C.navyMid, lineHeight: 19, marginBottom: 10 },
-  helpLine: { fontSize: 13, color: C.navyMid, lineHeight: 21 },
+  helpTitle: { fontSize: pgTheme.type.price.fontSize, fontWeight: "600", color: C.navy, marginBottom: 6 },
+  helpText: { fontSize: pgTheme.type.body.fontSize, color: C.navyMid, lineHeight: 19, marginBottom: 10 },
+  helpLine: { fontSize: pgTheme.type.body.fontSize, color: C.navyMid, lineHeight: 21 },
   helpLabel: { fontWeight: "700", color: C.navy },
 });
 

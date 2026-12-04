@@ -7,15 +7,17 @@
  * ✅ Singleton refresh promise — prevents race conditions
  * ✅ Retry original request after refresh
  * ✅ Global session-expired handler → navigates to Login
- * ✅ Retry logic with exponential backoff for 5xx / timeouts
- * ✅ Single AsyncStorage key: 'auth_tokens'
+ * ✅ Retry with backoff for 5xx / timeouts — GET only (writes are never
+ *    auto-retried, so a slow createOrder can't create a duplicate order)
+ * ✅ Tokens persisted in SecureStore (see secureTokenStorage.js), migrated
+ *    from the legacy AsyncStorage key 'auth_tokens'
  * ✅ getUserId export for legacy callers
  */
 
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { API_REFRESH_TOKEN, GUEST_API_KEY } from '../constants/api';
 import { setTokens, clearTokens, selectTokenExpiresAt } from '../store/authSlice';
-import { SESSION_EXPIRED, AUTH_STORAGE_KEY } from '../constants/authConstants';
+import { SESSION_EXPIRED } from '../constants/authConstants';
+import { readAuthRecord, writeAuthRecord, clearAuthRecord } from './secureTokenStorage';
 
 // ─── Config ───────────────────────────────────────────────────────────────────
 const CONFIG = {
@@ -55,26 +57,24 @@ export const getUserId = () => _store?.getState()?.auth?.userId || null;
  * Content-Type would break the request). */
 export const getAccessToken = () => getToken();
 
-// ─── AsyncStorage helpers (single key) ───────────────────────────────────────
+// ─── Persistent token storage (SecureStore, see secureTokenStorage.js) ─────
 // Merges onto whatever's already stored so a partial payload (e.g. a token
 // refresh response that has no userId) can't silently erase fields — like
 // userId — that a previous login already persisted.
 export const persistTokens = async (tokens) => {
   try {
-    const raw = await AsyncStorage.getItem(AUTH_STORAGE_KEY);
-    const existing = raw ? JSON.parse(raw) : {};
-    await AsyncStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify({
+    const existing = (await readAuthRecord()) || {};
+    await writeAuthRecord({
       ...existing,
       ...tokens,
       storedAt: Date.now(),
-    }));
+    });
   } catch {}
 };
 
 export const loadPersistedTokens = async () => {
   try {
-    const raw = await AsyncStorage.getItem(AUTH_STORAGE_KEY);
-    return raw ? JSON.parse(raw) : null;
+    return await readAuthRecord();
   } catch {
     return null;
   }
@@ -82,8 +82,8 @@ export const loadPersistedTokens = async () => {
 
 export const clearPersistedTokens = async () => {
   try {
-    // Remove both keys so legacy 'user' key is also wiped on logout
-    await AsyncStorage.multiRemove([AUTH_STORAGE_KEY, 'user']);
+    // Clears SecureStore and the legacy AsyncStorage keys ('auth_tokens', 'user')
+    await clearAuthRecord();
   } catch {}
 };
 
@@ -166,6 +166,24 @@ const isTokenExpiredOrExpiringSoon = () => {
   return Date.now() >= expiresAt;        // already expired or within 30s buffer
 };
 
+/**
+ * For callers that can't go through apiRequest (e.g. FileSystem.downloadAsync
+ * for invoice PDFs): returns a usable access token, refreshing it first when
+ * it's expired/expiring — or unconditionally with `forceRefresh` (after a
+ * 401). Returns null for guests or when the refresh fails (the shared
+ * session-expired handler has then already run).
+ */
+export const getFreshAccessToken = async ({ forceRefresh = false, onSessionHandled } = {}) => {
+  if (!getToken()) return null;
+  if (forceRefresh || isTokenExpiredOrExpiringSoon()) {
+    const hasSessionHandler = Boolean(_onSessionExpired);
+    const token = await refreshAccessToken();
+    if (!token && hasSessionHandler) onSessionHandled?.();
+    return token;
+  }
+  return getToken();
+};
+
 // ─── Error class ─────────────────────────────────────────────────────────────
 export class ApiError extends Error {
   constructor(message, status, data) {
@@ -173,8 +191,20 @@ export class ApiError extends Error {
     this.name   = 'ApiError';
     this.status = status;
     this.data   = data;
+    // true when a write request may have been processed by the server even
+    // though the app got an error (timeout / network drop / 5xx). Callers
+    // must not blindly resubmit — e.g. checkout sends the user to My Orders.
+    this.outcomeUnknown = false;
   }
 }
+
+// Only these methods are safe to replay automatically after a timeout or
+// 5xx: replaying a POST (createOrder, cancelOrder, …) can apply it twice.
+const IDEMPOTENT_METHODS = ['GET', 'HEAD', 'OPTIONS'];
+const markOutcomeUnknown = (err, method) => {
+  if (!IDEMPOTENT_METHODS.includes(method)) err.outcomeUnknown = true;
+  return err;
+};
 
 const buildError = (status, data) => {
   const msg = data?.message || data?.error || `Request failed (${status})`;
@@ -203,6 +233,8 @@ export const apiRequest = async (url, options = {}, retryCount = 0) => {
   }
 
   const token = getToken();
+  const method = (options.method || 'GET').toUpperCase();
+  const canAutoRetry = IDEMPOTENT_METHODS.includes(method);
 
   // No token → guest. Send the read-only guest key so browsing (categories,
   // products, images, rates) still works before login, instead of every
@@ -226,7 +258,7 @@ export const apiRequest = async (url, options = {}, retryCount = 0) => {
   try {
     const res = await fetch(finalUrl, {
       ...options,
-      method:  options.method || 'GET',
+      method,
       headers,
       signal:  controller.signal,
       body:    options.body ? JSON.stringify(options.body) : undefined,
@@ -264,10 +296,12 @@ export const apiRequest = async (url, options = {}, retryCount = 0) => {
     if (!res.ok) {
       const err = buildError(res.status, data);
       const retryable = [408, 429, 500, 502, 503, 504].includes(res.status);
-      if (retryable && retryCount < CONFIG.MAX_RETRIES) {
+      if (retryable && canAutoRetry && retryCount < CONFIG.MAX_RETRIES) {
         await new Promise(r => setTimeout(r, CONFIG.RETRY_DELAY * (retryCount + 1)));
         return apiRequest(url, options, retryCount + 1);
       }
+      // A write that hit 408 / 5xx may still have been applied server-side.
+      if ([408, 500, 502, 503, 504].includes(res.status)) markOutcomeUnknown(err, method);
       throw err;
     }
 
@@ -278,15 +312,18 @@ export const apiRequest = async (url, options = {}, retryCount = 0) => {
 
     if (error.name === 'AbortError') {
       const te = new ApiError('Request timeout. Please check your connection.', 408, null);
-      if (retryCount < CONFIG.MAX_RETRIES) {
+      if (canAutoRetry && retryCount < CONFIG.MAX_RETRIES) {
         await new Promise(r => setTimeout(r, CONFIG.RETRY_DELAY * (retryCount + 1)));
         return apiRequest(url, options, retryCount + 1);
       }
-      throw te;
+      throw markOutcomeUnknown(te, method);
     }
 
     if (error instanceof ApiError) throw error;
-    throw new ApiError('Network error. Please check your connection.', 0, null);
+    throw markOutcomeUnknown(
+      new ApiError('Network error. Please check your connection.', 0, null),
+      method,
+    );
   }
 };
 

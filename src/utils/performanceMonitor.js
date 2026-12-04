@@ -1,3 +1,4 @@
+import { logger } from './logger';
 class PerformanceMonitor {
   constructor() {
     this.metrics = {};
@@ -39,7 +40,7 @@ class PerformanceMonitor {
   logSlowOperation(key, threshold = 1000) {
     const metric = this.metrics[key];
     if (metric && metric.duration > threshold) {
-      console.warn(`[Performance Warning] ${key} took ${metric.duration}ms (threshold: ${threshold}ms)`);
+      logger.warn(`[Performance Warning] ${key} took ${metric.duration}ms (threshold: ${threshold}ms)`);
     }
   }
 }

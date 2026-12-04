@@ -1,7 +1,8 @@
+import * as pgTheme from "../theme";
 import React, { useState, useEffect } from 'react';
 import {
   View, Text, ScrollView, StyleSheet, TouchableOpacity,
-  ActivityIndicator, Alert
+  BackHandler
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSelector } from 'react-redux';
@@ -10,11 +11,11 @@ import PgLoader from '../components/PgLoader';
 import FadeSlideIn from '../components/FadeSlideIn';
 import { getOrderDetails } from '../api/physicalGoldApi';
 import { selectUserId } from '../../store/authSlice';
-import { colors as themeColors } from "../theme";
+
 
 const PgPaymentStatusScreen = ({ navigation, route }) => {
-  const [status, setStatus] = useState('LOADING'); // LOADING, SUCCESS, FAILED
-  const [orderDetails, setOrderDetails] = useState(null);
+  const [status, setStatus] = useState('LOADING');
+  const [attempt, setAttempt] = useState(0);
   const userId = useSelector(selectUserId);
 
   const {
@@ -24,26 +25,34 @@ const PgPaymentStatusScreen = ({ navigation, route }) => {
     totalAmount,
   } = route?.params || {};
 
-  // Cash on Delivery is the only payment mode — there's no payment gateway
-  // transaction to verify, the order is placed the moment it's created.
-  // Just confirm the order exists and show success.
+  // Checkout already placed the COD order. Only retry this read when the
+  // confirmation is unavailable.
   useEffect(() => {
-    confirmOrderPlaced();
-  }, []);
-
-  const confirmOrderPlaced = async () => {
-    try {
-      if (orderId) {
-        const data = await getOrderDetails(orderId);
-        setOrderDetails(data);
-      }
-      setStatus('SUCCESS');
-    } catch (error) {
-      // Even if the details fetch fails, the order was already created
-      // successfully by Checkout before navigating here — still show success.
-      setStatus('SUCCESS');
+    let active = true;
+    if (!orderId) {
+      setStatus('UNAVAILABLE');
+      return;
     }
-  };
+    getOrderDetails(orderId)
+      .then((order) => {
+        if (active) setStatus(order ? 'SUCCESS' : 'UNAVAILABLE');
+      })
+      .catch(() => {
+        if (active) setStatus('UNAVAILABLE');
+      });
+    return () => { active = false; };
+  }, [orderId, attempt]);
+
+  // Android back would return to Checkout, whose order is already placed.
+  // Treat it like "Continue Shopping" instead.
+  useEffect(() => {
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (!navigation.isFocused()) return false;
+      navigation.navigate('PgHome', { userId });
+      return true;
+    });
+    return () => sub.remove();
+  }, [navigation, userId]);
 
   const handleTrackOrder = () => {
     navigation.navigate('PgOrders', { userId });
@@ -54,7 +63,8 @@ const PgPaymentStatusScreen = ({ navigation, route }) => {
   };
 
   const handleRetry = () => {
-    navigation.navigate('PgCart', { userId });
+    setStatus('LOADING');
+    setAttempt((previous) => previous + 1);
   };
 
   if (status === 'LOADING') {
@@ -78,9 +88,9 @@ const PgPaymentStatusScreen = ({ navigation, route }) => {
           {/* Success Icon */}
           <View style={styles.successContainer}>
             <View style={styles.successIcon}>
-              <Ionicons name="checkmark" size={40} color="#1F8A4C" />
+              <Ionicons name="checkmark" size={40} color={pgTheme.colors.success} />
             </View>
-            <Text style={styles.successTitle}>Order Confirmed!</Text>
+            <Text accessibilityRole="header" style={styles.successTitle}>Order Confirmed!</Text>
             <Text style={styles.successSubtitle}>Your order has been placed successfully</Text>
           </View>
 
@@ -109,7 +119,7 @@ const PgPaymentStatusScreen = ({ navigation, route }) => {
 
           {/* Action Buttons */}
           <View style={styles.btnRow}>
-            <TouchableOpacity
+            <TouchableOpacity accessibilityRole="button"
               style={styles.secondaryBtn}
               onPress={handleContinueShopping}
               activeOpacity={0.85}
@@ -117,7 +127,7 @@ const PgPaymentStatusScreen = ({ navigation, route }) => {
               <Text style={styles.secondaryBtnText}>Continue Shopping</Text>
             </TouchableOpacity>
 
-            <TouchableOpacity
+            <TouchableOpacity accessibilityRole="button"
               style={styles.primaryBtn}
               onPress={handleTrackOrder}
               activeOpacity={0.85}
@@ -131,18 +141,18 @@ const PgPaymentStatusScreen = ({ navigation, route }) => {
     );
   }
 
-  if (status === 'FAILED') {
+  if (status === 'UNAVAILABLE') {
     return (
-      <PgLayout title="Payment Failed" showBack={false}>
+      <PgLayout title="Order Status" showBack={false}>
         <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
           <FadeSlideIn>
           {/* Failed Icon */}
           <View style={styles.failedContainer}>
             <View style={styles.failedIcon}>
-              <Ionicons name="close" size={40} color={themeColors.danger} />
+              <Ionicons name="time-outline" size={40} color={pgTheme.colors.danger} />
             </View>
-            <Text style={styles.failedTitle}>Payment Failed</Text>
-            <Text style={styles.failedSubtitle}>Unable to process your payment</Text>
+            <Text accessibilityRole="header" style={styles.failedTitle}>Confirmation Unavailable</Text>
+            <Text style={styles.failedSubtitle}>We couldn't load your order confirmation. You can retry the status check or look for the order in My Orders.</Text>
           </View>
 
           {/* Error Details */}
@@ -158,27 +168,27 @@ const PgPaymentStatusScreen = ({ navigation, route }) => {
             </View>
             <View style={styles.divider} />
             <View style={styles.detailRow}>
-              <Text style={styles.detailLabel}>Payment Status</Text>
-              <Text style={[styles.detailValue, styles.statusFailed]}>FAILED</Text>
+              <Text style={styles.detailLabel}>Order Status</Text>
+              <Text style={[styles.detailValue, styles.statusFailed]}>Unavailable</Text>
             </View>
           </View>
 
           {/* Action Buttons */}
           <View style={styles.btnRow}>
-            <TouchableOpacity
+            <TouchableOpacity accessibilityRole="button"
               style={styles.secondaryBtn}
-              onPress={handleContinueShopping}
+              onPress={handleTrackOrder}
               activeOpacity={0.85}
             >
-              <Text style={styles.secondaryBtnText}>Go Back Home</Text>
+              <Text style={styles.secondaryBtnText}>My Orders</Text>
             </TouchableOpacity>
 
-            <TouchableOpacity
+            <TouchableOpacity accessibilityRole="button"
               style={styles.primaryBtn}
-              onPress={handleRetry}
+              onPress={orderId ? handleRetry : handleContinueShopping}
               activeOpacity={0.85}
             >
-              <Text style={styles.primaryBtnText}>Try Again</Text>
+              <Text style={styles.primaryBtnText}>{orderId ? 'Retry' : 'Continue Shopping'}</Text>
             </TouchableOpacity>
           </View>
           </FadeSlideIn>
@@ -189,54 +199,54 @@ const PgPaymentStatusScreen = ({ navigation, route }) => {
 };
 
 const C = {
-  bg: '#FFFFFF',
-  surface: '#FFFFFF',
-  border: themeColors.border,
-  gold: themeColors.primary,
-  textPri: themeColors.text,
-  textSec: themeColors.textMuted,
-  textTer: '#9E9E9E',
+  bg: pgTheme.colors.bg,
+  surface: pgTheme.colors.bg,
+  border: pgTheme.colors.border,
+  gold: pgTheme.colors.primary,
+  textPri: pgTheme.colors.text,
+  textSec: pgTheme.colors.textMuted,
+  textTer: pgTheme.colors.textDisabled,
 };
 
 const styles = StyleSheet.create({
-  scrollContent: { paddingBottom: 24, paddingHorizontal: 16 },
+  scrollContent: { paddingBottom: pgTheme.space.xl, paddingHorizontal: pgTheme.space.lg },
   container: { flex: 1, justifyContent: 'center', alignItems: 'center' },
 
-  loadingContent: { alignItems: 'center', gap: 16 },
-  loadingText: { fontSize: 16, fontWeight: '600', color: C.textPri },
-  loadingSubtext: { fontSize: 13, color: C.textSec, textAlign: 'center' },
+  loadingContent: { alignItems: 'center', gap: pgTheme.space.lg },
+  loadingText: { fontSize: pgTheme.type.title.fontSize, fontWeight: '600', color: C.textPri },
+  loadingSubtext: { fontSize: pgTheme.type.body.fontSize, color: C.textSec, textAlign: 'center' },
 
-  successContainer: { alignItems: 'center', marginTop: 20, marginBottom: 24, gap: 8 },
+  successContainer: { alignItems: 'center', marginTop: 20, marginBottom: pgTheme.space.xl, gap: pgTheme.space.sm },
   successIcon: {
     width: 60,
     height: 60,
     borderRadius: 30,
-    backgroundColor: '#EAF8F1',
+    backgroundColor: pgTheme.colors.successTint,
     justifyContent: 'center',
     alignItems: 'center',
-    marginBottom: 4,
+    marginBottom: pgTheme.space.xs,
   },
-  checkmark: { fontSize: 28, color: '#1F8A4C', fontWeight: '700' },
-  successTitle: { fontSize: 18, fontWeight: '700', color: C.textPri },
-  successSubtitle: { fontSize: 13, color: C.textSec, textAlign: 'center' },
+  checkmark: { fontSize: pgTheme.type.hero.fontSize, color: pgTheme.colors.success, fontWeight: '700' },
+  successTitle: { fontSize: pgTheme.type.heading.fontSize, fontWeight: '700', color: C.textPri },
+  successSubtitle: { fontSize: pgTheme.type.body.fontSize, color: C.textSec, textAlign: 'center' },
 
-  failedContainer: { alignItems: 'center', marginTop: 20, marginBottom: 24, gap: 8 },
+  failedContainer: { alignItems: 'center', marginTop: 20, marginBottom: pgTheme.space.xl, gap: pgTheme.space.sm },
   failedIcon: {
     width: 60,
     height: 60,
     borderRadius: 30,
-    backgroundColor: '#FDECEA',
+    backgroundColor: pgTheme.colors.dangerTint,
     justifyContent: 'center',
     alignItems: 'center',
-    marginBottom: 4,
+    marginBottom: pgTheme.space.xs,
   },
-  xmark: { fontSize: 28, color: themeColors.danger, fontWeight: '700' },
-  failedTitle: { fontSize: 18, fontWeight: '700', color: C.textPri },
-  failedSubtitle: { fontSize: 13, color: C.textSec, textAlign: 'center' },
+  xmark: { fontSize: pgTheme.type.hero.fontSize, color: pgTheme.colors.danger, fontWeight: '700' },
+  failedTitle: { fontSize: pgTheme.type.heading.fontSize, fontWeight: '700', color: C.textPri },
+  failedSubtitle: { fontSize: pgTheme.type.body.fontSize, color: C.textSec, textAlign: 'center' },
 
   detailsBox: {
     backgroundColor: C.surface,
-    borderRadius: 12,
+    borderRadius: pgTheme.radius.md,
     borderWidth: 1,
     borderColor: C.border,
     padding: 14,
@@ -244,36 +254,38 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   detailRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  detailLabel: { fontSize: 13, color: C.textSec, fontWeight: '500' },
-  detailValue: { fontSize: 13, fontWeight: '600', color: C.textPri, flex: 1, textAlign: 'right', marginLeft: 12 },
-  statusSuccess: { color: '#1F8A4C' },
-  statusFailed: { color: themeColors.danger },
+  detailLabel: { fontSize: pgTheme.type.body.fontSize, color: C.textSec, fontWeight: '500' },
+  detailValue: { fontSize: pgTheme.type.body.fontSize, fontWeight: '600', color: C.textPri, flex: 1, textAlign: 'right', marginLeft: pgTheme.space.md },
+  statusSuccess: { color: pgTheme.colors.success },
+  statusFailed: { color: pgTheme.colors.danger },
   divider: { height: 1, backgroundColor: C.border },
 
   btnRow: { flexDirection: 'row', justifyContent: 'center', gap: 10 },
   primaryBtn: {
+    minHeight: pgTheme.layout.touchTarget,
     flex: 1,
     maxWidth: 160,
-    backgroundColor: themeColors.primary,
-    paddingVertical: 11,
-    borderRadius: 10,
+    backgroundColor: pgTheme.colors.cta,
+    paddingVertical: pgTheme.space.sm,
+    borderRadius: pgTheme.radius.sm,
     justifyContent: 'center',
     alignItems: 'center',
   },
-  primaryBtnText: { color: '#FFFFFF', fontSize: 13, fontWeight: '600' },
+  primaryBtnText: { color: pgTheme.colors.onCta, fontSize: pgTheme.type.body.fontSize, fontWeight: '600' },
 
   secondaryBtn: {
+    minHeight: pgTheme.layout.touchTarget,
     flex: 1,
     maxWidth: 160,
     backgroundColor: C.surface,
     borderWidth: 1,
     borderColor: C.border,
-    paddingVertical: 11,
-    borderRadius: 10,
+    paddingVertical: pgTheme.space.sm,
+    borderRadius: pgTheme.radius.sm,
     justifyContent: 'center',
     alignItems: 'center',
   },
-  secondaryBtnText: { color: C.textPri, fontSize: 13, fontWeight: '600' },
+  secondaryBtnText: { color: C.textPri, fontSize: pgTheme.type.body.fontSize, fontWeight: '600' },
 });
 
 export default PgPaymentStatusScreen;

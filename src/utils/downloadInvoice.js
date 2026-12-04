@@ -13,6 +13,8 @@ import * as Sharing from 'expo-sharing';
 import * as IntentLauncher from 'expo-intent-launcher';
 import { Platform, Alert } from 'react-native';
 import { BASE_URL, PHYSICAL_GOLD_BASE_URL } from '../constants/api';
+import { getFreshAccessToken } from '../services/apiClient';
+import { logger } from './logger';
 
 export class InvoiceDownloadError extends Error {
   constructor(message, code, originalError) {
@@ -43,21 +45,36 @@ export const downloadInvoicePDF = async (orderNumber, accessToken, onProgress) =
   const fileName = `Invoice_${orderNumber}_${Date.now()}.pdf`;
   const fileUri = `${FileSystem.documentDirectory}${fileName}`;
 
+  // downloadAsync bypasses apiClient, so the token isn't refreshed for us.
+  // Use a fresh token up front, and retry once with a force-refreshed token
+  // on 401 — otherwise an expired-but-refreshable session shows "Session
+  // expired" here even though the rest of the app keeps working.
+  const download = (token) =>
+    FileSystem.downloadAsync(invoiceUrl, fileUri, {
+      headers: {
+        Authorization: `Bearer ${token}`,
+      },
+      md5: false,
+    });
+
+  let sessionHandled = false;
+  const onSessionHandled = () => { sessionHandled = true; };
 
   try {
-    const downloadResult = await FileSystem.downloadAsync(
-      invoiceUrl,
-      fileUri,
-      {
-        headers: {
-          Authorization: `Bearer ${accessToken}`,
-        },
-        md5: false,
-      }
-    );
+    const sessionToken = await getFreshAccessToken({ onSessionHandled });
+    if (sessionHandled) {
+      throw new InvoiceDownloadError('Session expired. Please login again.', 'UNAUTHORIZED');
+    }
+    let downloadResult = await download(sessionToken || accessToken);
 
+    if (downloadResult.status === 401) {
+      const refreshed = await getFreshAccessToken({ forceRefresh: true, onSessionHandled });
+      if (refreshed) downloadResult = await download(refreshed);
+    }
 
     if (downloadResult.status !== 200) {
+      // downloadAsync writes the error body (JSON/HTML) to fileUri — don't
+      // leave a broken "Invoice_….pdf" behind.
       throw new InvoiceDownloadError(
         `Download failed with status ${downloadResult.status}`,
         'DOWNLOAD_FAILED',
@@ -75,14 +92,17 @@ export const downloadInvoicePDF = async (orderNumber, accessToken, onProgress) =
 
     return fileUri;
   } catch (error) {
-    console.error('[Invoice Download Error]', error.message);
+    await FileSystem.deleteAsync(fileUri, { idempotent: true }).catch(() => {});
+    logger.error('[Invoice Download Error]', error.message);
 
-    if (error.message?.includes('401') || error.message?.includes('Unauthorized')) {
-      throw new InvoiceDownloadError(
+    if (error.code === 'UNAUTHORIZED' || error.message?.includes('401') || error.message?.includes('Unauthorized')) {
+      const unauthorized = new InvoiceDownloadError(
         'Session expired. Please login again.',
         'UNAUTHORIZED',
         error
       );
+      unauthorized.sessionHandled = sessionHandled;
+      throw unauthorized;
     }
 
     if (error.message?.includes('404') || error.message?.includes('Not Found')) {
@@ -111,6 +131,26 @@ export const downloadInvoicePDF = async (orderNumber, accessToken, onProgress) =
       error
     );
   }
+};
+
+export const canAccessOrderInvoice = (orderStatus) => {
+  const status = String(orderStatus || '').trim().toUpperCase();
+  return status !== 'PENDING' && status !== 'CANCELLED' && status !== 'CANCELED';
+};
+
+/**
+ * User-facing text for a failed invoice download/share, or null when no alert
+ * should be shown (the global session-expired handler already alerted).
+ * `orderStatus` (optional) explains *why* an invoice doesn't exist yet.
+ */
+export const invoiceErrorMessage = (error, orderStatus) => {
+  if (error?.sessionHandled) return null;
+  if (error?.code === 'NOT_FOUND') {
+    const status = String(orderStatus || '').trim().toUpperCase();
+    if (status === 'CANCELLED' || status === 'CANCELED') return "Invoices aren't issued for cancelled orders.";
+    return "The invoice for this order isn't available yet. It's issued once the order is confirmed — please check again later.";
+  }
+  return error?.message || 'Failed to download invoice';
 };
 
 /**
@@ -162,7 +202,7 @@ export const downloadSellInvoicePDF = async (transactionId, accessToken) => {
 
     return fileUri;
   } catch (error) {
-    console.error('[Sell Invoice Download Error]', error.message);
+    logger.error('[Sell Invoice Download Error]', error.message);
 
     if (error.message?.includes('401') || error.message?.includes('Unauthorized')) {
       throw new InvoiceDownloadError(
@@ -226,7 +266,7 @@ export const openInvoicePDF = async (fileUri) => {
     }
 
   } catch (error) {
-    console.error('[Invoice Open Error]', error.message);
+    logger.error('[Invoice Open Error]', error.message);
     throw new InvoiceDownloadError(
       'Failed to open PDF',
       'OPEN_ERROR',
@@ -257,7 +297,7 @@ export const shareInvoicePDF = async (fileUri) => {
     });
 
   } catch (error) {
-    console.error('[Invoice Share Error]', error.message);
+    logger.error('[Invoice Share Error]', error.message);
     throw new InvoiceDownloadError(
       'Failed to share PDF',
       'SHARE_ERROR',
@@ -278,6 +318,6 @@ export const deleteInvoicePDF = async (fileUri) => {
       await FileSystem.deleteAsync(fileUri);
     }
   } catch (error) {
-    console.error('[Invoice Delete Error]', error.message);
+    logger.error('[Invoice Delete Error]', error.message);
   }
 };

@@ -1,498 +1,113 @@
-import React, { useState, useEffect, useRef } from 'react';
-import {
-  View,
-  Text,
-  TouchableOpacity,
-  StyleSheet,
-  Image,
-  Animated,
-  InteractionManager,
-  ActivityIndicator,
-} from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
-import { getProductImages, getProductVariants } from '../api/physicalGoldApi';
-import { resolveImageUrl } from '../utils/resolveImageUrl';
-import PgActionButton from './PgActionButton';
-import PgQtyStepper from './PgQtyStepper';
-import { colors as themeColors } from "../theme";
+import React, { memo, useEffect, useState } from "react";
+import { InteractionManager } from "react-native";
+import { getProductImages, getProductVariants } from "../api/sharedCatalogReads";
+import { formatCardPrice, getCardOffer, isCardOutOfStock } from "../utils/productCardContent";
+import { resolveImageUrl } from "../utils/resolveImageUrl";
+import ProductCardFrame from "./ProductCardFrame";
+import PgActionButton from "./PgActionButton";
+import CardAddControl from "./CardAddControl";
 
-const ProductCard = ({
-  product,
-  onPress,
-  isInWishlist,
-  onWishlistToggle,
-  onAddToCart,
-  addingCart,
-  cartVariantIds, // Set<string> of variant ids currently in the cart
-  // With these, an in-cart item shows a − qty + stepper instead of "In Cart":
-  // cartQtyMap { [variantId]: { qty } }, onChangeQty(productId, variantId, ±1),
-  // qtyBusyVariant = variant id whose quantity is being updated.
-  cartQtyMap,
-  onChangeQty,
-  qtyBusyVariant,
-  // When provided, replaces the Add-to-Cart button with a "Buy Now" button
-  // that adds this variant to the cart and jumps straight to Checkout —
-  // takes priority over onAddToCart so a card only ever shows one CTA.
-  onBuyNow,
-  buyingNow,
-  // Optional override for the image box's aspect ratio (default 1, square)
-  // — lets one screen show a smaller image without affecting every other
-  // screen that uses this same card.
-  imageAspectRatio,
-}) => {
-  const [imgError, setImgError]   = useState(false);
-  const [imageUrl, setImageUrl]   = useState(
-    resolveImageUrl(product?.imageUrl || product?.image)
-  );
+// Resolved product image URLs by product id. Only image addresses are cached
+// (prices/variants are always fetched fresh), so a card that appears again —
+// after a filter change or on another screen — shows its photo immediately
+// instead of flashing a placeholder first.
+const imageUriCache = new Map();
 
-  // Some screens (Search) already fetch products with their first variant —
-  // mrp, price, stock, sku — embedded right on the product object. When
-  // that's there, use it directly instead of firing a separate network
-  // request just to re-discover data the caller already handed us.
-  const embeddedVariant = product?.variants?.[0] || null;
+function ProductCard({
+  product, onPress, isInWishlist, onWishlistToggle, onAddToCart, addingCart,
+  cartVariantIds, cartQtyMap, onChangeQty, qtyBusyVariant, onBuyNow, buyingNow,
+  onViewDetails, joined,
+}) {
+  const productId = product?.id;
+  const embeddedVariant = product?.variants?.[0];
+  const needsVariant = Boolean(onAddToCart || onBuyNow);
+  const directImage = resolveImageUrl(product?.imageUrl || product?.image || embeddedVariant?.imageUrl);
+  const cacheKey = productId != null ? String(productId) : null;
+  const cachedImage = cacheKey && imageUriCache.has(cacheKey) ? imageUriCache.get(cacheKey) : undefined;
+  const [image, setImage] = useState(null);
+  const [variantResult, setVariantResult] = useState(null);
 
-  const [offer, setOffer] = useState(() => {
-    const mrp = embeddedVariant?.mrp || 0;
-    const price = embeddedVariant?.price || 0;
-    if (mrp > price && price > 0) {
-      return {
-        mrpDisplay: mrp.toLocaleString('en-IN'),
-        discountPct: Math.round(((mrp - price) / mrp) * 100),
-      };
-    }
-    return null;
-  }); // { mrpDisplay, discountPct }
-  // The product itself can have several variants (different weights), each
-  // its own price — "Add to Cart" here always adds this one, the cheapest/
-  // first variant, and shows its weight so it's never a silent guess.
-  const [defaultVariant, setDefaultVariant] = useState(() =>
-    embeddedVariant?.id
-      ? { id: embeddedVariant.id, weight: embeddedVariant.weight || null }
-      : null,
-  ); // { id, weight }
-  const heartScale = useRef(new Animated.Value(1)).current;
+  useEffect(() => {
+    if (!productId || directImage || cachedImage !== undefined) return;
+    let active = true;
+    const task = InteractionManager.runAfterInteractions(() => {
+      getProductImages(productId).then((data) => {
+        const uri = resolveImageUrl(data?.frontViewUrl || data?.imageUrl || data?.url) || null;
+        imageUriCache.set(String(productId), uri);
+        if (active) setImage({ productId, uri });
+      }).catch(() => {});
+    });
+    return () => { active = false; task.cancel(); };
+  }, [productId, directImage, cachedImage]);
 
-  const inCart = !!(defaultVariant && cartVariantIds?.has(String(defaultVariant.id)));
+  useEffect(() => {
+    if (!productId || embeddedVariant?.id || !needsVariant) return;
+    let active = true;
+    const task = InteractionManager.runAfterInteractions(() => {
+      getProductVariants(productId).then((result) => {
+        const data = result?.data || result;
+        const variants = data?.listVariantResponse || data?.variants || (Array.isArray(data) ? data : []);
+        if (active) setVariantResult({ productId, variant: variants[0] });
+      }).catch(() => {});
+    });
+    return () => { active = false; task.cancel(); };
+  }, [productId, embeddedVariant?.id, needsVariant]);
 
-  // ── Safe field reads — covers every common API shape ─────────────────────
-  const name   = String(product?.productName
-               || product?.name
-               || product?.title
-               || 'Gold Product').trim();
-
-  const rawPrice = embeddedVariant?.price
-                || product?.minPrice
-                || product?.priceRange
-                || product?.price
-                || product?.basePrice
-                || product?.amount
-                || '';
-
-  const purity = product?.purity || product?.goldPurity || null;
-
-  const status = product?.status || product?.productStatus || '';
-
-  // green badge when active / in-stock
-  const isActive = !!status &&
-    ['active', 'in stock', 'available', 'in_stock', 'instock']
-      .some(k => status.toLowerCase().includes(k));
-
-  // ── Format price properly ─────────────────────────────────────────────────
-  let priceDisplay = null;
-  if (rawPrice) {
-    if (typeof rawPrice === 'number') {
-      priceDisplay = rawPrice.toLocaleString('en-IN');
-    } else {
-      // strip any existing ₹ or commas, re-format if it's a plain number string
-      const cleaned = String(rawPrice).replace(/₹|,/g, '').trim();
-      const num = parseFloat(cleaned);
-      if (!isNaN(num)) {
-        priceDisplay = num.toLocaleString('en-IN');
-      } else {
-        // already a formatted range like "₹1,200 – ₹1,800" — show as-is
-        priceDisplay = String(rawPrice).replace(/^₹/, '');
-      }
-    }
+  const variant = (variantResult?.productId === productId && variantResult?.variant) || embeddedVariant;
+  const rawPrice = variant?.price || product?.minPrice || product?.priceRange
+    || product?.price || product?.basePrice || product?.amount;
+  const offer = getCardOffer(variant?.price, variant?.mrp);
+  const variantId = variant?.id;
+  const inCart = Boolean(variantId && cartVariantIds?.has(String(variantId)));
+  const outOfStock = isCardOutOfStock(variant?.status, variant?.stockQuantity)
+    || isCardOutOfStock(product?.status || product?.productStatus);
+  const openDetails = () => onPress?.(product);
+  const name = String(product?.productName || product?.name || product?.title || "Gold Product").trim();
+  // Cart-capable lists get the small ADD / − qty + / SOLD OUT control on the
+  // image corner; tapping the card itself opens the product.
+  let action = null;
+  let mediaAction = null;
+  if (onAddToCart) {
+    mediaAction = (
+      <CardAddControl
+        name={name}
+        outOfStock={outOfStock}
+        disabled={!variantId}
+        loading={addingCart}
+        inCart={inCart && !!onChangeQty}
+        qty={cartQtyMap?.[String(variantId)]?.qty || 1}
+        qtyBusy={qtyBusyVariant === String(variantId)}
+        onAdd={() => onAddToCart(product, variant)}
+        onIncrement={() => onChangeQty?.(productId, variantId, 1)}
+        onDecrement={() => onChangeQty?.(productId, variantId, -1)}
+        onBuyNow={onBuyNow && (() => onBuyNow(product, variant))}
+        buyingNow={buyingNow}
+      />
+    );
+  } else if (onBuyNow) {
+    action = <PgActionButton compact tone="buy" label={outOfStock ? "Out of stock" : "Buy Now"} onPress={() => onBuyNow(product, variant)}
+      disabled={!variantId || outOfStock} loading={buyingNow} />;
   }
 
-  // ── Fetch image from API if not on the product object ─────────────────────
-  // Deferred with InteractionManager so a whole grid of cards mounting at once
-  // (the products list isn't truly virtualized — see PgHomeScreen) doesn't
-  // fire dozens of concurrent requests on the same tick and stall the JS
-  // thread mid-scroll.
-  useEffect(() => {
-    if (!imageUrl && product?.id) {
-      const task = InteractionManager.runAfterInteractions(() => {
-        getProductImages(product.id)
-          .then(imgObj => {
-            const url = imgObj?.frontViewUrl
-                     || imgObj?.imageUrl
-                     || imgObj?.url
-                     || null;
-            if (url) setImageUrl(url);
-          })
-          .catch(() => {});
-      });
-      return () => task.cancel();
-    }
-  }, [product?.id]);
-
-  // ── Offer badge — MRP vs. selling price lives on the variant, not the product ──
-  // Skipped entirely when the caller already embedded variant data (Search) —
-  // that's already been used to seed state above.
-  useEffect(() => {
-    if (!product?.id || embeddedVariant) return;
-    const task = InteractionManager.runAfterInteractions(() => {
-      getProductVariants(product.id)
-        .then((res) => {
-          const inner = res?.data || res;
-          const list  = inner?.listVariantResponse || inner?.variants || (Array.isArray(inner) ? inner : []);
-          const v     = list?.[0];
-          const mrp   = v?.mrp || 0;
-          const price = v?.price || 0;
-          if (mrp > price && price > 0) {
-            setOffer({
-              mrpDisplay: mrp.toLocaleString('en-IN'),
-              discountPct: Math.round(((mrp - price) / mrp) * 100),
-            });
-          }
-          if (v?.id) {
-            setDefaultVariant({ id: v.id, weight: v?.weight || v?.weightInGrams || null });
-          }
-        })
-        .catch(() => {});
-    });
-    return () => task.cancel();
-  }, [product?.id]);
-
-  // ── Heart bounce ──────────────────────────────────────────────────────────
-  // onPress/onWishlistToggle are stable parent callbacks (useCallback, no
-  // per-item args baked in) so the .map() at the call site can pass the same
-  // function reference to every card instead of a fresh closure each render
-  // — that's what lets React.memo below actually skip re-rendering cards
-  // that didn't change.
-  const handleWishlist = () => {
-    if (!onWishlistToggle) return;
-    Animated.sequence([
-      Animated.spring(heartScale, { toValue: 1.35, useNativeDriver: true, speed: 50 }),
-      Animated.spring(heartScale, { toValue: 1,    useNativeDriver: true, speed: 50 }),
-    ]).start();
-    onWishlistToggle(product);
-  };
-
   return (
-    <TouchableOpacity style={s.card} onPress={() => onPress?.(product)} activeOpacity={0.9}>
-
-      {/* ── Image — white tile, contained product shot ─────────────────────── */}
-      <View style={[s.imageWrap, imageAspectRatio ? { aspectRatio: imageAspectRatio } : null]}>
-        {imageUrl && !imgError ? (
-          <Image
-            source={{ uri: imageUrl }}
-            style={s.image}
-            resizeMode="contain"
-            onError={() => setImgError(true)}
-          />
-        ) : (
-          <View style={s.fallback}>
-            <Ionicons name="diamond-outline" size={32} color="#C8962E" />
-          </View>
-        )}
-
-        {/* Top left — discount first (it's what sells); otherwise a
-            non-active status such as "Out of stock". "Active" is the normal
-            state, so it isn't badged. */}
-        {offer ? (
-          <View style={s.offBadge}>
-            <Text style={s.offBadgeText}>{offer.discountPct}% OFF</Text>
-          </View>
-        ) : !!status && !isActive ? (
-          <View style={s.badgeDark}>
-            <Text style={s.badgeDarkText}>{status}</Text>
-          </View>
-        ) : null}
-
-        {/* Wishlist — top right */}
-        {onWishlistToggle && (
-          <TouchableOpacity
-            style={s.wishBtn}
-            onPress={handleWishlist}
-            activeOpacity={0.75}
-            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-          >
-            <Animated.View style={{ transform: [{ scale: heartScale }] }}>
-              <Ionicons
-                name={isInWishlist ? 'heart' : 'heart-outline'}
-                size={16}
-                color={isInWishlist ? themeColors.wishlist : themeColors.textMuted}
-              />
-            </Animated.View>
-          </TouchableOpacity>
-        )}
-      </View>
-
-      {/* ── Name, purity, price, action ────────────────────────────────────── */}
-      <View style={s.info}>
-        <Text style={s.name} numberOfLines={2} ellipsizeMode="tail">
-          {name}
-        </Text>
-
-        {purity && (
-          <View style={s.metaRow}>
-            <View style={s.metaBadge}>
-              <Text style={s.metaText}>{purity}</Text>
-            </View>
-          </View>
-        )}
-
-        {/* Price on its own line with the MRP beside it — the action button
-            gets the full width below instead of squeezing the price. */}
-        <View style={s.priceBlock}>
-          {priceDisplay ? (
-            <View style={s.priceRow}>
-              <Text style={s.priceRupee}>₹</Text>
-              <Text style={s.priceAmount} numberOfLines={1}>{priceDisplay}</Text>
-              {offer && (
-                <Text style={s.priceStrike} numberOfLines={1}>₹{offer.mrpDisplay}</Text>
-              )}
-            </View>
-          ) : (
-            /* keeps card height consistent when price is missing */
-            <Text style={s.priceNA}>Price on request</Text>
-          )}
-        </View>
-
-        {onBuyNow ? (
-          <PgActionButton
-            label="Buy Now"
-            variant="gold"
-            icon="bag-handle"
-            onPress={() => onBuyNow(product, defaultVariant)}
-            disabled={!defaultVariant}
-            loading={buyingNow}
-            style={s.cta}
-          />
-        ) : onAddToCart && !inCart ? (
-          <PgActionButton
-            label="Add to Cart"
-            icon="cart-outline"
-            onPress={() => onAddToCart(product, defaultVariant)}
-            disabled={!defaultVariant}
-            loading={addingCart}
-            style={s.cta}
-          />
-        ) : onAddToCart && onChangeQty ? (
-          <PgQtyStepper
-            qty={cartQtyMap?.[String(defaultVariant?.id)]?.qty || 1}
-            loading={qtyBusyVariant === String(defaultVariant?.id)}
-            onIncrement={() => onChangeQty(product?.id, defaultVariant?.id, 1)}
-            onDecrement={() => onChangeQty(product?.id, defaultVariant?.id, -1)}
-            style={s.cta}
-          />
-        ) : onAddToCart ? (
-          <TouchableOpacity
-            style={[s.cta, s.inCartBtn]}
-            onPress={() => onAddToCart(product, defaultVariant)}
-            disabled={addingCart}
-            activeOpacity={0.82}
-            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-          >
-            {addingCart ? (
-              <ActivityIndicator size="small" color="#176B4D" />
-            ) : (
-              <>
-                <Ionicons name="checkmark-circle" size={14} color="#176B4D" />
-                <Text style={s.inCartText}>In Cart</Text>
-              </>
-            )}
-          </TouchableOpacity>
-        ) : (
-          <TouchableOpacity
-            style={[s.cta, s.detailsBtn]}
-            onPress={() => onPress?.(product)}
-            activeOpacity={0.8}
-            hitSlop={{ top: 8, bottom: 4, left: 8, right: 8 }}
-          >
-            <Text style={s.detailsBtnText}>View Details</Text>
-          </TouchableOpacity>
-        )}
-      </View>
-
-    </TouchableOpacity>
+    <ProductCardFrame
+      name={name}
+      weight={variant?.weight || variant?.weightInGrams || product?.weight}
+      purity={variant?.purity || product?.purity || product?.goldPurity}
+      imageUri={directImage || cachedImage || (image?.productId === productId ? image.uri : null)}
+      imageLoading={!directImage && cachedImage === undefined && image?.productId !== productId}
+      onPress={openDetails}
+      onWishlistPress={onWishlistToggle && (() => onWishlistToggle(product))}
+      saved={isInWishlist}
+      price={formatCardPrice(rawPrice)}
+      offer={offer}
+      status={outOfStock ? "Out of stock" : undefined}
+      mediaAction={mediaAction}
+      joined={joined}
+    >
+      {action}
+    </ProductCardFrame>
   );
-};
+}
 
-const s = StyleSheet.create({
-
-  card: {
-    flex: 1,
-    backgroundColor: themeColors.bg,
-    borderRadius: 12,
-    overflow: 'hidden',
-    borderWidth: 1,
-    borderColor: themeColors.border,
-  },
-
-  // ── Image area — square tile on plain white ───────────────────────────────
-  imageWrap: {
-    width: '100%',
-    aspectRatio: 1,
-    backgroundColor: '#FFFFFF',
-    position: 'relative',
-    overflow: 'hidden',
-    padding: 14,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: themeColors.divider,
-  },
-  image: {
-    width: '100%',
-    height: '100%',
-  },
-  fallback: {
-    width: '100%',
-    height: '100%',
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-
-  // ── Discount badge — top left on the image ────────────────────────────────
-  offBadge: {
-    position: 'absolute',
-    top: 8,
-    left: 8,
-    backgroundColor: themeColors.offerBg,
-    borderRadius: 6,
-    paddingHorizontal: 7,
-    paddingVertical: 4,
-  },
-  offBadgeText: { fontSize: 9.5, fontWeight: '700', color: themeColors.offer },
-
-  // ── Other status badge (e.g. out of stock) ────────────────────────────────
-  badgeDark: {
-    position: 'absolute',
-    top: 8,
-    left: 8,
-    backgroundColor: 'rgba(34,30,28,0.65)',
-    borderRadius: 6,
-    paddingHorizontal: 7,
-    paddingVertical: 3,
-  },
-  badgeDarkText: {
-    fontSize: 9,
-    fontWeight: '600',
-    color: '#FFFFFF',
-    letterSpacing: 0.3,
-  },
-
-  // ── Wishlist ───────────────────────────────────────────────────────────────
-  wishBtn: {
-    position: 'absolute',
-    top: 8,
-    right: 8,
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    backgroundColor: '#FFFFFF',
-    justifyContent: 'center',
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: themeColors.border,
-  },
-
-  // ── Info ───────────────────────────────────────────────────────────────────
-  info: {
-    paddingHorizontal: 10,
-    paddingTop: 10,
-    paddingBottom: 10,
-    flex: 1,
-    backgroundColor: '#FFFFFF',
-  },
-  name: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: themeColors.text,
-    lineHeight: 18,
-    minHeight: 36, // two lines, so cards in a row line up
-  },
-  metaRow: {
-    flexDirection: 'row',
-    marginTop: 6,
-  },
-  metaBadge: {
-    backgroundColor: '#F7F1E6',
-    borderRadius: 5,
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-  },
-  metaText: {
-    fontSize: 10,
-    fontWeight: '600',
-    color: '#8B5A2B',
-  },
-  priceBlock: {
-    flex: 1,
-    justifyContent: 'flex-end',
-    marginTop: 8,
-  },
-  priceRow: {
-    flexDirection: 'row',
-    alignItems: 'baseline',
-    gap: 1,
-  },
-  priceRupee: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: themeColors.text,
-    fontVariant: ['tabular-nums'],
-  },
-  priceAmount: {
-    fontSize: 15,
-    fontWeight: '700',
-    color: themeColors.text,
-    fontVariant: ['tabular-nums'],
-    lineHeight: 19,
-    flexShrink: 1,
-  },
-  priceStrike: {
-    fontSize: 11,
-    color: themeColors.textMuted,
-    textDecorationLine: 'line-through',
-    fontWeight: '500',
-    marginLeft: 6,
-    flexShrink: 1,
-  },
-  priceNA: {
-    fontSize: 11,
-    color: '#A79C93',
-    fontStyle: 'italic',
-    lineHeight: 19,
-  },
-
-  // ── Action — full card width under the price ──────────────────────────────
-  cta: { marginTop: 10, height: 36 },
-  inCartBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 4,
-    borderRadius: 20,
-    borderWidth: 1.3,
-    backgroundColor: '#EAF3EE',
-    borderColor: '#B7D2C2',
-  },
-  inCartText: { fontSize: 12, fontWeight: '700', color: '#176B4D', textTransform: 'uppercase' },
-  detailsBtn: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: 20,
-    borderWidth: 1,
-    borderColor: themeColors.primaryBorder,
-    backgroundColor: themeColors.primaryTint,
-  },
-  detailsBtnText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: themeColors.primary,
-  },
-});
-
-export default React.memo(ProductCard);
+export default memo(ProductCard);

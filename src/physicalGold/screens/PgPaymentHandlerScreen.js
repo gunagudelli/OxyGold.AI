@@ -1,3 +1,4 @@
+import * as pgTheme from "../theme";
 /**
  * Physical Gold Payment Handler Screen
  * Handles Cashfree payment via SDK (NOT WebView)
@@ -9,7 +10,6 @@ import {
   View,
   Text,
   StyleSheet,
-  SafeAreaView,
   StatusBar,
   ActivityIndicator,
   TouchableOpacity,
@@ -17,8 +17,8 @@ import {
   BackHandler,
   Animated,
   Easing,
-  Linking,
 } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { useSelector } from "react-redux";
 import { CFPaymentGatewayService } from "react-native-cashfree-pg-sdk";
@@ -27,20 +27,61 @@ import { selectUserId, selectAccessToken } from "../../store/authSlice";
 import {
   paymentWebhook,
   generateInvoice,
-  getInvoicePdfUrl,
+  isInvoiceAlreadyExistsError,
 } from "../api/physicalGoldApi";
-import { colors as themeColors } from "../theme";
+import { downloadInvoicePDF, invoiceErrorMessage, openInvoicePDF } from "../../utils/downloadInvoice";
+import { logger } from '../../utils/logger';
 
 const C = {
-  bg: "#FFFFFF",
-  card: "#FFFFFF",
-  gold: themeColors.primary,
-  navy: themeColors.text,
-  navyLight: themeColors.textMuted,
-  textMuted: "#9E9E9E",
-  border: themeColors.border,
-  green: "#1F8A4C",
-  red: themeColors.danger,
+  bg: pgTheme.colors.bg,
+  card: pgTheme.colors.bg,
+  gold: pgTheme.colors.primary,
+  navy: pgTheme.colors.text,
+  navyLight: pgTheme.colors.textMuted,
+  textMuted: pgTheme.colors.textDisabled,
+  border: pgTheme.colors.border,
+  green: pgTheme.colors.success,
+  red: pgTheme.colors.danger,
+  pending: pgTheme.colors.warning,
+};
+
+// Statuses that definitively mean "not paid". Anything that is neither a
+// success nor one of these (PENDING, missing, unrecognised) is treated as
+// still pending — showing "Failed" for a payment that may have gone through
+// invites the customer to pay a second time.
+const FAILED_STATUSES = [
+  "FAILED",
+  "FAILURE",
+  "PAYMENT_FAILED",
+  "CANCELLED",
+  "USER_DROPPED",
+  "EXPIRED",
+  "TERMINATED",
+  "VOID",
+];
+
+export const classifyPaymentResult = (result) => {
+  const values = [result?.status, result?.paymentStatus, result?.orderStatus]
+    .filter(Boolean)
+    .map((v) => String(v).toUpperCase());
+  if (
+    result?.status === "SUCCESS" ||
+    result?.paymentStatus === "SUCCESS" ||
+    result?.orderStatus === "CONFIRMED"
+  ) {
+    return "success";
+  }
+  if (values.some((v) => FAILED_STATUSES.includes(v))) return "failed";
+  return "pending";
+};
+
+// Where Android back goes from each payment state (null = stay, back blocked).
+export const paymentBackTarget = (isVerifying, status) => {
+  if (isVerifying) return null;
+  if (status === "success") return "PgHome";
+  if (status === "failed") return "PgCart";
+  if (status === "pending") return "PgOrders";
+  return null;
 };
 
 const PgPaymentHandlerScreen = ({ navigation, route }) => {
@@ -58,23 +99,37 @@ const PgPaymentHandlerScreen = ({ navigation, route }) => {
 
 
   const [loading, setLoading] = useState(false);
-  const [status, setStatus] = useState(null); // null | 'success' | 'failed'
-  const [invoiceUrl, setInvoiceUrl] = useState(null);
-  const isPending = loading || status === null;
+  const [status, setStatus] = useState(null); // null | 'success' | 'failed' | 'pending'
+  const [invoiceReady, setInvoiceReady] = useState(false);
+  const [invoiceOpening, setInvoiceOpening] = useState(false);
+  const invoiceOpeningRef = useRef(false);
+  const isVerifying = loading || status === null;
 
   const spinAnim = useRef(new Animated.Value(0)).current;
   const pulseAnim = useRef(new Animated.Value(1)).current;
   const paymentStarted = useRef(false);
+  // Blocks overlapping verification calls (SDK callback + manual re-check).
+  const verifyingRef = useRef(false);
+  // Id last used to verify — re-used by "Check Status Again".
+  const verifyIdRef = useRef(null);
 
-  // Prevent back button during payment
+  // Android hardware back. Never pops back to Checkout (that screen's order
+  // is already placed): blocked while verifying, otherwise routed to the
+  // matching next step. Pending pushes My Orders on top of this screen, so
+  // back from Orders returns here and "Check Status Again" stays reachable.
   useEffect(() => {
-    const sub = BackHandler.addEventListener("hardwareBackPress", () => navigation.isFocused());
+    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+      if (!navigation.isFocused()) return false;
+      const target = paymentBackTarget(isVerifying, status);
+      if (target) navigation.navigate(target);
+      return true;
+    });
     return () => sub.remove();
-  }, [navigation]);
+  }, [navigation, isVerifying, status]);
 
   // Animations
   useEffect(() => {
-    if (!isPending) return;
+    if (!isVerifying) return;
     const rotation = Animated.loop(
       Animated.timing(spinAnim, {
         toValue: 1,
@@ -103,7 +158,7 @@ const PgPaymentHandlerScreen = ({ navigation, route }) => {
       rotation.stop();
       pulse.stop();
     };
-  }, [isPending, spinAnim, pulseAnim]);
+  }, [isVerifying, spinAnim, pulseAnim]);
 
   // Start payment flow on mount
   useEffect(() => {
@@ -115,30 +170,56 @@ const PgPaymentHandlerScreen = ({ navigation, route }) => {
         startCashfreePayment();
       }
     }
+    return () => {
+      // Drop the SDK callback so a late onVerify/onError can't fire into an
+      // unmounted screen.
+      try {
+        CFPaymentGatewayService.removeCallback();
+      } catch (_) {}
+    };
   }, []);
 
-  // ── Wallet Payment Handler ──────────────────────────────────────────────
-  const handleWalletPayment = async () => {
+  // ── Shared verification ─────────────────────────────────────────────────
+  // `onNotSuccess` decides what a non-success answer means for the caller:
+  // after a completed payment flow an unrecognised status is "pending"; after
+  // an SDK error a non-success answer is a real failure.
+  // A thrown error (network, timeout, 5xx, expired session) always means the
+  // outcome is unknown → "pending", never "failed".
+  const verifyPayment = async (verifyId, { onNotSuccess = "classify" } = {}) => {
+    if (verifyingRef.current) return;
+    verifyingRef.current = true;
+    verifyIdRef.current = verifyId;
     setLoading(true);
     try {
-
-      // For wallet, verify payment immediately
-      const result = await paymentWebhook(orderId);
-
-      if (
-        result?.paymentStatus === "SUCCESS" ||
-        result?.orderStatus === "CONFIRMED"
-      ) {
+      const result = await paymentWebhook(verifyId);
+      const outcome = classifyPaymentResult(result);
+      if (outcome === "success") {
         await handlePaymentSuccess();
-      } else {
+      } else if (onNotSuccess === "failed") {
         setStatus("failed");
+      } else {
+        setStatus(outcome);
       }
     } catch (error) {
-      console.error("[Wallet Payment] Error:", error.message);
-      setStatus("failed");
+      logger.error("[Payment] Verification error:", error?.message);
+      setStatus("pending");
     } finally {
+      verifyingRef.current = false;
       setLoading(false);
     }
+  };
+
+  const handleCheckStatusAgain = () => {
+    const id =
+      verifyIdRef.current ||
+      (paymentMode === "WALLET" ? orderId : txnId || orderId?.toString());
+    if (id) verifyPayment(id);
+  };
+
+  // ── Wallet Payment Handler ──────────────────────────────────────────────
+  const handleWalletPayment = () => {
+    // For wallet, verify payment immediately
+    return verifyPayment(orderId);
   };
 
   // ── Cashfree SDK Payment ─────────────────────────────────────────────────
@@ -183,121 +264,70 @@ const PgPaymentHandlerScreen = ({ navigation, route }) => {
       });
       CFPaymentGatewayService.doWebPayment(session);
     } catch (error) {
-      console.error("[Cashfree SDK] Error:", error.message);
+      logger.error("[Cashfree SDK] Error:", error.message);
       Alert.alert("Payment Error", error.message || "Could not start payment");
       navigation.goBack();
     }
   };
 
   // ── Cashfree Callbacks ───────────────────────────────────────────────────
-  const handleCashfreeVerify = async (txId) => {
-    setLoading(true);
-    try {
-      // Verify payment via webhook using orderId
-      const result = await paymentWebhook(txId);
-
-      if (
-        result?.status === "SUCCESS" ||
-        result?.paymentStatus === "SUCCESS" ||
-        result?.orderStatus === "CONFIRMED"
-      ) {
-        await handlePaymentSuccess();
-      } else {
-        setStatus("failed");
-      }
-    } catch (error) {
-      console.error("[Cashfree SDK] Verification error:", error);
-      Alert.alert("Payment Error", error.message || "Could not verify payment");
-      setStatus("failed");
-    } finally {
-      setLoading(false);
-    }
+  const handleCashfreeVerify = (txId) => {
+    // Verify payment via webhook using the Cashfree order id
+    return verifyPayment(txId || txnId || orderId?.toString());
   };
 
   const handleCashfreeError = (error, orderID) => {
-    console.error(
+    logger.error(
       "[Cashfree SDK] onError:",
       error?.getMessage?.() || error?.message,
       "OrderID:",
       orderID,
     );
-    // Alert.alert('Payment Failed', error?.getMessage?.() || 'Payment could not be processed');
-    setStatus("failed");
+    // The SDK can report an error even when the charge went through (e.g.
+    // the connection dropped on the way back to the app). Ask the backend
+    // before showing "Failed"; if that check itself fails, show "pending".
+    verifyPayment(orderID || txnId || orderId?.toString(), { onNotSuccess: "failed" });
   };
 
   // ── Payment Success Handler ──────────────────────────────────────────────
   const handlePaymentSuccess = async () => {
     try {
-      // Try to generate invoice
-
-      const invoice = await generateInvoice(orderId);
-
-      // Get invoice URL
-      if (orderNumber) {
-        const pdfUrl = getInvoicePdfUrl(orderNumber);
-        setInvoiceUrl(pdfUrl);
-      } else {
-        console.warn(
-          "[Invoice] No orderNumber available, cannot generate PDF URL",
-        );
-      }
-
-      setStatus("success");
+      await generateInvoice(orderId);
+      setInvoiceReady(Boolean(orderNumber));
     } catch (error) {
-      console.error("[Invoice] Generation failed:", error);
-      console.error("[Invoice] Error message:", error.message);
-
-      // If invoice already exists (status 500), just get the URL
-      if (error.message?.includes('already exists') || error.message?.includes('500')) {
-        if (orderNumber) {
-          const pdfUrl = getInvoicePdfUrl(orderNumber);
-          setInvoiceUrl(pdfUrl);
-        }
-        setStatus("success");
+      if (isInvoiceAlreadyExistsError(error)) {
+        setInvoiceReady(Boolean(orderNumber));
       } else {
-        // Show success but log that invoice failed
+        logger.error("[Invoice] Generation failed:", error);
         Alert.alert(
           "Payment Successful",
           "Your payment was successful but invoice generation failed. You can download it later from Orders.",
           [{ text: "OK" }],
         );
-        setStatus("success");
       }
     }
+    setStatus("success");
   };
 
   const handleViewInvoice = async () => {
-    try {
-      
-      if (!invoiceUrl) {
-        console.error('[View Invoice] ❌ Invoice URL not available');
-        Alert.alert('Error', 'Invoice URL not available');
-        return;
-      }
+    if (!invoiceReady || invoiceOpeningRef.current) return;
+    if (!accessToken) {
+      Alert.alert("Error", "Session expired. Please login again.");
+      return;
+    }
 
-      Alert.alert(
-        'View Invoice',
-        'Invoice will open in your browser where you can view and download it.\n\nNote: You may need to login again in the browser.',
-        [
-          { text: 'Cancel', style: 'cancel' },
-          { 
-            text: 'Open Browser', 
-            onPress: async () => {
-              const supported = await Linking.canOpenURL(invoiceUrl);
-              if (supported) {
-                await Linking.openURL(invoiceUrl);
-              } else {
-                Alert.alert('Error', 'Cannot open URL');
-              }
-            }
-          }
-        ]
-      );
-      
+    invoiceOpeningRef.current = true;
+    setInvoiceOpening(true);
+    try {
+      const fileUri = await downloadInvoicePDF(orderNumber, accessToken);
+      await openInvoicePDF(fileUri);
     } catch (error) {
-      console.error('[View Invoice] ❌ Error:', error);
-      console.error('[View Invoice] Error message:', error.message);
-      Alert.alert("Error", "Unable to open invoice");
+      logger.error("[View Invoice] failed:", error);
+      const message = invoiceErrorMessage(error);
+      if (message) Alert.alert("Unable to open invoice", message);
+    } finally {
+      invoiceOpeningRef.current = false;
+      setInvoiceOpening(false);
     }
   };
 
@@ -314,7 +344,7 @@ const PgPaymentHandlerScreen = ({ navigation, route }) => {
   };
 
   // ── Loading view (during verification) ──────────────────────────────────
-  if (isPending) {
+  if (isVerifying) {
     const spin = spinAnim.interpolate({
       inputRange: [0, 1],
       outputRange: ["0deg", "360deg"],
@@ -332,7 +362,7 @@ const PgPaymentHandlerScreen = ({ navigation, route }) => {
               <View style={styles.spinnerArc} />
             </Animated.View>
             <View style={styles.spinnerInner}>
-              <Ionicons name="card" size={32} color={themeColors.primary} />
+              <Ionicons name="card" size={32} color={pgTheme.colors.primary} />
             </View>
           </Animated.View>
           <Text style={styles.processingTitle}>Processing Payment</Text>
@@ -371,8 +401,8 @@ const PgPaymentHandlerScreen = ({ navigation, route }) => {
       <SafeAreaView style={styles.root}>
         <StatusBar barStyle="dark-content" backgroundColor={C.bg} />
         <View style={styles.centerContainer}>
-          <Ionicons name="checkmark-circle" size={80} color="#1F8A4C" />
-          <Text style={styles.successTitle}>Payment Successful!</Text>
+          <Ionicons name="checkmark-circle" size={80} color={pgTheme.colors.success} />
+          <Text accessibilityRole="header" style={styles.successTitle}>Payment Successful!</Text>
           <Text style={styles.successSubtitle}>
             Your order has been confirmed
           </Text>
@@ -398,28 +428,87 @@ const PgPaymentHandlerScreen = ({ navigation, route }) => {
             </View>
           </View>
 
-          {/* {invoiceUrl && (
-            <TouchableOpacity
+          {invoiceReady && (
+            <TouchableOpacity accessibilityRole="button"
               style={styles.invoiceButton}
               onPress={handleViewInvoice}
+              disabled={invoiceOpening}
             >
-              <Ionicons name="document-text" size={18} color="#fff" />
-              <Text style={styles.invoiceButtonText}>View Invoice</Text>
+              {invoiceOpening ? (
+                <ActivityIndicator size="small" color={pgTheme.colors.buyNowInk} />
+              ) : (
+                <Ionicons name="document-text" size={18} color={pgTheme.colors.buyNowInk} />
+              )}
+              <Text style={styles.invoiceButtonText}>{invoiceOpening ? "Opening..." : "View Invoice"}</Text>
             </TouchableOpacity>
-          )} */}
+          )}
 
-          <TouchableOpacity
+          <TouchableOpacity accessibilityRole="button"
             style={styles.primaryButton}
             onPress={handleTrackOrder}
           >
             <Text style={styles.primaryButtonText}>Track My Order</Text>
           </TouchableOpacity>
 
-          <TouchableOpacity
+          <TouchableOpacity accessibilityRole="button"
             style={styles.secondaryButton}
             onPress={handleContinueShopping}
           >
             <Text style={styles.secondaryButtonText}>Continue Shopping</Text>
+          </TouchableOpacity>
+        </View>
+      </SafeAreaView>
+    );
+  }
+
+  // ── Pending view (outcome not confirmed yet) ─────────────────────────────
+  // Deliberately no "Try Again": retrying creates a new order and could
+  // charge the customer twice for a payment that already succeeded.
+  if (status === "pending") {
+    return (
+      <SafeAreaView style={styles.root}>
+        <StatusBar barStyle="dark-content" backgroundColor={C.bg} />
+        <View style={styles.centerContainer}>
+          <Ionicons name="time" size={80} color={C.pending} />
+          <Text accessibilityRole="header" style={styles.failedTitle}>Payment Verification Pending</Text>
+          <Text style={styles.failedSubtitle}>
+            We couldn't confirm your payment yet. If money was debited, your
+            order will be updated automatically. Please don't pay again.
+          </Text>
+
+          <View style={styles.detailsBox}>
+            <View style={styles.detailRow}>
+              <Text style={styles.detailLabel}>Order Number</Text>
+              <Text style={styles.detailValue}>{orderNumber}</Text>
+            </View>
+            <View style={styles.divider} />
+            <View style={styles.detailRow}>
+              <Text style={styles.detailLabel}>Amount</Text>
+              <Text style={styles.detailValue}>
+                ₹{Number(totalAmount).toLocaleString("en-IN")}
+              </Text>
+            </View>
+            <View style={styles.divider} />
+            <View style={styles.detailRow}>
+              <Text style={styles.detailLabel}>Status</Text>
+              <Text style={[styles.detailValue, styles.statusPending]}>
+                PENDING
+              </Text>
+            </View>
+          </View>
+
+          <TouchableOpacity accessibilityRole="button"
+            style={styles.primaryButton}
+            onPress={handleCheckStatusAgain}
+          >
+            <Text style={styles.primaryButtonText}>Check Status Again</Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity accessibilityRole="button"
+            style={styles.secondaryButton}
+            onPress={handleTrackOrder}
+          >
+            <Text style={styles.secondaryButtonText}>View My Orders</Text>
           </TouchableOpacity>
         </View>
       </SafeAreaView>
@@ -432,8 +521,8 @@ const PgPaymentHandlerScreen = ({ navigation, route }) => {
       <SafeAreaView style={styles.root}>
         <StatusBar barStyle="dark-content" backgroundColor={C.bg} />
         <View style={styles.centerContainer}>
-          <Ionicons name="close-circle" size={80} color={themeColors.danger} />
-          <Text style={styles.failedTitle}>Payment Failed</Text>
+          <Ionicons name="close-circle" size={80} color={pgTheme.colors.danger} />
+          <Text accessibilityRole="header" style={styles.failedTitle}>Payment Failed</Text>
           <Text style={styles.failedSubtitle}>
             Unable to process your payment
           </Text>
@@ -459,11 +548,11 @@ const PgPaymentHandlerScreen = ({ navigation, route }) => {
             </View>
           </View>
 
-          <TouchableOpacity style={styles.primaryButton} onPress={handleRetry}>
+          <TouchableOpacity accessibilityRole="button" style={styles.primaryButton} onPress={handleRetry}>
             <Text style={styles.primaryButtonText}>Try Again</Text>
           </TouchableOpacity>
 
-          <TouchableOpacity
+          <TouchableOpacity accessibilityRole="button"
             style={styles.secondaryButton}
             onPress={handleContinueShopping}
           >
@@ -476,12 +565,12 @@ const PgPaymentHandlerScreen = ({ navigation, route }) => {
 };
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: C.bg },
+  root: { flex: 1, backgroundColor: pgTheme.colors.background },
   centerContainer: {
     flex: 1,
     justifyContent: "center",
     alignItems: "center",
-    paddingHorizontal: 24,
+    paddingHorizontal: pgTheme.space.xl,
   },
 
   spinnerOuter: {
@@ -499,31 +588,31 @@ const styles = StyleSheet.create({
     borderWidth: 4,
     borderColor: "transparent",
     borderTopColor: C.gold,
-    borderRightColor: "rgba(118,81,13,0.25)",
+    borderRightColor: pgTheme.colors.goldEdge,
   },
   spinnerInner: {
     width: 80,
     height: 80,
     borderRadius: 40,
-    backgroundColor: "rgba(118,81,13,0.08)",
+    backgroundColor: pgTheme.colors.goldWash,
     borderWidth: 1,
-    borderColor: "rgba(118,81,13,0.20)",
+    borderColor: pgTheme.colors.goldEdge,
     justifyContent: "center",
     alignItems: "center",
   },
 
   processingTitle: {
-    fontSize: 22,
+    fontSize: pgTheme.type.priceLarge.fontSize,
     fontWeight: "700",
     color: C.navy,
-    marginBottom: 8,
+    marginBottom: pgTheme.space.sm,
     textAlign: "center",
   },
   processingSubtitle: {
-    fontSize: 14,
+    fontSize: pgTheme.type.label.fontSize,
     color: C.navyLight,
     textAlign: "center",
-    marginBottom: 32,
+    marginBottom: pgTheme.space.xxl,
   },
 
   orderInfo: {
@@ -538,69 +627,69 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
-    paddingVertical: 4,
+    paddingVertical: pgTheme.space.xs,
   },
-  infoLabel: { fontSize: 13, color: C.navyLight },
-  infoValue: { fontSize: 13, fontWeight: "600", color: C.navy },
+  infoLabel: { fontSize: pgTheme.type.body.fontSize, color: C.navyLight },
+  infoValue: { fontSize: pgTheme.type.body.fontSize, fontWeight: "600", color: C.navy },
 
   note: {
     marginTop: 28,
-    fontSize: 12,
+    fontSize: pgTheme.type.small.fontSize,
     color: C.textMuted,
     textAlign: "center",
     lineHeight: 18,
   },
 
   successTitle: {
-    fontSize: 24,
+    fontSize: pgTheme.type.display.fontSize,
     fontWeight: "700",
     color: C.navy,
-    marginTop: 16,
-    marginBottom: 8,
+    marginTop: pgTheme.space.lg,
+    marginBottom: pgTheme.space.sm,
     textAlign: "center",
   },
   successSubtitle: {
-    fontSize: 14,
+    fontSize: pgTheme.type.label.fontSize,
     color: C.navyLight,
     textAlign: "center",
-    marginBottom: 24,
+    marginBottom: pgTheme.space.xl,
   },
 
   failedTitle: {
-    fontSize: 24,
+    fontSize: pgTheme.type.display.fontSize,
     fontWeight: "700",
     color: C.navy,
-    marginTop: 16,
-    marginBottom: 8,
+    marginTop: pgTheme.space.lg,
+    marginBottom: pgTheme.space.sm,
     textAlign: "center",
   },
   failedSubtitle: {
-    fontSize: 14,
+    fontSize: pgTheme.type.label.fontSize,
     color: C.navyLight,
     textAlign: "center",
-    marginBottom: 24,
+    marginBottom: pgTheme.space.xl,
   },
 
   errorTitle: {
-    fontSize: 24,
+    fontSize: pgTheme.type.display.fontSize,
     fontWeight: "700",
     color: C.navy,
-    marginTop: 16,
-    marginBottom: 8,
+    marginTop: pgTheme.space.lg,
+    marginBottom: pgTheme.space.sm,
     textAlign: "center",
   },
   errorSubtitle: {
-    fontSize: 14,
+    fontSize: pgTheme.type.label.fontSize,
     color: C.navyLight,
     textAlign: "center",
-    marginBottom: 24,
+    marginBottom: pgTheme.space.xl,
   },
 
   detailsBox: {
     backgroundColor: C.card,
     borderRadius: 14,
-    padding: 16,
-    marginBottom: 24,
+    padding: pgTheme.space.lg,
+    marginBottom: pgTheme.space.xl,
     width: "100%",
     borderWidth: 1,
     borderColor: C.border,
@@ -610,52 +699,56 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     alignItems: "center",
   },
-  detailLabel: { fontSize: 13, color: C.navyLight },
-  detailValue: { fontSize: 13, fontWeight: "600", color: C.navy },
+  detailLabel: { fontSize: pgTheme.type.body.fontSize, color: C.navyLight },
+  detailValue: { fontSize: pgTheme.type.body.fontSize, fontWeight: "600", color: C.navy },
   statusSuccess: { color: C.green },
   statusFailed: { color: C.red },
+  statusPending: { color: C.pending },
   divider: {
     height: 1,
     backgroundColor: C.border,
-    marginVertical: 12,
+    marginVertical: pgTheme.space.md,
   },
 
   invoiceButton: {
+    minHeight: pgTheme.layout.touchTarget,
     flexDirection: "row",
-    backgroundColor: C.gold,
-    paddingVertical: 12,
-    paddingHorizontal: 16,
-    borderRadius: 10,
+    backgroundColor: pgTheme.colors.buyNowBg,
+    paddingVertical: pgTheme.space.md,
+    paddingHorizontal: pgTheme.space.lg,
+    borderRadius: pgTheme.radius.sm,
     justifyContent: "center",
     alignItems: "center",
-    marginBottom: 12,
+    marginBottom: pgTheme.space.md,
     width: "100%",
-    gap: 8,
+    gap: pgTheme.space.sm,
   },
-  invoiceButtonText: { color: "#fff", fontSize: 14, fontWeight: "600" },
+  invoiceButtonText: { color: pgTheme.colors.buyNowInk, fontSize: pgTheme.type.label.fontSize, fontWeight: "600" },
 
   primaryButton: {
-    backgroundColor: C.gold,
-    paddingVertical: 16,
-    borderRadius: 12,
+    minHeight: pgTheme.layout.touchTarget,
+    backgroundColor: pgTheme.colors.cta,
+    paddingVertical: pgTheme.space.sm,
+    borderRadius: pgTheme.radius.sm,
     justifyContent: "center",
     alignItems: "center",
-    marginBottom: 12,
+    marginBottom: pgTheme.space.md,
     width: "100%",
   },
-  primaryButtonText: { color: "#fff", fontSize: 15, fontWeight: "700" },
+  primaryButtonText: { color: pgTheme.colors.onCta, fontSize: pgTheme.type.price.fontSize, fontWeight: "700" },
 
   secondaryButton: {
+    minHeight: pgTheme.layout.touchTarget,
     backgroundColor: C.card,
     borderWidth: 1.5,
     borderColor: C.border,
-    paddingVertical: 16,
-    borderRadius: 12,
+    paddingVertical: pgTheme.space.sm,
+    borderRadius: pgTheme.radius.sm,
     justifyContent: "center",
     alignItems: "center",
     width: "100%",
   },
-  secondaryButtonText: { color: C.navy, fontSize: 15, fontWeight: "700" },
+  secondaryButtonText: { color: C.navy, fontSize: pgTheme.type.price.fontSize, fontWeight: "700" },
 });
 
 export default PgPaymentHandlerScreen;

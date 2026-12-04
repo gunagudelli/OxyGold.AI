@@ -1,9 +1,9 @@
+import * as pgTheme from "../theme";
 import React, { useState } from "react";
 import { Image, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import PgLayout from "../components/PgLayout";
 import { GroupCompanies, InformationRow, LeadershipTeam, openInfoLink } from "../components/HomeTrustSections";
-import { colors } from "../theme";
 
 const OFFICES = [
   { name: "OXYIDEAS PARTNERS LLP", address: "CC-03, Indu Fortune Fields, KPHB, Hyderabad, Telangana 500085" },
@@ -89,12 +89,12 @@ export default function PgAboutScreen({ navigation }) {
 }
 
 const styles = StyleSheet.create({
-  content: { padding: 16 },
-  brand: { backgroundColor: colors.chrome, borderRadius: 14, minHeight: 76, alignItems: "center", justifyContent: "center" },
+  content: { padding: pgTheme.space.lg },
+  brand: { backgroundColor: pgTheme.colors.chrome, borderRadius: 14, minHeight: 76, alignItems: "center", justifyContent: "center" },
   logo: { width: 168, height: 29, maxWidth: "90%" },
-  intro: { color: colors.textMuted, fontSize: 14, lineHeight: 21, marginTop: 14 },
-  heading: { color: colors.text, fontSize: 16, fontWeight: "700", marginTop: 24, marginBottom: 9 },
-  panel: { borderWidth: 1, borderColor: colors.border, borderRadius: 14, overflow: "hidden" },
-  expanded: { backgroundColor: colors.bgSubtle, paddingStart: 12 },
-  copyright: { color: colors.textMuted, fontSize: 11, lineHeight: 16, textAlign: "center", marginTop: 20 },
+  intro: { color: pgTheme.colors.textMuted, fontSize: pgTheme.type.label.fontSize, lineHeight: 21, marginTop: 14 },
+  heading: { color: pgTheme.colors.text, fontSize: pgTheme.type.title.fontSize, fontWeight: "700", marginTop: pgTheme.space.xl, marginBottom: 9 },
+  panel: { borderWidth: 1, borderColor: pgTheme.colors.border, borderRadius: 14, overflow: "hidden" },
+  expanded: { backgroundColor: pgTheme.colors.bgSubtle, paddingStart: pgTheme.space.md },
+  copyright: { color: pgTheme.colors.textMuted, fontSize: pgTheme.type.caption.fontSize, lineHeight: 16, textAlign: "center", marginTop: 20 },
 });

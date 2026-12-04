@@ -1,19 +1,20 @@
+import * as pgTheme from "../theme";
 import React from "react";
 import { View, Text, StyleSheet, ScrollView } from "react-native";
 import PgLayout from "../components/PgLayout";
 import FadeSlideIn from "../components/FadeSlideIn";
-import { colors as themeColors } from "../theme";
+
 
 const C = {
-  bg: "#FFFFFF",
-  card: "#FFFFFF",
-  gold: themeColors.primary,
-  goldLight: themeColors.bgSubtle,
-  navy: themeColors.text,
-  navyMid: "#555555",
-  navyLight: themeColors.textMuted,
-  border: themeColors.border,
-  divider: themeColors.divider,
+  bg: pgTheme.colors.bg,
+  card: pgTheme.colors.bg,
+  gold: pgTheme.colors.primary,
+  goldLight: pgTheme.colors.bgSubtle,
+  navy: pgTheme.colors.text,
+  navyMid: pgTheme.colors.textMuted,
+  navyLight: pgTheme.colors.textMuted,
+  border: pgTheme.colors.border,
+  divider: pgTheme.colors.divider,
 };
 
 const PgCancellationPolicyScreen = ({ navigation }) => {
@@ -46,7 +47,7 @@ const PgCancellationPolicyScreen = ({ navigation }) => {
           </Section>
 
           <View style={[styles.section, { marginBottom: 0 }]}>
-            <Text style={styles.sectionTitle}>3. Contact Us</Text>
+            <Text accessibilityRole="header" style={styles.sectionTitle}>3. Contact Us</Text>
             <Text style={styles.sectionText}>
               For any questions about your order:
             </Text>
@@ -66,31 +67,31 @@ const PgCancellationPolicyScreen = ({ navigation }) => {
 
 const Section = ({ title, children }) => (
   <View style={styles.section}>
-    <Text style={styles.sectionTitle}>{title}</Text>
+    <Text accessibilityRole="header" style={styles.sectionTitle}>{title}</Text>
     <Text style={styles.sectionText}>{children}</Text>
   </View>
 );
 
 const styles = StyleSheet.create({
-  scroll: { paddingHorizontal: 16, paddingTop: 16, paddingBottom: 40 },
+  scroll: { paddingHorizontal: pgTheme.space.lg, paddingTop: pgTheme.space.lg, paddingBottom: 40 },
   card: {
     backgroundColor: C.card,
-    borderRadius: 16,
+    borderRadius: pgTheme.radius.lg,
     padding: 20,
     borderWidth: 1,
     borderColor: C.border,
   },
-  mainTitle: { fontSize: 18, fontWeight: "600", color: C.navy, letterSpacing: -0.3 },
-  updated: { fontSize: 12, color: C.navyLight, marginTop: 4, marginBottom: 18 },
+  mainTitle: { fontSize: pgTheme.type.heading.fontSize, fontWeight: "600", color: C.navy, letterSpacing: -0.3 },
+  updated: { fontSize: pgTheme.type.small.fontSize, color: C.navyLight, marginTop: pgTheme.space.xs, marginBottom: 18 },
   section: { marginBottom: 18 },
-  sectionTitle: { fontSize: 14, fontWeight: "700", color: C.navy, marginBottom: 8, letterSpacing: 0.2 },
-  sectionText: { fontSize: 13, lineHeight: 20, color: C.navyMid, fontWeight: "500" },
+  sectionTitle: { fontSize: pgTheme.type.label.fontSize, fontWeight: "700", color: C.navy, marginBottom: pgTheme.space.sm, letterSpacing: 0.2 },
+  sectionText: { fontSize: pgTheme.type.body.fontSize, lineHeight: 20, color: C.navyMid, fontWeight: "500" },
   contactBox: {
-    marginTop: 10, padding: 12, backgroundColor: C.goldLight, borderRadius: 12,
+    marginTop: 10, padding: pgTheme.space.md, backgroundColor: C.goldLight, borderRadius: pgTheme.radius.md,
     borderWidth: 1, borderColor: C.border,
   },
-  contactName: { fontSize: 13, fontWeight: "500", color: C.navy, marginBottom: 4 },
-  contactLine: { fontSize: 13, color: C.navyMid, lineHeight: 19 },
+  contactName: { fontSize: pgTheme.type.body.fontSize, fontWeight: "500", color: C.navy, marginBottom: pgTheme.space.xs },
+  contactLine: { fontSize: pgTheme.type.body.fontSize, color: C.navyMid, lineHeight: 19 },
 });
 
 export default PgCancellationPolicyScreen;

@@ -1,19 +1,20 @@
+import * as pgTheme from "../theme";
 import React from "react";
 import { View, Text, StyleSheet, ScrollView } from "react-native";
 import PgLayout from "../components/PgLayout";
 import FadeSlideIn from "../components/FadeSlideIn";
-import { colors as themeColors } from "../theme";
+
 
 const C = {
-  bg: "#FFFFFF",
-  card: "#FFFFFF",
-  gold: themeColors.primary,
-  goldLight: themeColors.bgSubtle,
-  navy: themeColors.text,
-  navyMid: "#555555",
-  navyLight: themeColors.textMuted,
-  border: themeColors.border,
-  divider: themeColors.divider,
+  bg: pgTheme.colors.bg,
+  card: pgTheme.colors.bg,
+  gold: pgTheme.colors.primary,
+  goldLight: pgTheme.colors.bgSubtle,
+  navy: pgTheme.colors.text,
+  navyMid: pgTheme.colors.textMuted,
+  navyLight: pgTheme.colors.textMuted,
+  border: pgTheme.colors.border,
+  divider: pgTheme.colors.divider,
 };
 
 const PgTermsScreen = ({ navigation }) => {
@@ -115,26 +116,26 @@ const PgTermsScreen = ({ navigation }) => {
 
 const Section = ({ title, children }) => (
   <View style={styles.section}>
-    <Text style={styles.sectionTitle}>{title}</Text>
+    <Text accessibilityRole="header" style={styles.sectionTitle}>{title}</Text>
     <Text style={styles.sectionText}>{children}</Text>
   </View>
 );
 
 const styles = StyleSheet.create({
   scroll: {
-    paddingHorizontal: 16,
-    paddingTop: 16,
+    paddingHorizontal: pgTheme.space.lg,
+    paddingTop: pgTheme.space.lg,
     paddingBottom: 40,
   },
   card: {
     backgroundColor: C.card,
-    borderRadius: 16,
+    borderRadius: pgTheme.radius.lg,
     padding: 20,
     borderWidth: 1,
     borderColor: C.border,
   },
   mainTitle: {
-    fontSize: 18,
+    fontSize: pgTheme.type.heading.fontSize,
     fontWeight: "700",
     color: C.navy,
     marginBottom: 20,
@@ -145,14 +146,14 @@ const styles = StyleSheet.create({
     marginBottom: 18,
   },
   sectionTitle: {
-    fontSize: 14,
+    fontSize: pgTheme.type.label.fontSize,
     fontWeight: "700",
     color: C.navy,
-    marginBottom: 8,
+    marginBottom: pgTheme.space.sm,
     letterSpacing: 0.2,
   },
   sectionText: {
-    fontSize: 13,
+    fontSize: pgTheme.type.body.fontSize,
     lineHeight: 20,
     color: C.navyMid,
     fontWeight: "500",

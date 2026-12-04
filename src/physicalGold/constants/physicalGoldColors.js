@@ -1,37 +1,38 @@
-import { colors as themeColors } from "../theme";
+import * as pgTheme from "../theme";
+
 
 export const PG_COLORS = {
   // Brand
-  gold:        themeColors.primary,
-  goldLight:   themeColors.primaryTint,
-  goldDark:    themeColors.primary,
-  goldBg:      themeColors.primaryTint,
+  gold:        pgTheme.colors.primary,
+  goldLight:   pgTheme.colors.primaryTint,
+  goldDark:    pgTheme.colors.primary,
+  goldBg:      pgTheme.colors.primaryTint,
 
   // Grays
-  darkGray:    themeColors.text,
-  medGray:     '#7C706A',
-  lightGray:   '#9E9E9E',
+  darkGray:    pgTheme.colors.text,
+  medGray:     pgTheme.colors.textMuted,
+  lightGray:   pgTheme.colors.textDisabled,
 
   // Backgrounds
-  background:  themeColors.bgSubtle,
-  surface:     '#FFFFFF',
-  border:      themeColors.border,
+  background:  pgTheme.colors.bgSubtle,
+  surface:     pgTheme.colors.bg,
+  border:      pgTheme.colors.border,
 
   // Status
-  success:     '#1F8A4C',
-  successBg:   '#EAF8F1',
-  error:       themeColors.danger,
-  errorBg:     '#FDECEA',
-  warning:     '#F59E0B',
-  warningBg:   '#FFF8E6',
+  success:     pgTheme.colors.success,
+  successBg:   pgTheme.colors.successTint,
+  error:       pgTheme.colors.danger,
+  errorBg:     pgTheme.colors.dangerTint,
+  warning:     pgTheme.colors.warning,
+  warningBg:   pgTheme.colors.warningTint,
 };
 
 export const PG_HOME_THEME = {
-  top:    [themeColors.chromeDeep, themeColors.chrome],
-  search: [themeColors.chrome, themeColors.chrome],
-  band:   [themeColors.chrome, themeColors.chromeSoft],
-  accent: themeColors.primary,
-  tint:   themeColors.primaryTint,
+  top:    [pgTheme.colors.chromeDeep, pgTheme.colors.chrome],
+  search: [pgTheme.colors.chrome, pgTheme.colors.chrome],
+  band:   [pgTheme.colors.chrome, pgTheme.colors.chromeSoft],
+  accent: pgTheme.colors.primary,
+  tint:   pgTheme.colors.primaryTint,
 };
 
-export const PG_HEADER_GRADIENT = [themeColors.chromeDeep, themeColors.chrome];
+export const PG_HEADER_GRADIENT = [pgTheme.colors.chromeDeep, pgTheme.colors.chrome];

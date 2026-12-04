@@ -1,3 +1,4 @@
+import * as pgTheme from "../theme";
 import React from 'react';
 import {
   View,
@@ -13,21 +14,21 @@ import { useSelector } from 'react-redux';
 import { selectAccessToken } from '../../store/authSlice';
 import PgLayout from '../components/PgLayout';
 import FadeSlideIn from '../components/FadeSlideIn';
-import { downloadInvoicePDF, openInvoicePDF, shareInvoicePDF } from '../../utils/downloadInvoice';
-import { colors as themeColors } from "../theme";
+import { downloadInvoicePDF, openInvoicePDF, shareInvoicePDF, invoiceErrorMessage, canAccessOrderInvoice } from '../../utils/downloadInvoice';
+
 
 const C = {
-  bg: '#FFFFFF',
-  surface: '#FFFFFF',
-  border: themeColors.border,
-  gold: themeColors.primary,
-  goldDim: 'rgba(118,81,13,0.10)',
-  goldDimBorder: 'rgba(118,81,13,0.22)',
-  textPri: themeColors.text,
-  textSec: themeColors.textMuted,
-  textTer: '#9E9E9E',
-  success: '#1F8A4C',
-  successBg: '#EAF8F1',
+  bg: pgTheme.colors.bg,
+  surface: pgTheme.colors.bg,
+  border: pgTheme.colors.border,
+  gold: pgTheme.colors.primary,
+  goldDim: pgTheme.colors.goldWash,
+  goldDimBorder: pgTheme.colors.goldEdge,
+  textPri: pgTheme.colors.text,
+  textSec: pgTheme.colors.textMuted,
+  textTer: pgTheme.colors.textDisabled,
+  success: pgTheme.colors.success,
+  successBg: pgTheme.colors.successTint,
 };
 
 const Row = ({ label, value, bold }) => (
@@ -42,14 +43,21 @@ const PgInvoiceDetailsScreen = ({ navigation, route }) => {
   const { order } = route?.params || {};
   const [downloading, setDownloading] = React.useState(false);
   const [sharing, setSharing] = React.useState(false);
+  const invoiceBusyRef = React.useRef(false);
 
-  if (!order) {
-    navigation.goBack();
-    return null;
-  }
+  // Leave via an effect — navigating during render is a React side-effect
+  // bug (warning + possible double pop).
+  React.useEffect(() => {
+    if (order) return;
+    if (navigation.canGoBack()) navigation.goBack();
+    else navigation.navigate('PgOrders');
+  }, [order, navigation]);
+
+  if (!order) return null;
 
   const orderNumber = order.orderNumber || order.orderId || '';
   const displayOrderId = orderNumber.toString().slice(-6);
+  const showInvoiceActions = Boolean(orderNumber) && canAccessOrderInvoice(order.orderStatus);
   const orderDate = new Date(
     order.paymentExpiry || order.createdAt || order.orderDate
   ).toLocaleDateString('en-IN', {
@@ -59,11 +67,13 @@ const PgInvoiceDetailsScreen = ({ navigation, route }) => {
   });
 
   const handleDownloadPDF = async () => {
+    if (!showInvoiceActions || invoiceBusyRef.current) return;
     if (!accessToken) {
       Alert.alert('Error', 'Session expired. Please login again.');
       return;
     }
 
+    invoiceBusyRef.current = true;
     setDownloading(true);
     try {
       const fileUri = await downloadInvoicePDF(orderNumber, accessToken);
@@ -81,32 +91,38 @@ const PgInvoiceDetailsScreen = ({ navigation, route }) => {
         { text: 'Close' },
       ]);
     } catch (error) {
-      Alert.alert('Download Failed', error.message);
+      const message = invoiceErrorMessage(error, order.orderStatus);
+      if (message) Alert.alert('Download Failed', message);
     } finally {
+      invoiceBusyRef.current = false;
       setDownloading(false);
     }
   };
 
   const handleSharePDF = async () => {
+    if (!showInvoiceActions || invoiceBusyRef.current) return;
     if (!accessToken) {
       Alert.alert('Error', 'Session expired. Please login again.');
       return;
     }
 
+    invoiceBusyRef.current = true;
     setSharing(true);
     try {
       const fileUri = await downloadInvoicePDF(orderNumber, accessToken);
       await shareInvoicePDF(fileUri);
     } catch (error) {
-      Alert.alert('Share Failed', error.message);
+      const message = invoiceErrorMessage(error, order.orderStatus);
+      if (message) Alert.alert('Share Failed', message);
     } finally {
+      invoiceBusyRef.current = false;
       setSharing(false);
     }
   };
 
   return (
     <PgLayout
-      title={`Invoice #${displayOrderId}`}
+      title={`${showInvoiceActions ? "Invoice" : "Order"} #${displayOrderId}`}
       showBack
       onBack={() => navigation.goBack()}
       hideLogo
@@ -117,7 +133,7 @@ const PgInvoiceDetailsScreen = ({ navigation, route }) => {
         <View style={styles.headerCard}>
           <View style={styles.headerRow}>
             <View>
-              <Text style={styles.invoiceTitle}>INVOICE</Text>
+              <Text style={styles.invoiceTitle}>{showInvoiceActions ? "INVOICE" : "ORDER"}</Text>
               <Text style={styles.invoiceNumber}>#{displayOrderId}</Text>
             </View>
             <View style={styles.statusBadge}>
@@ -185,37 +201,39 @@ const PgInvoiceDetailsScreen = ({ navigation, route }) => {
         )}
 
         {/* Action Buttons */}
-        <View style={styles.actionRow}>
-          <TouchableOpacity
-            style={[styles.actionBtn, downloading && styles.actionBtnDisabled]}
-            onPress={handleDownloadPDF}
-            disabled={downloading}
-          >
-            {downloading ? (
-              <ActivityIndicator size="small" color="#fff" />
-            ) : (
-              <Ionicons name="download-outline" size={20} color="#fff" />
-            )}
-            <Text style={styles.actionBtnText}>
-              {downloading ? 'Downloading...' : 'Download'}
-            </Text>
-          </TouchableOpacity>
+        {showInvoiceActions && (
+          <View style={styles.actionRow}>
+            <TouchableOpacity accessibilityRole="button"
+              style={[styles.actionBtn, (downloading || sharing) && styles.actionBtnDisabled]}
+              onPress={handleDownloadPDF}
+              disabled={downloading || sharing}
+            >
+              {downloading ? (
+                <ActivityIndicator size="small" color={pgTheme.colors.buyNowInk} />
+              ) : (
+                <Ionicons name="download-outline" size={20} color={pgTheme.colors.buyNowInk} />
+              )}
+              <Text style={styles.actionBtnText}>
+                {downloading ? 'Downloading...' : 'Download'}
+              </Text>
+            </TouchableOpacity>
 
-          <TouchableOpacity
-            style={[styles.actionBtn, sharing && styles.actionBtnDisabled]}
-            onPress={handleSharePDF}
-            disabled={sharing}
-          >
-            {sharing ? (
-              <ActivityIndicator size="small" color="#fff" />
-            ) : (
-              <Ionicons name="share-outline" size={20} color="#fff" />
-            )}
-            <Text style={styles.actionBtnText}>
-              {sharing ? 'Sharing...' : 'Share'}
-            </Text>
-          </TouchableOpacity>
-        </View>
+            <TouchableOpacity accessibilityRole="button"
+              style={[styles.actionBtn, (downloading || sharing) && styles.actionBtnDisabled]}
+              onPress={handleSharePDF}
+              disabled={downloading || sharing}
+            >
+              {sharing ? (
+                <ActivityIndicator size="small" color={pgTheme.colors.buyNowInk} />
+              ) : (
+                <Ionicons name="share-outline" size={20} color={pgTheme.colors.buyNowInk} />
+              )}
+              <Text style={styles.actionBtnText}>
+                {sharing ? 'Sharing...' : 'Share'}
+              </Text>
+            </TouchableOpacity>
+          </View>
+        )}
 
         <View style={{ height: 40 }} />
         </FadeSlideIn>
@@ -232,10 +250,10 @@ const styles = StyleSheet.create({
 
   headerCard: {
     backgroundColor: C.surface,
-    margin: 16,
-    marginBottom: 12,
+    margin: pgTheme.space.lg,
+    marginBottom: pgTheme.space.md,
     padding: 20,
-    borderRadius: 12,
+    borderRadius: pgTheme.radius.md,
     borderWidth: 1,
     borderColor: C.border,
   },
@@ -244,21 +262,21 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'flex-start',
-    marginBottom: 12,
+    marginBottom: pgTheme.space.md,
   },
 
   invoiceTitle: {
-    fontSize: 12,
+    fontSize: pgTheme.type.small.fontSize,
     fontWeight: '600',
     color: C.textTer,
     letterSpacing: 1,
   },
 
   invoiceNumber: {
-    fontSize: 24,
+    fontSize: pgTheme.type.display.fontSize,
     fontWeight: '700',
     color: C.textPri,
-    marginTop: 4,
+    marginTop: pgTheme.space.xs,
   },
 
   statusBadge: {
@@ -266,65 +284,65 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 6,
     backgroundColor: C.successBg,
-    paddingHorizontal: 12,
+    paddingHorizontal: pgTheme.space.md,
     paddingVertical: 6,
     borderRadius: 20,
   },
 
   statusText: {
-    fontSize: 11,
+    fontSize: pgTheme.type.caption.fontSize,
     fontWeight: '600',
     color: C.success,
   },
 
   dateText: {
-    fontSize: 13,
+    fontSize: pgTheme.type.body.fontSize,
     color: C.textSec,
   },
 
   card: {
     backgroundColor: C.surface,
-    marginHorizontal: 16,
-    marginBottom: 12,
-    padding: 16,
-    borderRadius: 12,
+    marginHorizontal: pgTheme.space.lg,
+    marginBottom: pgTheme.space.md,
+    padding: pgTheme.space.lg,
+    borderRadius: pgTheme.radius.md,
     borderWidth: 1,
     borderColor: C.border,
   },
 
   cardTitle: {
-    fontSize: 11,
+    fontSize: pgTheme.type.caption.fontSize,
     fontWeight: '600',
     color: C.textTer,
     letterSpacing: 1,
-    marginBottom: 12,
+    marginBottom: pgTheme.space.md,
   },
 
   row: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    paddingVertical: 8,
+    paddingVertical: pgTheme.space.sm,
     borderBottomWidth: 1,
-    borderBottomColor: themeColors.divider,
+    borderBottomColor: pgTheme.colors.divider,
   },
 
   rowLabel: {
-    fontSize: 13,
+    fontSize: pgTheme.type.body.fontSize,
     color: C.textSec,
   },
 
   rowValue: {
-    fontSize: 13,
+    fontSize: pgTheme.type.body.fontSize,
     fontWeight: '500',
     color: C.textPri,
     textAlign: 'right',
     flex: 1,
-    marginLeft: 16,
+    marginLeft: pgTheme.space.lg,
   },
 
   rowValueBold: {
-    fontSize: 16,
+    fontSize: pgTheme.type.title.fontSize,
     fontWeight: '700',
     color: C.textPri,
   },
@@ -332,57 +350,57 @@ const styles = StyleSheet.create({
   divider: {
     height: 1,
     backgroundColor: C.border,
-    marginVertical: 8,
+    marginVertical: pgTheme.space.sm,
   },
 
   itemCard: {
-    backgroundColor: themeColors.divider,
-    padding: 12,
-    borderRadius: 8,
-    marginBottom: 8,
+    backgroundColor: pgTheme.colors.divider,
+    padding: pgTheme.space.md,
+    borderRadius: pgTheme.radius.sm,
+    marginBottom: pgTheme.space.sm,
   },
 
   itemHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 8,
+    marginBottom: pgTheme.space.sm,
   },
 
   itemName: {
-    fontSize: 14,
+    fontSize: pgTheme.type.label.fontSize,
     fontWeight: '600',
     color: C.textPri,
     flex: 1,
   },
 
   itemPrice: {
-    fontSize: 14,
+    fontSize: pgTheme.type.label.fontSize,
     fontWeight: '700',
-    color: themeColors.primary,
+    color: pgTheme.colors.primary,
   },
 
   itemDetails: {
     flexDirection: 'row',
-    gap: 12,
+    gap: pgTheme.space.md,
   },
 
   itemDetail: {
-    fontSize: 11,
+    fontSize: pgTheme.type.caption.fontSize,
     color: C.textSec,
   },
 
   addressText: {
-    fontSize: 13,
+    fontSize: pgTheme.type.body.fontSize,
     color: C.textPri,
     lineHeight: 20,
   },
 
   actionRow: {
     flexDirection: 'row',
-    gap: 12,
-    marginHorizontal: 16,
-    marginTop: 8,
+    gap: pgTheme.space.md,
+    marginHorizontal: pgTheme.space.lg,
+    marginTop: pgTheme.space.sm,
   },
 
   actionBtn: {
@@ -390,10 +408,10 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 8,
-    backgroundColor: C.gold,
+    gap: pgTheme.space.sm,
+    backgroundColor: pgTheme.colors.buyNowBg,
     paddingVertical: 14,
-    borderRadius: 12,
+    borderRadius: pgTheme.radius.md,
   },
 
   actionBtnDisabled: {
@@ -401,9 +419,9 @@ const styles = StyleSheet.create({
   },
 
   actionBtnText: {
-    fontSize: 14,
+    fontSize: pgTheme.type.label.fontSize,
     fontWeight: '600',
-    color: '#fff',
+    color: pgTheme.colors.buyNowInk,
   },
 });
 

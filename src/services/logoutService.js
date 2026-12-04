@@ -10,10 +10,9 @@
  * ✅ Loading state management
  */
 
-import { apiPost } from './apiClient';
+import { apiPost, clearPersistedTokens } from './apiClient';
 import { clearTokens } from '../store/authSlice';
 import { BASE_URL } from '../constants/api';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 
 /**
  * Logout user
@@ -43,8 +42,8 @@ export const performLogout = async ({
     // Step 2: Clear Redux state
     store?.dispatch(clearTokens());
 
-    // Step 3: Clear AsyncStorage
-    await AsyncStorage.multiRemove(['auth_tokens', 'user']);
+    // Step 3: Clear persisted tokens (SecureStore + legacy AsyncStorage keys)
+    await clearPersistedTokens();
 
     // Step 4: Reset navigation stack
     if (navigationRef?.isReady?.()) {
@@ -60,7 +59,7 @@ export const performLogout = async ({
     // Even if something fails, try to clear local state and navigate
     try {
       store?.dispatch(clearTokens());
-      await AsyncStorage.multiRemove(['auth_tokens', 'user']);
+      await clearPersistedTokens();
       if (navigationRef?.isReady?.()) {
         navigationRef.reset({
           index: 0,

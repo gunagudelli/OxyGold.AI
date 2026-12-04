@@ -19,9 +19,11 @@
  * ═══════════════════════════════════════════════════════════════════════════
  */
 
-import { apiGet, apiPost, apiPatch, apiDelete, extractData } from '../../services/apiClient';
+import { apiGet, apiPost, apiPatch, apiDelete, extractData, ApiError } from '../../services/apiClient';
+import { SESSION_EXPIRED } from '../../constants/authConstants';
 import { PHYSICAL_GOLD_BASE_URL, BASE_URL } from '../../constants/api';
 import { resolveImageUrl } from '../utils/resolveImageUrl';
+import { logger } from '../../utils/logger';
 
 // ─────────────────────────────────────────────────────────────────────────
 // VALIDATION HELPERS
@@ -36,6 +38,21 @@ const validateId = (id, fieldName = 'ID') => {
 
 const validateUserId = (userId) => {
   if (!userId) throw new Error('User ID is required');
+};
+
+/**
+ * apiClient resolves (instead of throwing) with { success:false,
+ * sessionExpired:true } when the token can't be refreshed. For order and
+ * payment calls that object must never be mistaken for a real response
+ * (e.g. an "order" with no orderId), so turn it into an error here.
+ * `data.sessionExpired` tells callers the global session-expired handler
+ * has already run (cleared tokens, notified the user).
+ */
+const ensureSession = (response) => {
+  if (response?.sessionExpired) {
+    throw new ApiError(SESSION_EXPIRED, 401, { sessionExpired: true });
+  }
+  return response;
 };
 
 const validatePagination = (page, limit) => {
@@ -66,7 +83,7 @@ export const getMainCategories = async (userId) => {
     });
     return extractData(response) || [];
   } catch (error) {
-    console.error('[PhysicalGoldApi] getMainCategories failed:', error.message);
+    logger.error('[PhysicalGoldApi] getMainCategories failed:', error.message);
     throw error;
   }
 };
@@ -85,7 +102,7 @@ export const getSubCategories = async (parentId) => {
     );
     return extractData(response) || [];
   } catch (error) {
-    console.error('[PhysicalGoldApi] getSubCategories failed:', error.message);
+    logger.error('[PhysicalGoldApi] getSubCategories failed:', error.message);
     throw error;
   }
 };
@@ -117,7 +134,7 @@ export const getCategoryImages = async (categoryId) => {
       expiresIn: data?.expriesIn || 3600,
     };
   } catch (error) {
-    console.warn(`[PhysicalGoldApi] Category images not found for ID: ${categoryId}`);
+    logger.warn(`[PhysicalGoldApi] Category images not found for ID: ${categoryId}`);
     return null;
   }
 };
@@ -167,7 +184,7 @@ export const getProducts = async (subCategoryId, page = 1, limit = 20) => {
       limit,
     };
   } catch (error) {
-    console.error('[PhysicalGoldApi] getProducts failed:', error.message);
+    logger.error('[PhysicalGoldApi] getProducts failed:', error.message);
     throw error;
   }
 };
@@ -184,7 +201,7 @@ export const getProductDetails = async (productId) => {
     const response = await apiGet(`${PHYSICAL_GOLD_BASE_URL}/products/${productId}`);
     return extractData(response);
   } catch (error) {
-    console.error('[PhysicalGoldApi] getProductDetails failed:', error.message);
+    logger.error('[PhysicalGoldApi] getProductDetails failed:', error.message);
     throw error;
   }
 };
@@ -204,7 +221,7 @@ export const getProductWithVariants = async (productId) => {
     const response = await apiGet(`${PHYSICAL_GOLD_BASE_URL}/admin/categories/products/${productId}`);
     return extractData(response) || null;
   } catch (error) {
-    console.error('[PhysicalGoldApi] getProductWithVariants failed:', error.message);
+    logger.error('[PhysicalGoldApi] getProductWithVariants failed:', error.message);
     throw error;
   }
 };
@@ -237,7 +254,7 @@ export const getProductRecommendations = async (productId) => {
       exploreMoreProducts: (data.exploreMoreProducts || []).map(mapItem),
     };
   } catch (error) {
-    console.error('[PhysicalGoldApi] getProductRecommendations failed:', error.message);
+    logger.error('[PhysicalGoldApi] getProductRecommendations failed:', error.message);
     return { similarProducts: [], exploreMoreProducts: [] };
   }
 };
@@ -269,7 +286,7 @@ export const getProductImages = async (productId) => {
       expiresIn: data?.expriesIn || 3600,
     };
   } catch (error) {
-    console.warn(`[PhysicalGoldApi] Product images not found for ID: ${productId}`);
+    logger.warn(`[PhysicalGoldApi] Product images not found for ID: ${productId}`);
     return null;
   }
 };
@@ -328,7 +345,7 @@ export const getProductVariants = async (productId) => {
       stockQuantity: v.stockQuantity ?? 1,
     }));
   } catch (error) {
-    console.error('[PhysicalGoldApi] getProductVariants failed:', error.message);
+    logger.error('[PhysicalGoldApi] getProductVariants failed:', error.message);
     throw error;
   }
 };
@@ -348,7 +365,7 @@ export const getVariantPriceBreakup = async (variantId) => {
     );
     return extractData(response) || null;
   } catch (error) {
-    console.error('[PhysicalGoldApi] getVariantPriceBreakup failed:', error.message);
+    logger.error('[PhysicalGoldApi] getVariantPriceBreakup failed:', error.message);
     throw error;
   }
 };
@@ -380,7 +397,7 @@ export const getVariantImages = async (variantId) => {
       expiresIn: data?.expriesIn || 3600,
     };
   } catch (error) {
-    console.warn(`[PhysicalGoldApi] Variant images not found for ID: ${variantId}`);
+    logger.warn(`[PhysicalGoldApi] Variant images not found for ID: ${variantId}`);
     return null;
   }
 };
@@ -419,12 +436,16 @@ export const getCart = async (userId, addressId) => {
     }
     const response = await apiGet(`${PHYSICAL_GOLD_BASE_URL}/cart/customer-cart-info`, { params });
     const data = extractData(response);
+    const handlingCharges = data?.totalHandlingCharges ?? data?.totalHandlingCharge ??
+      data?.handlingCharges ?? data?.handlingCharge ?? data?.totalHandlingFee ?? data?.handlingFee;
+    const handlingAmount = handlingCharges == null || handlingCharges === '' ? null : Number(handlingCharges);
     return {
       itemsInCart: data?.itemsInCart || [],
       totalCartValue: data?.totalCartValue || 0,
       totalGstCharges: data?.totalGstCharges || 0,
       totalMakingCharges:
         data?.totalMakingCharges ?? data?.totalMakingCharge ?? data?.makingCharges ?? 0,
+      totalHandlingCharges: Number.isFinite(handlingAmount) ? handlingAmount : null,
       totalPayableAmount: data?.totalPayableAmount || 0,
       totalItemsInCart: data?.totalItemsInCart || 0,
       totalCartItemWeight: data?.totalCartItemWeight || 0,
@@ -437,11 +458,11 @@ export const getCart = async (userId, addressId) => {
   } catch (error) {
     if (error.status === 404) {
       return {
-        itemsInCart: [], totalCartValue: 0, totalGstCharges: 0, totalMakingCharges: 0,
+        itemsInCart: [], totalCartValue: 0, totalGstCharges: 0, totalMakingCharges: 0, totalHandlingCharges: null,
         totalPayableAmount: 0, totalItemsInCart: 0, deliveryFee: 0, deliveryDistanceKm: null, ratePerKm: null,
       };
     }
-    console.error('[PhysicalGoldApi] getCart failed:', error.message);
+    logger.error('[PhysicalGoldApi] getCart failed:', error.message);
     throw error;
   }
 };
@@ -480,9 +501,7 @@ export const addToCart = async (userId, productId, productVariantId, quantity = 
     
     return extractData(response);
   } catch (error) {
-    console.error('[PhysicalGoldApi] addToCart ERROR');
-    console.error('[PhysicalGoldApi] Error Message:', error.message);
-    console.error('[PhysicalGoldApi] Error Status:', error.status);
+    logger.error('[PhysicalGoldApi] addToCart failed:', error);
     throw error;
   }
 };
@@ -511,7 +530,7 @@ export const incrementCartItem = async (userId, productVariantId, quantity = 1) 
     });
     return extractData(response);
   } catch (error) {
-    console.error('[PhysicalGoldApi] incrementCartItem failed:', error.message);
+    logger.error('[PhysicalGoldApi] incrementCartItem failed:', error.message);
     throw error;
   }
 };
@@ -540,7 +559,7 @@ export const decrementCartItem = async (userId, productVariantId, quantity = 1) 
     });
     return extractData(response);
   } catch (error) {
-    console.error('[PhysicalGoldApi] decrementCartItem failed:', error.message);
+    logger.error('[PhysicalGoldApi] decrementCartItem failed:', error.message);
     throw error;
   }
 };
@@ -562,7 +581,7 @@ export const removeFromCart = async (cartId, userId) => {
     });
     return extractData(response);
   } catch (error) {
-    console.error('[PhysicalGoldApi] removeFromCart failed:', error.message);
+    logger.error('[PhysicalGoldApi] removeFromCart failed:', error.message);
     throw error;
   }
 };
@@ -584,10 +603,10 @@ export const placeOrder = async (userId, orderData) => {
   }
 
   try {
-    const response = await apiPost(`${PHYSICAL_GOLD_BASE_URL}/order/create`, {
+    const response = ensureSession(await apiPost(`${PHYSICAL_GOLD_BASE_URL}/order/create`, {
       userId,
       ...orderData,
-    });
+    }));
 
     const data = extractData(response);
 
@@ -598,7 +617,7 @@ export const placeOrder = async (userId, orderData) => {
       timestamp: data?.timestamp || new Date().toISOString(),
     };
   } catch (error) {
-    console.error('[PhysicalGoldApi] placeOrder failed:', error.message);
+    logger.error('[PhysicalGoldApi] placeOrder failed:', error.message);
     throw error;
   }
 };
@@ -620,7 +639,7 @@ export const getUserOrders = async (userId) => {
     if (error.status === 404) {
       return [];
     }
-    console.error('[PhysicalGoldApi] getUserOrders failed:', error.message);
+    logger.error('[PhysicalGoldApi] getUserOrders failed:', error.message);
     throw error;
   }
 };
@@ -647,7 +666,7 @@ export const getOrderDeliveryTracking = async (orderId, userId) => {
       // Tracking simply doesn't exist yet for this order (e.g. not shipped) — not an error state.
       return null;
     }
-    console.error('[PhysicalGoldApi] getOrderDeliveryTracking failed:', error.message);
+    logger.error('[PhysicalGoldApi] getOrderDeliveryTracking failed:', error.message);
     throw error;
   }
 };
@@ -664,7 +683,7 @@ export const getOrderDetails = async (orderId) => {
     const response = await apiGet(`${PHYSICAL_GOLD_BASE_URL}/order/${orderId}`);
     return extractData(response);
   } catch (error) {
-    console.error('[PhysicalGoldApi] getOrderDetails failed:', error.message);
+    logger.error('[PhysicalGoldApi] getOrderDetails failed:', error.message);
     throw error;
   }
 };
@@ -678,10 +697,10 @@ export const cancelOrder = async (orderId) => {
   validateId(orderId, 'Order ID');
 
   try {
-    const response = await apiPost(`${PHYSICAL_GOLD_BASE_URL}/order/${orderId}/cancel`, {});
+    const response = ensureSession(await apiPost(`${PHYSICAL_GOLD_BASE_URL}/order/${orderId}/cancel`, {}));
     return extractData(response);
   } catch (error) {
-    console.error('[PhysicalGoldApi] cancelOrder failed:', error.message);
+    logger.error('[PhysicalGoldApi] cancelOrder failed:', error.message);
     throw error;
   }
 };
@@ -710,11 +729,10 @@ export const createOrder = async (orderData) => {
     
     // ✅ CORRECT: POST /api/oxygold-api/order/createOrder
     // Backend automatically fetches cart items for the user
-    const response = await apiPost(`${PHYSICAL_GOLD_BASE_URL}/order/createOrder`, orderData);
+    const response = ensureSession(await apiPost(`${PHYSICAL_GOLD_BASE_URL}/order/createOrder`, orderData));
     return extractData(response);
   } catch (error) {
-    console.error('[PhysicalGoldApi] createOrder failed:', error.message);
-    console.error('[PhysicalGoldApi] createOrder error details:', error);
+    logger.error('[PhysicalGoldApi] createOrder failed:', error);
     throw error;
   }
 };
@@ -730,10 +748,10 @@ export const confirmOrder = async (orderId, paymentData = {}) => {
 
   try {
     // ✅ CORRECT: POST /api/oxygold-api/order/{orderId}/confirmOrders
-    const response = await apiPost(`${PHYSICAL_GOLD_BASE_URL}/order/${orderId}/confirmOrders`, paymentData);
+    const response = ensureSession(await apiPost(`${PHYSICAL_GOLD_BASE_URL}/order/${orderId}/confirmOrders`, paymentData));
     return extractData(response);
   } catch (error) {
-    console.error('[PhysicalGoldApi] confirmOrder failed:', error.message);
+    logger.error('[PhysicalGoldApi] confirmOrder failed:', error.message);
     throw error;
   }
 };
@@ -749,14 +767,14 @@ export const paymentWebhook = async (orderIdOrTxnId) => {
   if (!orderIdOrTxnId) throw new Error('Order ID or Transaction ID is required');
   try {
     // ✅ CORRECT: POST /api/oxygold-api/digital-gold/payments/webhook?order_id={txnId}
-    const response = await apiPost(
+    const response = ensureSession(await apiPost(
       `${PHYSICAL_GOLD_BASE_URL}/digital-gold/payments/webhook`,
       {},
       { params: { order_id: orderIdOrTxnId } }
-    );
+    ));
     return extractData(response);
   } catch (error) {
-    console.error('[PhysicalGoldApi] paymentWebhook failed:', error);
+    logger.error('[PhysicalGoldApi] paymentWebhook failed:', error);
     throw error;
   }
 };
@@ -778,7 +796,7 @@ export const getAvailableCoupons = async () => {
     const list = Array.isArray(data) ? data : [];
     return list.filter((c) => c && (c.active === undefined || c.active === true));
   } catch (error) {
-    console.error('[PhysicalGoldApi] getAvailableCoupons failed:', error.message);
+    logger.error('[PhysicalGoldApi] getAvailableCoupons failed:', error.message);
     return [];
   }
 };
@@ -810,14 +828,59 @@ export const applyCoupon = async (couponCode) => {
  * @param {number|string} orderId - Order ID (internal DB ID)
  * @returns {Promise<Object>} Invoice data
  */
+// ─── Invoice de-duplication ──────────────────────────────────────────────
+// One generate call per order per app session: concurrent callers share the
+// in-flight request, and once an order's invoice exists (generated now, or
+// reported as already existing) later calls don't POST again.
+const _invoiceInFlight = new Map(); // orderId → Promise
+const _invoiceDone = new Set();     // orderIds with an existing invoice
+
+/**
+ * True when generateInvoice failed only because the invoice already exists.
+ * apiClient replaces a 5xx message with a generic "Server error…", so the
+ * backend's own text is read from error.data (status alone isn't reliable:
+ * the backend reports this case as a 500).
+ */
+export const isInvoiceAlreadyExistsError = (error) => {
+  if (!error) return false;
+  if (error.status === 409) return true;
+  const text = [error.message, error?.data?.message, error?.data?.error]
+    .filter((t) => typeof t === 'string')
+    .join(' ');
+  return /already\s+(exists?|generated|created)/i.test(text);
+};
+
 export const generateInvoice = async (orderId) => {
   validateId(orderId, 'Order ID');
+  const key = String(orderId);
 
+  if (_invoiceDone.has(key)) {
+    return { success: true, message: 'Invoice already generated', invoiceNumber: null, alreadyGenerated: true };
+  }
+  if (_invoiceInFlight.has(key)) return _invoiceInFlight.get(key);
+
+  const request = generateInvoiceRequest(orderId)
+    .then((data) => {
+      _invoiceDone.add(key);
+      return data;
+    })
+    .catch((error) => {
+      if (isInvoiceAlreadyExistsError(error)) _invoiceDone.add(key);
+      throw error;
+    })
+    .finally(() => {
+      _invoiceInFlight.delete(key);
+    });
+  _invoiceInFlight.set(key, request);
+  return request;
+};
+
+const generateInvoiceRequest = async (orderId) => {
   try {
     const url = `${PHYSICAL_GOLD_BASE_URL}/invoices/generate-from-order/${orderId}`;
     
     // ✅ CORRECT: POST /api/oxygold-api/invoices/generate-from-order/{orderId}
-    const response = await apiPost(url, {});
+    const response = ensureSession(await apiPost(url, {}));
     
     
     const data = extractData(response);
@@ -833,9 +896,7 @@ export const generateInvoice = async (orderId) => {
     
     return data;
   } catch (error) {
-    console.error('[PhysicalGoldApi] generateInvoice API ERROR');
-    console.error('[PhysicalGoldApi] Error Message:', error.message);
-    console.error('[PhysicalGoldApi] Error Status:', error.status);
+    logger.error('[PhysicalGoldApi] generateInvoice failed:', error);
     throw error;
   }
 };
@@ -881,7 +942,7 @@ export const getUserProfile = async (userId) => {
     });
     return extractData(response);
   } catch (error) {
-    console.error('[PhysicalGoldApi] getUserProfile failed:', error.message);
+    logger.error('[PhysicalGoldApi] getUserProfile failed:', error.message);
     throw error;
   }
 };
@@ -901,7 +962,7 @@ export const saveUserProfile = async (profileData) => {
     const response = await apiPost(`${PHYSICAL_GOLD_BASE_URL}/auth/saveUserProfile`, profileData);
     return extractData(response);
   } catch (error) {
-    console.error('[PhysicalGoldApi] saveUserProfile failed:', error.message);
+    logger.error('[PhysicalGoldApi] saveUserProfile failed:', error.message);
     throw error;
   }
 };
@@ -916,7 +977,7 @@ export const logout = async () => {
     const response = await apiPost(`${PHYSICAL_GOLD_BASE_URL}/auth/logout`, {});
     return extractData(response);
   } catch (error) {
-    console.error('[PhysicalGoldApi] logout failed:', error.message);
+    logger.error('[PhysicalGoldApi] logout failed:', error.message);
     throw error;
   }
 };
@@ -934,7 +995,7 @@ export const getUserAddresses = async (userId) => {
     const response = await apiGet(`${PHYSICAL_GOLD_BASE_URL}/auth/addresses/${userId}`);
     return extractData(response) || [];
   } catch (error) {
-    console.error('[PhysicalGoldApi] getUserAddresses failed:', error.message);
+    logger.error('[PhysicalGoldApi] getUserAddresses failed:', error.message);
     throw error;
   }
 };
@@ -954,7 +1015,7 @@ export const addAddress = async (addressData) => {
     const response = await apiPatch(`${PHYSICAL_GOLD_BASE_URL}/auth/addAddress`, addressData);
     return extractData(response);
   } catch (error) {
-    console.error('[PhysicalGoldApi] addAddress failed:', error.message);
+    logger.error('[PhysicalGoldApi] addAddress failed:', error.message);
     throw error;
   }
 };
@@ -975,7 +1036,7 @@ export const updateAddress = async (addressData) => {
     const response = await apiPatch(`${PHYSICAL_GOLD_BASE_URL}/auth/addAddress`, addressData);
     return extractData(response);
   } catch (error) {
-    console.error('[PhysicalGoldApi] updateAddress failed:', error.message);
+    logger.error('[PhysicalGoldApi] updateAddress failed:', error.message);
     throw error;
   }
 };
@@ -995,7 +1056,7 @@ export const deleteAddress = async (userId, addressId) => {
     const response = await apiDelete(`${PHYSICAL_GOLD_BASE_URL}/order/${userId}/${addressId}`);
     return extractData(response);
   } catch (error) {
-    console.error('[PhysicalGoldApi] deleteAddress failed:', error.message);
+    logger.error('[PhysicalGoldApi] deleteAddress failed:', error.message);
     throw error;
   }
 };
@@ -1023,8 +1084,7 @@ export const getWalletBalance = async (userId) => {
     if (error.status === 404) {
       return { balance: 0 };
     }
-    console.error('[PhysicalGoldApi] getWalletBalance failed:', error.message);
-    console.error('[PhysicalGoldApi] getWalletBalance error details:', error);
+    logger.error('[PhysicalGoldApi] getWalletBalance failed:', error);
     throw error;
   }
 };
@@ -1054,7 +1114,7 @@ export const getWalletTransactions = async (userId, page = 1, limit = 20) => {
       limit,
     };
   } catch (error) {
-    console.error('[PhysicalGoldApi] getWalletTransactions failed:', error.message);
+    logger.error('[PhysicalGoldApi] getWalletTransactions failed:', error.message);
     throw error;
   }
 };
@@ -1084,7 +1144,7 @@ export const addToWishlist = async (userId, productId, productVariantId) => {
     });
     return extractData(response);
   } catch (error) {
-    console.error('[PhysicalGoldApi] addToWishlist failed:', error.message);
+    logger.error('[PhysicalGoldApi] addToWishlist failed:', error.message);
     throw error;
   }
 };
@@ -1113,8 +1173,7 @@ export const getWishlist = async (userId) => {
     if (error.status === 404) {
       return [];
     }
-    console.error('[PhysicalGoldApi] getWishlist failed:', error.message);
-    console.error('[PhysicalGoldApi] Error Status:', error.status);
+    logger.error('[PhysicalGoldApi] getWishlist failed:', error);
     throw error;
   }
 };
@@ -1137,9 +1196,7 @@ export const removeFromWishlist = async (wishlistId) => {
     
     return extractData(response);
   } catch (error) {
-    console.error('[PhysicalGoldApi] removeFromWishlist ERROR');
-    console.error('[PhysicalGoldApi] Error Message:', error.message);
-    console.error('[PhysicalGoldApi] Error Status:', error.status);
+    logger.error('[PhysicalGoldApi] removeFromWishlist failed:', error);
     throw error;
   }
 };
@@ -1182,7 +1239,7 @@ export const generateModelImage = async (imageUrl, imageType = 'MODEL') => {
     // API returns direct URL string
     return data;
   } catch (error) {
-    console.error('[generateModelImage] Error:', error);
+    logger.error('[generateModelImage] Error:', error);
     throw error;
   }
 };
@@ -1246,7 +1303,7 @@ export const searchAllProducts = async (searchParams) => {
       facets: data?.facets || null,
     };
   } catch (error) {
-    console.error('[PhysicalGoldApi] searchAllProducts failed:', error.message);
+    logger.error('[PhysicalGoldApi] searchAllProducts failed:', error.message);
     throw error;
   }
 };
@@ -1288,7 +1345,7 @@ export const getAllGoldRates = async () => {
     const list = extractData(response);
     return Array.isArray(list) ? list : [];
   } catch (error) {
-    console.error('[PhysicalGoldApi] getAllGoldRates failed:', error.message);
+    logger.error('[PhysicalGoldApi] getAllGoldRates failed:', error.message);
     throw error;
   }
 };
@@ -1319,7 +1376,7 @@ export const writeQuery = async ({ userId, query, email }) => {
       randomTicketId: data?.randomTicketId,
     };
   } catch (error) {
-    console.error('[PhysicalGoldApi] writeQuery failed:', error.message);
+    logger.error('[PhysicalGoldApi] writeQuery failed:', error.message);
     throw error;
   }
 };
@@ -1343,7 +1400,7 @@ export const getAllQueries = async ({ userId, queryStatus, page = 0, size = 20 }
     if (Array.isArray(data?.content)) return data.content;
     return [];
   } catch (error) {
-    console.error('[PhysicalGoldApi] getAllQueries failed:', error.message);
+    logger.error('[PhysicalGoldApi] getAllQueries failed:', error.message);
     throw error;
   }
 };
@@ -1360,7 +1417,7 @@ export const cancelQuery = async (queryId, userId) => {
     const response = await apiPost(`${PHYSICAL_GOLD_BASE_URL}/helpdesk/cancelQuery/${queryId}`, { userId });
     return extractData(response);
   } catch (error) {
-    console.error('[PhysicalGoldApi] cancelQuery failed:', error.message);
+    logger.error('[PhysicalGoldApi] cancelQuery failed:', error.message);
     throw error;
   }
 };

@@ -1,9 +1,12 @@
+import { getProductVariants } from "../api/sharedCatalogReads";
+import * as pgTheme from "../theme";
 import React, { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import {
   View,
   Text,
   TextInput,
   ScrollView,
+  FlatList,
   TouchableOpacity,
   StyleSheet,
   ActivityIndicator,
@@ -15,9 +18,9 @@ import { Ionicons } from "@expo/vector-icons";
 import { selectUserId } from "../../store/authSlice";
 import { incrementWishlistCount, decrementWishlistCount, setCartCount } from "../../store/cartSlice";
 import ProductCard from "../components/ProductCard";
+import useGridColumns from "../hooks/useGridColumns";
 import PgLayout from "../components/PgLayout";
 import PgLoader from "../components/PgLoader";
-import FadeSlideIn from "../components/FadeSlideIn";
 import GuestLoginSheet from "../components/GuestLoginSheet";
 import { showCartActionError } from "../utils/cartErrors";
 import useCartQuantities from "../hooks/useCartQuantities";
@@ -26,27 +29,29 @@ import {
   getWishlist,
   addToWishlist,
   removeFromWishlist,
-  getProductVariants,
   addToCart,
   getCart,
 } from "../api/physicalGoldApi";
 import { debounce } from "../../utils/debounce";
 import { withPrice } from "../utils/productPrice";
-import { colors as themeColors } from "../theme";
+import { logger } from '../../utils/logger';
 
+
+const CELL_GAP = 12; // gap between product cards
 const C = {
-  bg: "#FFFFFF",
-  bgCard: "#FFFFFF",
-  gold: themeColors.primary,
-  goldBright: themeColors.primaryLight,
-  goldText: themeColors.primary,
-  textPrimary: themeColors.text,
-  textSecondary: themeColors.textMuted,
-  textMuted: "#9E9E9E",
-  border: themeColors.border,
+  bg: pgTheme.colors.bg,
+  bgCard: pgTheme.colors.bg,
+  gold: pgTheme.colors.primary,
+  goldBright: pgTheme.colors.primaryLight,
+  goldText: pgTheme.colors.primary,
+  textPrimary: pgTheme.colors.text,
+  textSecondary: pgTheme.colors.textMuted,
+  textMuted: pgTheme.colors.textDisabled,
+  border: pgTheme.colors.border,
 };
 
 const PgSearchScreen = ({ navigation }) => {
+  const columns = useGridColumns(); // 2 phones · 3 small tablets · 4 large tablets
   const userId = useSelector(selectUserId);
   const dispatch = useDispatch();
 
@@ -221,7 +226,7 @@ const PgSearchScreen = ({ navigation }) => {
           setProducts(withPrice(results)); // hide ₹0 / unpriced products
           setTotalResults(response?.data?.total || results.length);
         } catch (error) {
-          console.error("[PgSearch] Error:", error);
+          logger.error("[PgSearch] Error:", error);
           setProducts([]);
         } finally {
           setLoading(false);
@@ -265,7 +270,7 @@ const PgSearchScreen = ({ navigation }) => {
         {/* Search Bar */}
         <View style={styles.searchSection}>
           <View style={styles.searchBar}>
-            <TextInput
+            <TextInput accessibilityLabel="Search all products"
               style={styles.searchInput}
               placeholder="Search all products..."
               placeholderTextColor={C.textMuted}
@@ -274,14 +279,14 @@ const PgSearchScreen = ({ navigation }) => {
               autoFocus
             />
             {searchQuery ? (
-              <TouchableOpacity onPress={clearSearch} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+              <TouchableOpacity accessibilityRole="button" accessibilityLabel="Clear" onPress={clearSearch} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
                 <Ionicons name="close-circle" size={18} color={C.textMuted} />
               </TouchableOpacity>
             ) : null}
           </View>
 
           {/* Filter Button */}
-          <TouchableOpacity
+          <TouchableOpacity accessibilityRole="button"
             style={styles.filterBtn}
             onPress={() => setShowFilters(true)}
           >
@@ -301,48 +306,50 @@ const PgSearchScreen = ({ navigation }) => {
           </Text>
         )}
 
-        {/* Products Grid */}
-        <ScrollView
+        <FlatList
+          key={columns}
+          numColumns={columns}
+          data={loading ? [] : products}
+          keyExtractor={(product) => String(product.id)}
           showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+          initialNumToRender={8}
+          maxToRenderPerBatch={8}
+          windowSize={7}
           contentContainerStyle={styles.scrollContent}
-        >
-          {loading ? (
-            <PgLoader label="Searching..." fullscreen={false} />
-          ) : products.length === 0 && searchQuery ? (
-            <View style={styles.emptyState}>
-              <Text style={styles.emptyTitle}>No products found</Text>
-              <Text style={styles.emptySubtitle}>
-                Try different keywords or clear filters
-              </Text>
+          columnWrapperStyle={columns > 1 ? styles.grid : undefined}
+          renderItem={({ item: product, index }) => (
+            <View
+              style={[
+                styles.gridItem,
+                { maxWidth: `${100 / columns}%` },
+              ]}
+            >
+              <ProductCard
+                product={product}
+                isInWishlist={!!wishlistMap[String(product?.id)]}
+                onWishlistToggle={handleWishlistToggle}
+                onAddToCart={handleCardAddToCart}
+                addingCart={cartLoadingId === String(product?.id)}
+                cartVariantIds={cartVariantIds}
+                cartQtyMap={cartQtyMap}
+                onChangeQty={changeCartQty}
+                qtyBusyVariant={cartBusyVariant}
+                onPress={handleProductPress}
+              />
             </View>
-          ) : products.length === 0 ? (
-            <View style={styles.emptyState}>
-              <Text style={styles.emptyTitle}>Start searching</Text>
-              <Text style={styles.emptySubtitle}>
-                Search for gold products by name, category, or type
-              </Text>
-            </View>
-          ) : (
-            <FadeSlideIn style={styles.grid}>
-              {products.map((product) => (
-                <View key={product.id} style={styles.gridItem}>
-                  <ProductCard
-                    product={product}
-                    isInWishlist={!!wishlistMap[String(product?.id)]}
-                    onWishlistToggle={handleWishlistToggle}
-                    onAddToCart={handleCardAddToCart}
-                    addingCart={cartLoadingId === String(product?.id)}
-                    cartVariantIds={cartVariantIds}
-                    cartQtyMap={cartQtyMap}
-                    onChangeQty={changeCartQty}
-                    qtyBusyVariant={cartBusyVariant}
-                    onPress={handleProductPress}
-                  />
-                </View>
-              ))}
-            </FadeSlideIn>
           )}
-        </ScrollView>
+          ListEmptyComponent={loading ? (
+            <PgLoader label="Searching..." fullscreen={false} />
+          ) : (
+            <View style={styles.emptyState}>
+              <Text style={styles.emptyTitle}>{searchQuery ? "No products found" : "Start searching"}</Text>
+              <Text style={styles.emptySubtitle}>
+                {searchQuery ? "Try different keywords or clear filters" : "Search for gold products by name, category, or type"}
+              </Text>
+            </View>
+          )}
+        />
 
         {/* Filter Modal */}
         <Modal
@@ -355,7 +362,7 @@ const PgSearchScreen = ({ navigation }) => {
             <View style={styles.modalContent}>
               <View style={styles.modalHeader}>
                 <Text style={styles.modalTitle}>Filters</Text>
-                <TouchableOpacity onPress={() => setShowFilters(false)} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+                <TouchableOpacity accessibilityRole="button" accessibilityLabel="Close" onPress={() => setShowFilters(false)} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
                   <Ionicons name="close" size={22} color={C.textPrimary} />
                 </TouchableOpacity>
               </View>
@@ -371,7 +378,7 @@ const PgSearchScreen = ({ navigation }) => {
                       { label: "Price: High to Low", value: "PRICE_DESC" },
                       { label: "Name A-Z", value: "NAME_ASC" },
                     ].map((option) => (
-                      <TouchableOpacity
+                      <TouchableOpacity accessibilityRole="button"
                         key={option.value}
                         style={[
                           styles.sortOption,
@@ -399,7 +406,7 @@ const PgSearchScreen = ({ navigation }) => {
                   <Text style={styles.filterLabel}>Purity</Text>
                   <View style={styles.purityOptions}>
                     {["22K", "24K", "18K"].map((purity) => (
-                      <TouchableOpacity
+                      <TouchableOpacity accessibilityRole="button"
                         key={purity}
                         style={[
                           styles.purityChip,
@@ -429,7 +436,7 @@ const PgSearchScreen = ({ navigation }) => {
                 <View style={styles.filterSection}>
                   <Text style={styles.filterLabel}>Price Range (₹)</Text>
                   <View style={styles.rangeInputs}>
-                    <TextInput
+                    <TextInput accessibilityLabel="Min"
                       style={styles.rangeInput}
                       placeholder="Min"
                       placeholderTextColor={C.textMuted}
@@ -440,7 +447,7 @@ const PgSearchScreen = ({ navigation }) => {
                       }
                     />
                     <Text style={styles.rangeSeparator}>-</Text>
-                    <TextInput
+                    <TextInput accessibilityLabel="Max"
                       style={styles.rangeInput}
                       placeholder="Max"
                       placeholderTextColor={C.textMuted}
@@ -457,7 +464,7 @@ const PgSearchScreen = ({ navigation }) => {
                 <View style={styles.filterSection}>
                   <Text style={styles.filterLabel}>Weight Range (grams)</Text>
                   <View style={styles.rangeInputs}>
-                    <TextInput
+                    <TextInput accessibilityLabel="Min"
                       style={styles.rangeInput}
                       placeholder="Min"
                       placeholderTextColor={C.textMuted}
@@ -468,7 +475,7 @@ const PgSearchScreen = ({ navigation }) => {
                       }
                     />
                     <Text style={styles.rangeSeparator}>-</Text>
-                    <TextInput
+                    <TextInput accessibilityLabel="Max"
                       style={styles.rangeInput}
                       placeholder="Max"
                       placeholderTextColor={C.textMuted}
@@ -484,7 +491,7 @@ const PgSearchScreen = ({ navigation }) => {
                 {/* Size */}
                 <View style={styles.filterSection}>
                   <Text style={styles.filterLabel}>Size</Text>
-                  <TextInput
+                  <TextInput accessibilityLabel="e.g., ring size, bangle size"
                     style={styles.rangeInput}
                     placeholder="e.g., ring size, bangle size"
                     placeholderTextColor={C.textMuted}
@@ -497,7 +504,7 @@ const PgSearchScreen = ({ navigation }) => {
 
                 {/* In Stock Only */}
                 <View style={[styles.filterSection, { borderBottomWidth: 0 }]}>
-                  <TouchableOpacity
+                  <TouchableOpacity accessibilityRole="button"
                     style={styles.inStockRow}
                     onPress={() =>
                       setFilters((prev) => ({ ...prev, inStock: !prev.inStock }))
@@ -514,7 +521,7 @@ const PgSearchScreen = ({ navigation }) => {
 
               {/* Modal Actions */}
               <View style={styles.modalActions}>
-                <TouchableOpacity
+                <TouchableOpacity accessibilityRole="button"
                   style={styles.clearBtn}
                   onPress={() => {
                     clearFilters();
@@ -523,7 +530,7 @@ const PgSearchScreen = ({ navigation }) => {
                 >
                   <Text style={styles.clearBtnText}>Clear All</Text>
                 </TouchableOpacity>
-                <TouchableOpacity
+                <TouchableOpacity accessibilityRole="button"
                   style={styles.applyBtn}
                   onPress={() => setShowFilters(false)}
                 >
@@ -548,13 +555,13 @@ const PgSearchScreen = ({ navigation }) => {
 };
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: C.bg },
+  container: { flex: 1, backgroundColor: pgTheme.colors.background },
   searchSection: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 12,
-    paddingHorizontal: 16,
-    paddingVertical: 12,
+    gap: pgTheme.space.md,
+    paddingHorizontal: pgTheme.space.lg,
+    paddingVertical: pgTheme.space.md,
     backgroundColor: C.bgCard,
     borderBottomWidth: 1,
     borderBottomColor: C.border,
@@ -565,7 +572,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 10,
     backgroundColor: C.bg,
-    borderRadius: 12,
+    borderRadius: pgTheme.radius.md,
     paddingHorizontal: 14,
     paddingVertical: 10,
     borderWidth: 1,
@@ -573,16 +580,16 @@ const styles = StyleSheet.create({
   },
   searchInput: {
     flex: 1,
-    fontSize: 14,
+    fontSize: pgTheme.type.label.fontSize,
     color: C.textPrimary,
   },
   filterBtn: {
     width: 44,
     height: 44,
-    borderRadius: 12,
-    backgroundColor: "rgba(118,81,13,0.08)",
+    borderRadius: pgTheme.radius.md,
+    backgroundColor: pgTheme.colors.goldWash,
     borderWidth: 1,
-    borderColor: "rgba(118,81,13,0.20)",
+    borderColor: pgTheme.colors.goldEdge,
     justifyContent: "center",
     alignItems: "center",
   },
@@ -598,56 +605,54 @@ const styles = StyleSheet.create({
     alignItems: "center",
   },
   filterBadgeText: {
-    fontSize: 10,
+    fontSize: pgTheme.type.caption.fontSize,
     fontWeight: "600",
-    color: "#FFF",
+    color: pgTheme.colors.onPrimary,
   },
   resultsText: {
-    fontSize: 13,
+    fontSize: pgTheme.type.body.fontSize,
     fontWeight: "500",
     color: C.textSecondary,
-    paddingHorizontal: 16,
-    paddingVertical: 12,
+    paddingHorizontal: pgTheme.space.lg,
+    paddingVertical: pgTheme.space.md,
   },
-  scrollContent: { paddingBottom: 20 },
+  scrollContent: { paddingHorizontal: pgTheme.layout.gutter, paddingBottom: 20 },
   loadingContainer: {
     alignItems: "center",
     paddingVertical: 60,
   },
   loadingText: {
-    fontSize: 14,
+    fontSize: pgTheme.type.label.fontSize,
     color: C.textMuted,
-    marginTop: 12,
+    marginTop: pgTheme.space.md,
   },
   emptyState: {
     alignItems: "center",
     paddingVertical: 60,
-    paddingHorizontal: 24,
+    paddingHorizontal: pgTheme.space.xl,
   },
-  emptyIcon: { fontSize: 48, marginBottom: 16 },
+  emptyIcon: { fontSize: 48, marginBottom: pgTheme.space.lg },
   emptyTitle: {
-    fontSize: 16,
+    fontSize: pgTheme.type.title.fontSize,
     fontWeight: "600",
     color: C.textPrimary,
     marginBottom: 6,
   },
   emptySubtitle: {
-    fontSize: 13,
+    fontSize: pgTheme.type.body.fontSize,
     color: C.textMuted,
     textAlign: "center",
   },
   // Same 10px card gutters as the Home grid.
-  grid: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    paddingHorizontal: 11,
-  },
-  gridItem: { width: "50%", padding: 5 },
+  // Separate little cards, CELL_GAP apart and CELL_GAP from the screen edges
+  // (cancels most of the list's side padding).
+  grid: { marginHorizontal: -pgTheme.layout.gutter + CELL_GAP / 2 },
+  gridItem: { flex: 1, paddingHorizontal: CELL_GAP / 2, paddingBottom: 18 },
 
   // Modal
   modalOverlay: {
     flex: 1,
-    backgroundColor: "rgba(0,0,0,0.5)",
+    backgroundColor: pgTheme.colors.overlay,
     justifyContent: "flex-end",
   },
   modalContent: {
@@ -663,47 +668,47 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     alignItems: "center",
     paddingHorizontal: 20,
-    paddingBottom: 16,
+    paddingBottom: pgTheme.space.lg,
     borderBottomWidth: 1,
     borderBottomColor: C.border,
   },
   modalTitle: {
-    fontSize: 18,
+    fontSize: pgTheme.type.heading.fontSize,
     fontWeight: "600",
     color: C.textPrimary,
   },
   filterSection: {
     paddingHorizontal: 20,
-    paddingVertical: 16,
+    paddingVertical: pgTheme.space.lg,
     borderBottomWidth: 1,
     borderBottomColor: C.border,
   },
   filterText: {
-    fontSize: 12,
+    fontSize: pgTheme.type.small.fontSize,
     fontWeight: "500",
     color: C.textPrimary,
   },
   filterLabel: {
-    fontSize: 14,
+    fontSize: pgTheme.type.label.fontSize,
     fontWeight: "600",
     color: C.textPrimary,
-    marginBottom: 12,
+    marginBottom: pgTheme.space.md,
   },
-  sortOptions: { gap: 8 },
+  sortOptions: { gap: pgTheme.space.sm },
   sortOption: {
-    paddingVertical: 12,
-    paddingHorizontal: 16,
+    paddingVertical: pgTheme.space.md,
+    paddingHorizontal: pgTheme.space.lg,
     borderRadius: 10,
     backgroundColor: C.bg,
     borderWidth: 1,
     borderColor: C.border,
   },
   sortOptionActive: {
-    backgroundColor: "rgba(118,81,13,0.08)",
+    backgroundColor: pgTheme.colors.goldWash,
     borderColor: C.gold,
   },
   sortOptionText: {
-    fontSize: 13,
+    fontSize: pgTheme.type.body.fontSize,
     fontWeight: "500",
     color: C.textSecondary,
   },
@@ -724,11 +729,11 @@ const styles = StyleSheet.create({
     borderColor: C.border,
   },
   purityChipActive: {
-    backgroundColor: "rgba(118,81,13,0.08)",
+    backgroundColor: pgTheme.colors.goldWash,
     borderColor: C.gold,
   },
   purityChipText: {
-    fontSize: 13,
+    fontSize: pgTheme.type.body.fontSize,
     fontWeight: "500",
     color: C.textSecondary,
   },
@@ -739,21 +744,21 @@ const styles = StyleSheet.create({
   rangeInputs: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 12,
+    gap: pgTheme.space.md,
   },
   rangeInput: {
     flex: 1,
-    paddingVertical: 12,
+    paddingVertical: pgTheme.space.md,
     paddingHorizontal: 14,
     borderRadius: 10,
     backgroundColor: C.bg,
     borderWidth: 1,
     borderColor: C.border,
-    fontSize: 14,
+    fontSize: pgTheme.type.label.fontSize,
     color: C.textPrimary,
   },
   rangeSeparator: {
-    fontSize: 16,
+    fontSize: pgTheme.type.title.fontSize,
     fontWeight: "500",
     color: C.textMuted,
   },
@@ -777,58 +782,58 @@ const styles = StyleSheet.create({
     width: 20,
     height: 20,
     borderRadius: 10,
-    backgroundColor: "#FFF",
+    backgroundColor: pgTheme.colors.bg,
   },
   toggleKnobActive: {
     transform: [{ translateX: 18 }],
   },
   modalActions: {
     flexDirection: "row",
-    gap: 12,
+    gap: pgTheme.space.md,
     paddingHorizontal: 20,
-    paddingTop: 16,
+    paddingTop: pgTheme.space.lg,
   },
   clearBtn: {
     flex: 1,
     paddingVertical: 14,
-    borderRadius: 12,
+    borderRadius: pgTheme.radius.md,
     backgroundColor: C.bg,
     borderWidth: 1,
     borderColor: C.border,
     alignItems: "center",
   },
   clearBtnText: {
-    fontSize: 14,
+    fontSize: pgTheme.type.label.fontSize,
     fontWeight: "600",
     color: C.textSecondary,
   },
   applyBtn: {
     flex: 1,
     paddingVertical: 14,
-    borderRadius: 12,
-    backgroundColor: C.gold,
+    borderRadius: pgTheme.radius.md,
+    backgroundColor: pgTheme.colors.buyNowBg,
     alignItems: "center",
   },
   applyBtnText: {
-    fontSize: 14,
+    fontSize: pgTheme.type.label.fontSize,
     fontWeight: "600",
-    color: "#FFF",
+    color: pgTheme.colors.buyNowInk,
   },
   searchIcon: {
-    fontSize: 18,
+    fontSize: pgTheme.type.heading.fontSize,
     color: C.textMuted,
   },
   clearIcon: {
-    fontSize: 18,
+    fontSize: pgTheme.type.heading.fontSize,
     color: C.textMuted,
     fontWeight: "600",
   },
   filterIcon: {
-    fontSize: 20,
+    fontSize: pgTheme.type.priceLarge.fontSize,
     color: C.goldText,
   },
   closeIcon: {
-    fontSize: 24,
+    fontSize: pgTheme.type.display.fontSize,
     color: C.textPrimary,
     fontWeight: "600",
   },

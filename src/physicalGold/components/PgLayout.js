@@ -1,3 +1,4 @@
+import * as pgTheme from "../theme";
 import React from "react";
 import {
   View,
@@ -16,20 +17,18 @@ import { LinearGradient } from "expo-linear-gradient";
 import { selectUserId } from "../../store/authSlice";
 import { selectCartCount, selectWishlistCount, setCartCount, setWishlistCount } from "../../store/cartSlice";
 import { getCart, getWishlist } from "../api/physicalGoldApi";
-import { PG_HEADER_GRADIENT } from "../constants/physicalGoldColors";
-import { colors as themeColors } from "../theme";
 
 const HEADER_COLORS = {
-  primary: "#FFFFFF",
-  text: themeColors.text,
-  textSecondary: themeColors.textMuted,
+  primary: pgTheme.colors.bg,
+  text: pgTheme.colors.text,
+  textSecondary: pgTheme.colors.textMuted,
 };
 
 // ─── HEADER ─────────────────────────────────────────
-const PgHeader = ({ title, showBack, onBack, hideLogo, hideCart, cartCount = 0, onCartPress, onSearchPress, headerBg, headerDark = true, headerGradient = headerBg ? undefined : PG_HEADER_GRADIENT, compactHeader }) => {
+const PgHeader = ({ title, showBack, onBack, hideLogo, hideCart, cartCount = 0, onCartPress, onSearchPress, headerBg, headerDark = true, headerGradient, compactHeader }) => {
   const insets = useSafeAreaInsets();
-  const bg = headerGradient?.[0] || headerBg || HEADER_COLORS.primary;
-  const fg = headerDark ? "#FFFFFF" : HEADER_COLORS.text;
+  const bg = headerGradient?.[0] || headerBg || pgTheme.colors.chrome;
+  const fg = headerDark ? pgTheme.colors.bg : HEADER_COLORS.text;
   const tinted = !!(headerGradient || headerBg);
   const Wrap = headerGradient ? LinearGradient : View;
   const wrapProps = headerGradient
@@ -53,8 +52,8 @@ const PgHeader = ({ title, showBack, onBack, hideLogo, hideCart, cartCount = 0, 
             backgroundColor: headerGradient ? "transparent" : bg,
             // A tinted header flows straight into the screen's own band, so
             // it drops the divider line.
-            borderBottomWidth: tinted ? 0 : 1,
-            borderBottomColor: headerDark ? "rgba(255,255,255,0.12)" : themeColors.border,
+            borderBottomWidth: tinted ? 0 : StyleSheet.hairlineWidth,
+            borderBottomColor: headerDark ? pgTheme.colors.metallicGold : pgTheme.colors.border,
           },
         ]}
       >
@@ -68,6 +67,8 @@ const PgHeader = ({ title, showBack, onBack, hideLogo, hideCart, cartCount = 0, 
             </TouchableOpacity>
           ) : !hideLogo ? (
             <Image
+              accessibilityLabel="OxyGold.ai"
+              accessible
               source={require("../../../assets/logo-header.png")}
               style={h.logoImg}
               resizeMode="contain"
@@ -78,7 +79,7 @@ const PgHeader = ({ title, showBack, onBack, hideLogo, hideCart, cartCount = 0, 
 
           {/* CENTER */}
           {showBack && (
-            <Text style={[h.title, { color: fg }]} numberOfLines={1}>
+            <Text accessibilityRole="header" style={[h.title, { color: fg }]} numberOfLines={1}>
               {title}
             </Text>
           )}
@@ -91,7 +92,7 @@ const PgHeader = ({ title, showBack, onBack, hideLogo, hideCart, cartCount = 0, 
               accessibilityRole="button"
               accessibilityLabel="Search products"
               onPress={onSearchPress}
-              android_ripple={{ color: "rgba(255,255,255,0.14)" }}
+              android_ripple={{ color: pgTheme.colors.onDarkWash }}
               style={({ pressed }) => [h.searchBtn, pressed && h.searchBtnPressed]}
             >
               <Ionicons name="search-outline" size={23} color={fg} />
@@ -99,7 +100,7 @@ const PgHeader = ({ title, showBack, onBack, hideLogo, hideCart, cartCount = 0, 
           ) : hideCart ? (
             !compactHeader && <View style={h.iconBtn} />
           ) : (
-            <TouchableOpacity style={h.iconBtn} onPress={onCartPress} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+            <TouchableOpacity accessibilityRole="button" accessibilityLabel={cartCount ? `Cart, ${cartCount} items` : "Cart"} style={h.iconBtn} onPress={onCartPress} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
               <View>
                 <Ionicons name="cart-outline" size={23} color={fg} />
                 {cartCount > 0 && (
@@ -129,7 +130,17 @@ const PgBottomBar = ({ activeTab, onTabPress, wishlistCount = 0, cartCount = 0 }
   const insets = useSafeAreaInsets();
 
   return (
-    <View accessibilityRole="tablist" style={[b.bar, { paddingBottom: insets.bottom + 4 }]}>
+    <View
+      accessibilityRole="tablist"
+      style={[
+        b.bar,
+        {
+          paddingBottom: insets.bottom + pgTheme.space.xs,
+          paddingLeft: insets.left + pgTheme.space.sm,
+          paddingRight: insets.right + pgTheme.space.sm,
+        },
+      ]}
+    >
       {TABS.map((tab) => {
         const active = activeTab === tab.name;
         const count =
@@ -141,15 +152,15 @@ const PgBottomBar = ({ activeTab, onTabPress, wishlistCount = 0, cartCount = 0 }
             accessibilityRole="tab"
             accessibilityState={{ selected: active }}
             accessibilityLabel={count > 0 ? `${tab.label}, ${count} items` : tab.label}
-            android_ripple={{ color: themeColors.primaryTint }}
-            style={({ pressed }) => [b.tab, pressed && b.tabPressed]}
+            android_ripple={{ color: pgTheme.colors.goldWash }}
+            style={({ pressed }) => [b.tab, active && b.tabActive, pressed && b.tabPressed]}
             onPress={() => onTabPress(tab.name)}
           >
-            <View style={[b.tabContent, active && b.tabContentActive]}>
+            <View style={b.tabContent}>
               <Ionicons
                 name={active ? tab.icon : `${tab.icon}-outline`}
                 size={22}
-                color={active ? themeColors.primary : themeColors.textMuted}
+                color={active ? pgTheme.colors.goldInk : pgTheme.colors.textMuted}
               />
 
               {count > 0 && (
@@ -250,7 +261,7 @@ const PgLayout = ({
   headerDark,
   headerGradient,
   compactHeader = false,
-  contentBg, // optional: colour behind the screen content (Home uses violet)
+  contentBg,
 }) => {
   return (
     <View style={l.root}>
@@ -280,49 +291,52 @@ export default PgLayout;
 const h = StyleSheet.create({
   header: {
     backgroundColor: HEADER_COLORS.primary,
-    paddingBottom: 12,
+    paddingBottom: 0,
     borderBottomWidth: 1,
-    borderBottomColor: themeColors.border,
+    borderBottomColor: pgTheme.colors.border,
   },
   inner: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    paddingHorizontal: 10,
-    paddingTop: 8,
+    paddingHorizontal: pgTheme.layout.gutter,
+    paddingTop: 0,
+    alignSelf: "center",
+    width: "100%",
+    maxWidth: pgTheme.layout.contentMaxWidth,
   },
   compactHeader: { paddingBottom: 0 },
-  compactInner: { paddingHorizontal: 16, paddingTop: 4, minHeight: 30 },
+  compactInner: { paddingHorizontal: pgTheme.space.lg, paddingTop: 0 },
   iconBtn: {
-    width: 40,
-    height: 40,
+    width: pgTheme.layout.touchTarget,
+    height: pgTheme.layout.touchTarget,
     justifyContent: "center",
     alignItems: "center",
   },
-  searchBtn: { width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center", overflow: "hidden" },
-  searchBtnPressed: { backgroundColor: "rgba(255,255,255,0.12)" },
+  searchBtn: { width: pgTheme.layout.touchTarget, height: pgTheme.layout.touchTarget, borderRadius: 22, alignItems: "center", justifyContent: "center", overflow: "hidden" },
+  searchBtnPressed: { backgroundColor: pgTheme.colors.onDarkWash },
   cartBadge: {
     position: "absolute",
     top: -5,
     right: -8,
     minWidth: 16,
     height: 16,
-    borderRadius: 8,
+    borderRadius: pgTheme.radius.sm,
     paddingHorizontal: 3,
-    backgroundColor: themeColors.primary,
+    backgroundColor: pgTheme.colors.primary,
     justifyContent: "center",
     alignItems: "center",
   },
-  cartBadgeOnDark: { backgroundColor: themeColors.offerBg },
-  cartBadgeText: { color: "#fff", fontSize: 9, fontWeight: "600" },
-  cartBadgeTextOnDark: { color: themeColors.offer },
-  logoImg: { width: 132, height: 22 },
+  cartBadgeOnDark: { backgroundColor: pgTheme.colors.offerBg },
+  cartBadgeText: { color: pgTheme.colors.onPrimary, fontSize: pgTheme.type.caption.fontSize, fontWeight: "600" },
+  cartBadgeTextOnDark: { color: pgTheme.colors.offer },
+  logoImg: { width: 132, height: 24 },
   title: {
     flex: 1,
     textAlign: "center",
     color: HEADER_COLORS.text,
-    fontWeight: "500",
-    fontSize: 16,
+    fontWeight: "700",
+    fontSize: pgTheme.type.title.fontSize,
     letterSpacing: -0.2,
   },
 });
@@ -330,48 +344,52 @@ const h = StyleSheet.create({
 const b = StyleSheet.create({
   bar: {
     flexDirection: "row",
-    backgroundColor: themeColors.footerBg,
-    paddingHorizontal: 8,
-    paddingTop: 5,
+    backgroundColor: pgTheme.colors.bg,
+    paddingTop: pgTheme.space.xs,
+    gap: pgTheme.space.xs,
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: themeColors.border,
+    borderTopColor: pgTheme.colors.cardBorder,
   },
   tab: {
     flex: 1,
-    minHeight: 53,
+    minHeight: pgTheme.layout.touchTarget,
     alignItems: "center",
     justifyContent: "center",
-    paddingVertical: 2,
-    gap: 3,
-    borderRadius: 12,
+    paddingVertical: pgTheme.space.xs,
+    gap: 2,
+    borderRadius: pgTheme.radius.md,
     overflow: "hidden",
   },
-  tabPressed: { backgroundColor: themeColors.primaryTint },
-  tabContent: { width: 53, height: 28, borderRadius: 14, alignItems: "center", justifyContent: "center" },
-  tabContentActive: { backgroundColor: themeColors.primaryTint },
+  tabActive: { backgroundColor: pgTheme.colors.primaryTint },
+  tabPressed: { opacity: 0.72 },
+  tabContent: { width: 54, maxWidth: "100%", minHeight: 28, alignItems: "center", justifyContent: "center" },
   badge: {
     position: "absolute",
     top: -2,
-    right: 0,
-    backgroundColor: themeColors.primary,
-    borderRadius: 10,
-    paddingHorizontal: 5,
+    right: 1,
+    minWidth: 18,
+    minHeight: 18,
+    borderRadius: pgTheme.radius.pill,
+    backgroundColor: pgTheme.colors.goldDeep,
+    paddingHorizontal: pgTheme.space.xs,
+    justifyContent: "center",
+    alignItems: "center",
   },
-  badgeText: { color: "#fff", fontSize: 10 },
-  label: { fontSize: 11, fontWeight: "500", color: themeColors.textMuted },
-  labelActive: { color: themeColors.text, fontWeight: "700" },
+  badgeText: { color: pgTheme.colors.onPrimary, fontSize: 10, fontWeight: "700", fontVariant: ["tabular-nums"] },
+  label: { fontSize: pgTheme.type.caption.fontSize, fontWeight: "500", color: pgTheme.colors.textMuted },
+  labelActive: { color: pgTheme.colors.goldInk, fontWeight: "700" },
 });
 
 const l = StyleSheet.create({
   root: {
     flex: 1,
-    backgroundColor: "#FFFFFF",
+    backgroundColor: pgTheme.colors.background,
   },
-  // White by default for every screen — Home paints its own cream/tinted
-  // background over this via its own ScrollView content container, so it's
-  // unaffected; every other screen now gets a plain white body instead.
   content: {
     flex: 1,
-    backgroundColor: "#FFFFFF",
+    width: "100%",
+    maxWidth: pgTheme.layout.contentMaxWidth,
+    alignSelf: "center",
+    backgroundColor: pgTheme.colors.background,
   },
 });

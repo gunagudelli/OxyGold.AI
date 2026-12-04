@@ -1,16 +1,16 @@
+import * as pgTheme from "../theme";
 import React from "react";
 import { Alert, Image, Linking, Pressable, StyleSheet, Text, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
-import { colors } from "../theme";
 
-const IBJA_CERTIFICATE_URL = "https://drive.google.com/file/d/1JXREXS8gMcjc292mMj043yDRG1ohzya8/view";
-const BENEFITS = [
+export const IBJA_CERTIFICATE_URL = "https://drive.google.com/file/d/1JXREXS8gMcjc292mMj043yDRG1ohzya8/view";
+export const BENEFITS = [
   { icon: "shield-checkmark-outline", title: "BIS hallmark", detail: "Certified gold purity" },
   { icon: "cube-outline", title: "Insured delivery", detail: "Delivered in 2–3 days" },
   { icon: "lock-closed-outline", title: "Secure payments", detail: "Encrypted transactions" },
 ];
 
-const TEAM = [
+export const TEAM = [
   { name: "RadhaKrishna.T", role: "Co-Founder & CEO", img: require("../../../assets/team/radha.jpg"), linkedin: "https://www.linkedin.com/in/oxyradhakrishna/" },
   { name: "Ramadevi.T", role: "Co-Founder & CTO", img: require("../../../assets/team/rama.jpg"), linkedin: "https://www.linkedin.com/in/ramadevi-thatavarti/" },
   { name: "Subhash.S", role: "Co-Founder", img: require("../../../assets/team/subhash.jpg"), linkedin: "https://www.linkedin.com/in/ssure/" },
@@ -43,14 +43,14 @@ export function InformationRow({
     <>
       {image || (
         <View style={styles.rowIcon}>
-          <Ionicons name={icon} size={19} color={colors.offer} importantForAccessibility="no" />
+          <Ionicons name={icon} size={19} color={pgTheme.colors.offer} importantForAccessibility="no" />
         </View>
       )}
       <View style={styles.rowCopy}>
         <Text style={styles.rowTitle}>{title}</Text>
         {detail && <Text style={styles.detail}>{detail}</Text>}
       </View>
-      {onPress && <Ionicons name={trailingIcon} size={16} color={colors.textMuted} importantForAccessibility="no" />}
+      {onPress && <Ionicons name={trailingIcon} size={16} color={pgTheme.colors.textMuted} importantForAccessibility="no" />}
     </>
   );
 
@@ -64,7 +64,7 @@ export function InformationRow({
       accessibilityRole={role}
       accessibilityLabel={accessibilityLabel || [title, detail].filter(Boolean).join(", ")}
       accessibilityState={expanded === undefined ? undefined : { expanded }}
-      android_ripple={{ color: colors.primaryBorder }}
+      android_ripple={{ color: pgTheme.colors.primaryBorder }}
       style={({ pressed }) => [styles.row, !last && styles.rowDivider, pressed && styles.pressed]}
     >
       {content}
@@ -78,7 +78,7 @@ export function ShopBenefits() {
       {BENEFITS.map(({ icon, title, detail }, index) => (
         <View key={title} style={styles.benefit}>
           <View style={styles.benefitIcon}>
-            <Ionicons name={icon} size={20} color={colors.primary} importantForAccessibility="no" />
+            <Ionicons name={icon} size={20} color={pgTheme.colors.primary} importantForAccessibility="no" />
           </View>
           <Text style={styles.benefitTitle}>{title}</Text>
           <Text style={styles.benefitDetail}>{detail}</Text>
@@ -141,44 +141,44 @@ export function GroupCompanies() {
 }
 
 const styles = StyleSheet.create({
-  benefitStrip: { flexDirection: "row", gap: 8, marginBottom: 12 },
+  benefitStrip: { flexDirection: "row", gap: pgTheme.space.sm, marginBottom: pgTheme.space.md },
   benefit: {
     flex: 1,
     alignItems: "center",
     paddingHorizontal: 6,
     paddingVertical: 14,
     borderRadius: 14,
-    backgroundColor: "#FFFFFF",
+    backgroundColor: pgTheme.colors.bg,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
+    borderColor: pgTheme.colors.border,
   },
   benefitIcon: {
     width: 40,
     height: 40,
     borderRadius: 20,
-    backgroundColor: colors.primaryTint,
+    backgroundColor: pgTheme.colors.primaryTint,
     alignItems: "center",
     justifyContent: "center",
   },
-  benefitTitle: { color: colors.text, fontSize: 12, fontWeight: "700", textAlign: "center", marginTop: 9 },
-  benefitDetail: { color: colors.textMuted, fontSize: 11, lineHeight: 15, textAlign: "center", marginTop: 3 },
+  benefitTitle: { color: pgTheme.colors.text, fontSize: pgTheme.type.small.fontSize, fontWeight: "700", textAlign: "center", marginTop: 9 },
+  benefitDetail: { color: pgTheme.colors.textMuted, fontSize: pgTheme.type.caption.fontSize, lineHeight: 15, textAlign: "center", marginTop: 3 },
   certificate: {
     borderRadius: 14,
     overflow: "hidden",
-    backgroundColor: "#FFFFFF",
+    backgroundColor: pgTheme.colors.bg,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
+    borderColor: pgTheme.colors.border,
   },
-  row: { flexDirection: "row", alignItems: "center", minHeight: 56, paddingHorizontal: 12, paddingVertical: 9, gap: 11 },
-  rowDivider: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
-  pressed: { backgroundColor: colors.primaryTint },
-  rowIcon: { width: 34, height: 34, borderRadius: 9, backgroundColor: colors.primaryTint, alignItems: "center", justifyContent: "center" },
+  row: { flexDirection: "row", alignItems: "center", minHeight: 56, paddingHorizontal: pgTheme.space.md, paddingVertical: 9, gap: 11 },
+  rowDivider: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: pgTheme.colors.border },
+  pressed: { backgroundColor: pgTheme.colors.primaryTint },
+  rowIcon: { width: 34, height: 34, borderRadius: 9, backgroundColor: pgTheme.colors.primaryTint, alignItems: "center", justifyContent: "center" },
   rowCopy: { flex: 1 },
-  rowTitle: { color: colors.text, fontSize: 14, fontWeight: "600" },
-  detail: { color: colors.textMuted, fontSize: 12, marginTop: 2, lineHeight: 17 },
+  rowTitle: { color: pgTheme.colors.text, fontSize: pgTheme.type.label.fontSize, fontWeight: "600" },
+  detail: { color: pgTheme.colors.textMuted, fontSize: pgTheme.type.small.fontSize, marginTop: 2, lineHeight: 17 },
   ibjaImage: { width: 48, height: 44 },
-  portrait: { width: 40, height: 40, borderRadius: 20, backgroundColor: colors.bgSubtle },
-  groupMark: { width: 72, height: 36, borderRadius: 7, padding: 5, backgroundColor: colors.primaryTint },
-  groupMarkDark: { backgroundColor: colors.chromeDeep },
+  portrait: { width: 40, height: 40, borderRadius: 20, backgroundColor: pgTheme.colors.bgSubtle },
+  groupMark: { width: 72, height: 36, borderRadius: 7, padding: 5, backgroundColor: pgTheme.colors.primaryTint },
+  groupMarkDark: { backgroundColor: pgTheme.colors.chromeDeep },
   groupLogo: { width: "100%", height: "100%" },
 });

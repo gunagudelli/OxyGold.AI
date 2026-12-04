@@ -1,12 +1,11 @@
+import * as pgTheme from "../theme";
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   View,
   Text,
   StyleSheet,
-  ScrollView,
   ActivityIndicator,
   TouchableOpacity,
-  RefreshControl,
   FlatList,
 } from 'react-native';
 import { useSelector } from 'react-redux';
@@ -15,22 +14,21 @@ import { selectUserId } from '../../store/authSlice';
 import { getWalletBalance, getWalletTransactions } from '../api/physicalGoldApi';
 import PgLayout from '../components/PgLayout';
 import PgLoader from '../components/PgLoader';
-import FadeSlideIn from '../components/FadeSlideIn';
-import { colors as themeColors } from "../theme";
+import { logger } from '../../utils/logger';
 
 const C = {
-  bg: '#FFFFFF',
-  card: '#FFFFFF',
-  gold: themeColors.primary,
-  navy: themeColors.text,
-  navyLight: themeColors.textMuted,
-  green: '#1F8A4C',
-  greenBg: '#EAF8F1',
-  red: themeColors.danger,
-  redBg: '#FDECEA',
-  border: themeColors.border,
-  divider: themeColors.divider,
-  textMuted: '#9E9E9E',
+  bg: pgTheme.colors.bg,
+  card: pgTheme.colors.bg,
+  gold: pgTheme.colors.primary,
+  navy: pgTheme.colors.text,
+  navyLight: pgTheme.colors.textMuted,
+  green: pgTheme.colors.success,
+  greenBg: pgTheme.colors.successTint,
+  red: pgTheme.colors.danger,
+  redBg: pgTheme.colors.dangerTint,
+  border: pgTheme.colors.border,
+  divider: pgTheme.colors.divider,
+  textMuted: pgTheme.colors.textDisabled,
 };
 
 const FILTERS = ['ALL', 'CREDIT', 'DEBIT'];
@@ -68,7 +66,7 @@ const PgWalletScreen = ({ navigation }) => {
         transactions: txRes || [],
       });
     } catch (err) {
-      console.error('[Wallet] Fetch failed:', err);
+      logger.error('[Wallet] Fetch failed:', err);
       patch({ error: err.message || 'Failed to load wallet' });
     } finally {
       patch({ isLoading: false, isRefreshing: false });
@@ -105,174 +103,160 @@ const PgWalletScreen = ({ navigation }) => {
     return state.transactions;
   };
 
-  const isCredit = (tx) => tx.type === 'LOAD';
   const filteredTransactions = getFilteredTransactions();
+  const renderHeader = () => (
+    <>
+      <View style={styles.balanceCard}>
+        <View style={styles.balanceHeaderRow}>
+          <View style={styles.balanceIconWrap}>
+            <Ionicons name="wallet" size={16} color={pgTheme.colors.onPrimary} />
+          </View>
+          <Text accessibilityRole="header" style={styles.balanceLabel}>Available Balance</Text>
+        </View>
+        <Text style={styles.balanceValue}>
+          {state.isLoading ? '???' : formatINR(state.balance)}
+        </Text>
+        <View style={styles.balanceFooterRow}>
+          <Text style={styles.balanceFooterText}>OxyGold Secure Wallet</Text>
+          <View style={styles.balanceCheckBadge}>
+            <Ionicons name="checkmark" size={14} color={C.green} />
+          </View>
+        </View>
+      </View>
+
+      <View accessibilityRole="tablist" style={styles.filterRow}>
+        {FILTERS.map((filter) => {
+          const active = state.filter === filter;
+          return (
+            <TouchableOpacity
+              key={filter}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: active }}
+              onPress={() => patch({ filter })}
+              style={[styles.filterChip, active && styles.filterChipActive]}
+              activeOpacity={0.75}
+            >
+              <Text style={[styles.filterChipText, active && styles.filterChipTextActive]}>
+                {filter}
+              </Text>
+            </TouchableOpacity>
+          );
+        })}
+      </View>
+
+      <View style={styles.section}>
+        <View style={styles.sectionHeaderRow}>
+          <Text accessibilityRole="header" style={styles.sectionLabel}>Recent Activity</Text>
+          <View style={styles.sectionCountRow}>
+            <Ionicons name="time-outline" size={12} color={C.navyLight} />
+            <Text style={styles.sectionCountText}>{filteredTransactions.length}</Text>
+          </View>
+        </View>
+      </View>
+    </>
+  );
 
   return (
     <PgLayout title="My Wallet" showBack onBack={() => navigation.goBack()}>
-      <ScrollView
+      <FlatList
         style={styles.root}
         contentContainerStyle={styles.scroll}
         showsVerticalScrollIndicator={false}
-        refreshControl={
-          <RefreshControl
-            refreshing={state.isRefreshing}
-            onRefresh={handleRefresh}
-            tintColor={C.navy}
-          />
-        }
-      >
-        <FadeSlideIn>
-        {/* ── Balance Card ── */}
-        <View style={styles.balanceCard}>
-          <View style={styles.balanceHeaderRow}>
-            <View style={styles.balanceIconWrap}>
-              <Ionicons name="wallet" size={16} color="#fff" />
-            </View>
-            <Text style={styles.balanceLabel}>Available Balance</Text>
+        data={filteredTransactions}
+        keyExtractor={(item) => item.transactionId?.toString()}
+        refreshing={state.isRefreshing}
+        onRefresh={handleRefresh}
+        ListHeaderComponent={renderHeader()}
+        ListEmptyComponent={state.isLoading && state.transactions.length === 0 ? (
+          <PgLoader label="Loading transactions..." fullscreen={false} />
+        ) : (
+          <View style={styles.emptyBox}>
+            <Ionicons name="time-outline" size={40} color={C.border} />
+            <Text style={styles.emptyText}>No transactions found</Text>
           </View>
-
-          <Text style={styles.balanceValue}>
-            {state.isLoading ? '···' : formatINR(state.balance)}
-          </Text>
-
-          <View style={styles.balanceFooterRow}>
-            <Text style={styles.balanceFooterText}>OxyGold Secure Wallet</Text>
-            <View style={styles.balanceCheckBadge}>
-              <Ionicons name="checkmark" size={14} color={C.green} />
-            </View>
-          </View>
-        </View>
-
-        {/* ── Filter Tabs ── */}
-        <View style={styles.filterRow}>
-          {FILTERS.map((filter) => {
-            const active = state.filter === filter;
-            return (
-              <TouchableOpacity
-                key={filter}
-                onPress={() => patch({ filter })}
-                style={[styles.filterChip, active && styles.filterChipActive]}
-                activeOpacity={0.75}
-              >
-                <Text style={[styles.filterChipText, active && styles.filterChipTextActive]}>
-                  {filter}
-                </Text>
-              </TouchableOpacity>
-            );
-          })}
-        </View>
-
-        {/* ── Transactions ── */}
-        <View style={styles.section}>
-          <View style={styles.sectionHeaderRow}>
-            <Text style={styles.sectionLabel}>Recent Activity</Text>
-            <View style={styles.sectionCountRow}>
-              <Ionicons name="time-outline" size={12} color={C.navyLight} />
-              <Text style={styles.sectionCountText}>{filteredTransactions.length}</Text>
-            </View>
-          </View>
-
-          {state.isLoading && state.transactions.length === 0 ? (
-            <PgLoader label="Loading transactions..." fullscreen={false} />
-          ) : filteredTransactions.length === 0 ? (
-            <View style={styles.emptyBox}>
-              <Ionicons name="time-outline" size={40} color={C.border} />
-              <Text style={styles.emptyText}>No transactions found</Text>
-            </View>
-          ) : (
-            <View style={styles.listCard}>
-              <FlatList
-                scrollEnabled={false}
-                data={filteredTransactions}
-                keyExtractor={(item) => item.transactionId?.toString()}
-                renderItem={({ item: tx, index }) => {
-                  const credit = isCredit(tx);
-                  const isSuccess = tx.status === 'SUCCESS';
-
-                  return (
-                    <View
-                      style={[
-                        styles.txRow,
-                        index !== filteredTransactions.length - 1 && styles.txRowDivider,
-                      ]}
-                    >
-                      <View style={styles.txLeft}>
-                        <View style={[styles.txIconWrap, credit ? styles.txIconWrapCredit : styles.txIconWrapDebit]}>
-                          <Ionicons
-                            name={credit ? 'arrow-up-outline' : 'arrow-down-outline'}
-                            size={18}
-                            color={credit ? C.green : C.red}
-                          />
-                        </View>
-                        <View>
-                          <Text style={styles.txTitle}>
-                            {credit ? 'Added to Wallet' : 'Product Purchase'}
-                          </Text>
-                          <Text style={styles.txDate}>{formatDate(tx.createdAt)}</Text>
-                        </View>
-                      </View>
-
-                      <View style={styles.txRight}>
-                        <Text style={[styles.txAmount, credit && styles.txAmountCredit]}>
-                          {credit ? '+' : '−'}{formatINR(tx.amount)}
-                        </Text>
-                        <View style={styles.txStatusRow}>
-                          <View style={[styles.txStatusDot, { backgroundColor: isSuccess ? C.green : '#F59E0B' }]} />
-                          <Text style={styles.txStatusText}>{tx.status}</Text>
-                        </View>
-                      </View>
-                    </View>
-                  );
-                }}
-              />
-            </View>
-          )}
-        </View>
-
-        {state.error && (
+        )}
+        ListFooterComponent={state.error ? (
           <View style={styles.errorBox}>
             <Text style={styles.errorText}>{state.error}</Text>
           </View>
+        ) : null}
+        renderItem={({ item, index }) => (
+          <WalletTransaction
+            transaction={item}
+            first={index === 0}
+            last={index === filteredTransactions.length - 1}
+          />
         )}
-        </FadeSlideIn>
-      </ScrollView>
+      />
     </PgLayout>
   );
 };
 
+const WalletTransaction = React.memo(({ transaction, first, last }) => {
+  const credit = transaction.type === 'LOAD';
+  const statusColor = transaction.status === 'SUCCESS' ? C.green : pgTheme.colors.warning;
+  return (
+    <View style={[styles.txRow, first && styles.txFirst, last ? styles.txLast : styles.txRowDivider]}>
+      <View style={styles.txLeft}>
+        <View style={[styles.txIconWrap, credit ? styles.txIconWrapCredit : styles.txIconWrapDebit]}>
+          <Ionicons
+            name={credit ? 'arrow-up-outline' : 'arrow-down-outline'}
+            size={18}
+            color={credit ? C.green : C.red}
+          />
+        </View>
+        <View style={{ flexShrink: 1 }}>
+          <Text style={styles.txTitle}>{credit ? 'Added to Wallet' : 'Product Purchase'}</Text>
+          <Text style={styles.txDate}>{formatDate(transaction.createdAt)}</Text>
+        </View>
+      </View>
+      <View style={styles.txRight}>
+        <Text style={[styles.txAmount, credit && styles.txAmountCredit]}>
+          {credit ? '+' : '?'}{formatINR(transaction.amount)}
+        </Text>
+        <View style={styles.txStatusRow}>
+          <View style={[styles.txStatusDot, { backgroundColor: statusColor }]} />
+          <Text style={styles.txStatusText}>{transaction.status}</Text>
+        </View>
+      </View>
+    </View>
+  );
+});
+
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: C.bg },
-  scroll: { paddingBottom: 32 },
+  root: { flex: 1, backgroundColor: pgTheme.colors.background },
+  scroll: { paddingBottom: pgTheme.space.xxl },
 
   // ── Balance Card ──
   balanceCard: {
-    marginHorizontal: 16,
-    marginTop: 16,
-    backgroundColor: C.navy,
+    marginHorizontal: pgTheme.space.lg,
+    marginTop: pgTheme.space.lg,
+    backgroundColor: pgTheme.colors.chrome,
+    borderWidth: 1,
+    borderColor: pgTheme.colors.brandGold,
     borderRadius: 20,
     padding: 20,
   },
-  balanceHeaderRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 16 },
+  balanceHeaderRow: { flexDirection: 'row', alignItems: 'center', gap: pgTheme.space.sm, marginBottom: pgTheme.space.lg },
   balanceIconWrap: {
     width: 30,
     height: 30,
-    borderRadius: 8,
-    backgroundColor: 'rgba(255,255,255,0.12)',
+    borderRadius: pgTheme.radius.sm,
+    backgroundColor: pgTheme.colors.onDarkWash,
     alignItems: 'center',
     justifyContent: 'center',
   },
   balanceLabel: {
-    fontSize: 10,
+    fontSize: pgTheme.type.caption.fontSize,
     fontWeight: '700',
-    color: 'rgba(255,255,255,0.55)',
+    color: pgTheme.colors.onDarkText,
     letterSpacing: 1.2,
     textTransform: 'uppercase',
   },
   balanceValue: {
-    fontSize: 32,
+    fontSize: pgTheme.type.heroLarge.fontSize,
     fontWeight: '700',
-    color: '#FFFFFF',
+    color: pgTheme.colors.onPrimary,
     letterSpacing: -0.5,
   },
   balanceFooterRow: {
@@ -282,29 +266,29 @@ const styles = StyleSheet.create({
     marginTop: 20,
     paddingTop: 14,
     borderTopWidth: 1,
-    borderTopColor: 'rgba(255,255,255,0.12)',
+    borderTopColor: pgTheme.colors.onDarkWash,
   },
   balanceFooterText: {
-    fontSize: 10,
+    fontSize: pgTheme.type.caption.fontSize,
     fontWeight: '600',
-    color: 'rgba(255,255,255,0.45)',
+    color: pgTheme.colors.onDarkText,
     letterSpacing: 1,
     textTransform: 'uppercase',
   },
   balanceCheckBadge: {
     width: 24,
     height: 24,
-    borderRadius: 12,
-    backgroundColor: 'rgba(46,204,113,0.18)',
+    borderRadius: pgTheme.radius.md,
+    backgroundColor: pgTheme.colors.successTint,
     alignItems: 'center',
     justifyContent: 'center',
   },
 
   // ── Filter Tabs ──
-  filterRow: { flexDirection: 'row', gap: 8, marginHorizontal: 16, marginTop: 20 },
+  filterRow: { flexDirection: 'row', gap: pgTheme.space.sm, marginHorizontal: pgTheme.space.lg, marginTop: 20 },
   filterChip: {
     flex: 1,
-    borderRadius: 12,
+    borderRadius: pgTheme.radius.md,
     paddingVertical: 11,
     alignItems: 'center',
     backgroundColor: C.card,
@@ -313,35 +297,35 @@ const styles = StyleSheet.create({
   },
   filterChipActive: { backgroundColor: C.gold, borderColor: C.gold },
   filterChipText: {
-    fontSize: 10,
+    fontSize: pgTheme.type.caption.fontSize,
     fontWeight: '700',
     color: C.navyLight,
     letterSpacing: 1,
     textTransform: 'uppercase',
   },
-  filterChipTextActive: { color: '#FFFFFF' },
+  filterChipTextActive: { color: pgTheme.colors.onPrimary },
 
   // ── Section ──
-  section: { marginHorizontal: 16, marginTop: 22 },
+  section: { marginHorizontal: pgTheme.space.lg, marginTop: 22 },
   sectionHeaderRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: 12,
+    marginBottom: pgTheme.space.md,
     paddingHorizontal: 2,
   },
   sectionLabel: {
-    fontSize: 10,
+    fontSize: pgTheme.type.caption.fontSize,
     fontWeight: '700',
     color: C.navyLight,
     letterSpacing: 1,
     textTransform: 'uppercase',
   },
-  sectionCountRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  sectionCountText: { fontSize: 10, fontWeight: '700', color: C.textMuted },
+  sectionCountRow: { flexDirection: 'row', alignItems: 'center', gap: pgTheme.space.xs },
+  sectionCountText: { fontSize: pgTheme.type.caption.fontSize, fontWeight: '700', color: C.textMuted },
 
   stateBox: {
-    borderRadius: 16,
+    borderRadius: pgTheme.radius.lg,
     borderWidth: 1,
     borderColor: C.border,
     backgroundColor: C.card,
@@ -350,7 +334,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   emptyBox: {
-    borderRadius: 16,
+    marginHorizontal: pgTheme.layout.gutter,
+    borderRadius: pgTheme.radius.lg,
     borderWidth: 1.5,
     borderStyle: 'dashed',
     borderColor: C.border,
@@ -361,52 +346,49 @@ const styles = StyleSheet.create({
   },
   emptyText: {
     marginTop: 10,
-    fontSize: 12,
+    fontSize: pgTheme.type.small.fontSize,
     fontWeight: '600',
     color: C.textMuted,
   },
 
   // ── Transaction List ──
-  listCard: {
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: C.border,
-    backgroundColor: C.card,
-    overflow: 'hidden',
-  },
+  txFirst: { borderTopLeftRadius: pgTheme.radius.md, borderTopRightRadius: pgTheme.radius.md },
+  txLast: { borderBottomLeftRadius: pgTheme.radius.md, borderBottomRightRadius: pgTheme.radius.md },
   txRow: {
+    backgroundColor: pgTheme.colors.bg,
+    marginHorizontal: pgTheme.layout.gutter,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: 14,
-    paddingVertical: 12,
+    paddingVertical: pgTheme.space.md,
   },
   txRowDivider: { borderBottomWidth: 1, borderBottomColor: C.divider },
-  txLeft: { flexDirection: 'row', alignItems: 'center', gap: 12, flex: 1 },
+  txLeft: { flexDirection: 'row', alignItems: 'center', gap: pgTheme.space.md, flex: 1 },
   txIconWrap: {
     width: 40,
     height: 40,
-    borderRadius: 12,
+    borderRadius: pgTheme.radius.md,
     alignItems: 'center',
     justifyContent: 'center',
   },
   txIconWrapCredit: { backgroundColor: C.greenBg },
   txIconWrapDebit: { backgroundColor: C.redBg },
-  txTitle: { fontSize: 13, fontWeight: '600', color: C.navy },
+  txTitle: { fontSize: pgTheme.type.body.fontSize, fontWeight: '600', color: C.navy },
   txDate: {
-    fontSize: 10,
+    fontSize: pgTheme.type.caption.fontSize,
     fontWeight: '600',
     color: C.textMuted,
     marginTop: 2,
     textTransform: 'uppercase',
   },
   txRight: { alignItems: 'flex-end' },
-  txAmount: { fontSize: 14, fontWeight: '700', color: C.navy, letterSpacing: -0.2 },
+  txAmount: { fontSize: pgTheme.type.label.fontSize, fontWeight: '700', color: C.navy, letterSpacing: -0.2 },
   txAmountCredit: { color: C.green },
-  txStatusRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 3 },
+  txStatusRow: { flexDirection: 'row', alignItems: 'center', gap: pgTheme.space.xs, marginTop: 3 },
   txStatusDot: { width: 5, height: 5, borderRadius: 3 },
   txStatusText: {
-    fontSize: 9,
+    fontSize: pgTheme.type.caption.fontSize,
     fontWeight: '700',
     color: C.textMuted,
     letterSpacing: 0.4,
@@ -414,15 +396,15 @@ const styles = StyleSheet.create({
 
   // ── Error ──
   errorBox: {
-    marginHorizontal: 16,
-    marginTop: 16,
+    marginHorizontal: pgTheme.layout.gutter,
+    marginTop: pgTheme.space.lg,
     backgroundColor: C.redBg,
-    borderRadius: 12,
-    padding: 12,
+    borderRadius: pgTheme.radius.md,
+    padding: pgTheme.space.md,
     borderWidth: 1,
-    borderColor: 'rgba(200,90,84,0.25)',
+    borderColor: pgTheme.colors.dangerTint,
   },
-  errorText: { fontSize: 12, fontWeight: '600', color: C.red },
+  errorText: { fontSize: pgTheme.type.small.fontSize, fontWeight: '600', color: C.red },
 });
 
 export default PgWalletScreen;

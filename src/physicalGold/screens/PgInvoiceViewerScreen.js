@@ -1,3 +1,4 @@
+import * as pgTheme from "../theme";
 import React, { useState, useEffect } from 'react';
 import {
   View,
@@ -14,18 +15,19 @@ import { selectAccessToken } from '../../store/authSlice';
 import { BASE_URL } from '../../constants/api';
 import PgLayout from '../components/PgLayout';
 import PgLoader from '../components/PgLoader';
-import { downloadInvoicePDF, openInvoicePDF } from '../../utils/downloadInvoice';
-import { colors as themeColors } from "../theme";
+import { downloadInvoicePDF, openInvoicePDF, invoiceErrorMessage } from '../../utils/downloadInvoice';
+
+import { logger } from '../../utils/logger';
 
 const C = {
-  bg: '#FFFFFF',
-  surface: '#FFFFFF',
-  border: themeColors.border,
-  gold: themeColors.primary,
-  textPri: themeColors.text,
-  textSec: themeColors.textMuted,
-  textTer: '#9E9E9E',
-  error: themeColors.danger,
+  bg: pgTheme.colors.bg,
+  surface: pgTheme.colors.bg,
+  border: pgTheme.colors.border,
+  gold: pgTheme.colors.primary,
+  textPri: pgTheme.colors.text,
+  textSec: pgTheme.colors.textMuted,
+  textTer: pgTheme.colors.textDisabled,
+  error: pgTheme.colors.danger,
 };
 
 const PgInvoiceViewerScreen = ({ navigation, route }) => {
@@ -42,9 +44,12 @@ const PgInvoiceViewerScreen = ({ navigation, route }) => {
   useEffect(() => {
     if (!orderNumber) {
       Alert.alert('Error', 'Order number is required');
-      navigation.goBack();
+      if (navigation.canGoBack()) navigation.goBack();
+      else navigation.navigate('PgOrders');
     }
-  }, [orderNumber]);
+  }, [navigation, orderNumber]);
+
+  if (!orderNumber) return null;
 
   const handleDownload = async () => {
     if (!accessToken) {
@@ -70,8 +75,9 @@ const PgInvoiceViewerScreen = ({ navigation, route }) => {
         { text: 'Close' },
       ]);
     } catch (error) {
-      console.error('[Invoice Viewer Download Error]', error.message);
-      Alert.alert('Download Failed', error.message);
+      logger.error('[Invoice Viewer Download Error]', error.message);
+      const message = invoiceErrorMessage(error);
+      if (message) Alert.alert('Download Failed', message);
     } finally {
       setDownloading(false);
     }
@@ -79,14 +85,14 @@ const PgInvoiceViewerScreen = ({ navigation, route }) => {
 
   const handleWebViewError = (syntheticEvent) => {
     const { nativeEvent } = syntheticEvent;
-    console.error('[WebView Error]', nativeEvent);
+    logger.error('[WebView Error]', nativeEvent);
     setError('Failed to load invoice');
     setLoading(false);
   };
 
   const handleWebViewHttpError = (syntheticEvent) => {
     const { nativeEvent } = syntheticEvent;
-    console.error('[WebView HTTP Error]', nativeEvent);
+    logger.error('[WebView HTTP Error]', nativeEvent);
     
     if (nativeEvent.statusCode === 401) {
       setError('Session expired. Please login again.');
@@ -112,7 +118,7 @@ const PgInvoiceViewerScreen = ({ navigation, route }) => {
       <View style={styles.container}>
         {/* Header Actions */}
         <View style={styles.header}>
-          <TouchableOpacity
+          <TouchableOpacity accessibilityRole="button"
             style={[styles.actionBtn, downloading && styles.actionBtnDisabled]}
             onPress={handleDownload}
             disabled={downloading}
@@ -133,7 +139,7 @@ const PgInvoiceViewerScreen = ({ navigation, route }) => {
           <View style={styles.errorContainer}>
             <Ionicons name="alert-circle-outline" size={48} color={C.error} />
             <Text style={styles.errorText}>{error}</Text>
-            <TouchableOpacity
+            <TouchableOpacity accessibilityRole="button"
               style={styles.retryBtn}
               onPress={() => {
                 setError(null);
@@ -190,8 +196,8 @@ const styles = StyleSheet.create({
     backgroundColor: C.surface,
     borderBottomWidth: 1,
     borderBottomColor: C.border,
-    paddingHorizontal: 16,
-    paddingVertical: 12,
+    paddingHorizontal: pgTheme.space.lg,
+    paddingVertical: pgTheme.space.md,
     flexDirection: 'row',
     gap: 10,
   },
@@ -199,7 +205,7 @@ const styles = StyleSheet.create({
   actionBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: pgTheme.space.sm,
     backgroundColor: C.bg,
     borderRadius: 10,
     paddingHorizontal: 14,
@@ -213,14 +219,14 @@ const styles = StyleSheet.create({
   },
 
   actionBtnText: {
-    fontSize: 13,
+    fontSize: pgTheme.type.body.fontSize,
     fontWeight: '600',
     color: C.textPri,
   },
 
   webViewContainer: {
     flex: 1,
-    backgroundColor: '#fff',
+    backgroundColor: pgTheme.colors.bg,
   },
 
   webView: {
@@ -231,12 +237,12 @@ const styles = StyleSheet.create({
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
-    backgroundColor: '#fff',
+    backgroundColor: pgTheme.colors.bg,
   },
 
   loadingText: {
-    marginTop: 12,
-    fontSize: 14,
+    marginTop: pgTheme.space.md,
+    fontSize: pgTheme.type.label.fontSize,
     color: C.textSec,
   },
 
@@ -244,29 +250,29 @@ const styles = StyleSheet.create({
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
-    backgroundColor: '#fff',
+    backgroundColor: pgTheme.colors.bg,
     paddingHorizontal: 20,
   },
 
   errorText: {
-    marginTop: 16,
-    fontSize: 14,
+    marginTop: pgTheme.space.lg,
+    fontSize: pgTheme.type.label.fontSize,
     color: C.textSec,
     textAlign: 'center',
   },
 
   retryBtn: {
     marginTop: 20,
-    backgroundColor: C.gold,
+    backgroundColor: pgTheme.colors.buyNowBg,
     borderRadius: 10,
-    paddingHorizontal: 24,
-    paddingVertical: 12,
+    paddingHorizontal: pgTheme.space.xl,
+    paddingVertical: pgTheme.space.md,
   },
 
   retryBtnText: {
-    fontSize: 13,
+    fontSize: pgTheme.type.body.fontSize,
     fontWeight: '600',
-    color: '#fff',
+    color: pgTheme.colors.buyNowInk,
   },
 });
 

@@ -1,3 +1,4 @@
+import * as pgTheme from "../theme";
 import React, { useState, useEffect, useCallback, useRef } from "react";
 import {
   View,
@@ -15,23 +16,22 @@ import PgLayout from "../components/PgLayout";
 import PgLoader from "../components/PgLoader";
 import FadeSlideIn from "../components/FadeSlideIn";
 import { getAllGoldRates } from "../api/physicalGoldApi";
-import { colors as themeColors } from "../theme";
 
 const C = {
-  bg:           "#FFFFFF",
-  bgCard:       "#FFFFFF",
-  navy:         themeColors.chrome,
-  gold:         themeColors.primary,
-  goldBright:   themeColors.primaryLight,
-  goldMuted:    "rgba(118,81,13,0.08)",
-  textPrimary:  themeColors.text,
-  textSecondary:themeColors.textMuted,
-  textMuted:    "#9E9E9E",
-  green:        "#15803D",
-  red:          themeColors.danger,
-  border:       themeColors.border,
-  divider:      themeColors.divider,
-  shadowDark:   "rgba(34,30,28,0.08)",
+  bg: pgTheme.colors.bg,
+  bgCard: pgTheme.colors.bg,
+  navy: pgTheme.colors.chrome,
+  gold: pgTheme.colors.primary,
+  goldBright: pgTheme.colors.primaryLight,
+  goldMuted: pgTheme.colors.goldWash,
+  textPrimary: pgTheme.colors.text,
+  textSecondary: pgTheme.colors.textMuted,
+  textMuted: pgTheme.colors.textDisabled,
+  green: pgTheme.colors.success,
+  red: pgTheme.colors.danger,
+  border: pgTheme.colors.border,
+  divider: pgTheme.colors.divider,
+  shadowDark: pgTheme.colors.goldWash,
 };
 
 const OUR_COMPANY = "OXYGOLD.AI";
@@ -52,7 +52,12 @@ const URL_KEYS = /url|website|weblink|sitelink|redirect/i;
 
 const findWebsiteUrl = (row) => {
   for (const [key, value] of Object.entries(row || {})) {
-    if (URL_KEYS.test(key) && typeof value === "string" && value.startsWith("http")) return value;
+    if (
+      URL_KEYS.test(key) &&
+      typeof value === "string" &&
+      value.startsWith("http")
+    )
+      return value;
   }
   return null;
 };
@@ -60,15 +65,26 @@ const findWebsiteUrl = (row) => {
 // A small, tasteful palette for competitor brand names — deterministic per
 // company name (hashed), so the same brand always gets the same color across
 // refreshes instead of shifting with list order.
-const BRAND_COLORS = ["#2C6E7F", "#8E44AD", "#B5495B", "#3B6E4F", "#946200", "#5A5FCC"];
+const BRAND_COLORS = [
+  pgTheme.colors.silverInk,
+  pgTheme.colors.primaryLight,
+  pgTheme.colors.danger,
+  pgTheme.colors.success,
+  pgTheme.colors.warning,
+  pgTheme.colors.primaryLight,
+];
 const brandColor = (name) => {
   let hash = 0;
-  for (let i = 0; i < name.length; i++) hash = (hash * 31 + name.charCodeAt(i)) >>> 0;
+  for (let i = 0; i < name.length; i++)
+    hash = (hash * 31 + name.charCodeAt(i)) >>> 0;
   return BRAND_COLORS[hash % BRAND_COLORS.length];
 };
 
 const fmt = (n, decimals = 0) =>
-  Number(n || 0).toLocaleString("en-IN", { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
+  Number(n || 0).toLocaleString("en-IN", {
+    minimumFractionDigits: decimals,
+    maximumFractionDigits: decimals,
+  });
 
 // they - us: positive means the other provider is pricier.
 const getDiff = (ourPrice, theirPrice) => {
@@ -93,9 +109,19 @@ const LivePulse = () => {
   useEffect(() => {
     const loop = Animated.loop(
       Animated.sequence([
-        Animated.timing(anim, { toValue: 1, duration: 700, useNativeDriver: true, isInteraction: false }),
-        Animated.timing(anim, { toValue: 0.5, duration: 700, useNativeDriver: true, isInteraction: false }),
-      ])
+        Animated.timing(anim, {
+          toValue: 1,
+          duration: 700,
+          useNativeDriver: true,
+          isInteraction: false,
+        }),
+        Animated.timing(anim, {
+          toValue: 0.5,
+          duration: 700,
+          useNativeDriver: true,
+          isInteraction: false,
+        }),
+      ]),
     );
     loop.start();
     return () => loop.stop();
@@ -142,18 +168,25 @@ const HeroRate = ({ row, updatedLabel }) => {
 
       <Text style={styles.heroLabel}>Gold 24K, per gram</Text>
       <Text style={styles.heroPrice}>
-        ₹{fmt(gold24)}<Text style={styles.heroPriceUnit}> /gram</Text>
+        ₹{fmt(gold24)}
+        <Text style={styles.heroPriceUnit}> /gram</Text>
       </Text>
 
       <View style={styles.heroStatRow}>
         <View style={styles.heroStat}>
           <Text style={styles.heroStatLabel}>22K Gold</Text>
-          <Text style={styles.heroStatValue}>₹{fmt(gold22)}<Text style={styles.heroStatUnit}> /gm</Text></Text>
+          <Text style={styles.heroStatValue}>
+            ₹{fmt(gold22)}
+            <Text style={styles.heroStatUnit}> /gm</Text>
+          </Text>
         </View>
         <View style={styles.heroStatDivider} />
         <View style={styles.heroStat}>
           <Text style={styles.heroStatLabel}>Silver</Text>
-          <Text style={styles.heroStatValue}>₹{fmt(silver, 2)}<Text style={styles.heroStatUnit}> /gm</Text></Text>
+          <Text style={styles.heroStatValue}>
+            ₹{fmt(silver, 2)}
+            <Text style={styles.heroStatUnit}> /gm</Text>
+          </Text>
         </View>
       </View>
 
@@ -179,17 +212,25 @@ const CompareRow = ({ label, theirValue, ourValue, decimals = 0, last }) => {
       <View style={styles.compareValuesRow}>
         <View style={styles.compareValueCol}>
           {theirValue > 0 ? (
-            <Text style={styles.compareTheirValue}>₹{fmt(theirValue, decimals)}</Text>
+            <Text style={styles.compareTheirValue}>
+              ₹{fmt(theirValue, decimals)}
+            </Text>
           ) : (
             <Text style={styles.rowDash}>—</Text>
           )}
         </View>
 
         {diff ? (
-          <View style={[
-            styles.diffBadge,
-            diff.tone === "lower" ? styles.diffBadgeLower : diff.tone === "higher" ? styles.diffBadgeHigher : styles.diffBadgeNeutral,
-          ]}>
+          <View
+            style={[
+              styles.diffBadge,
+              diff.tone === "lower"
+                ? styles.diffBadgeLower
+                : diff.tone === "higher"
+                  ? styles.diffBadgeHigher
+                  : styles.diffBadgeNeutral,
+            ]}
+          >
             {diff.tone !== "neutral" && (
               <Ionicons
                 name={diff.tone === "higher" ? "arrow-up" : "arrow-down"}
@@ -198,11 +239,19 @@ const CompareRow = ({ label, theirValue, ourValue, decimals = 0, last }) => {
                 style={styles.diffBadgeArrow}
               />
             )}
-            <Text style={[
-              styles.diffBadgeText,
-              diff.tone === "lower" ? { color: C.green } : diff.tone === "higher" ? { color: C.red } : { color: C.textMuted },
-            ]}>
-              {diff.tone === "neutral" ? "0" : `₹${fmt(Math.abs(theirValue - ourValue), decimals)}`}
+            <Text
+              style={[
+                styles.diffBadgeText,
+                diff.tone === "lower"
+                  ? { color: C.green }
+                  : diff.tone === "higher"
+                    ? { color: C.red }
+                    : { color: C.textMuted },
+              ]}
+            >
+              {diff.tone === "neutral"
+                ? "0"
+                : `₹${fmt(Math.abs(theirValue - ourValue), decimals)}`}
             </Text>
           </View>
         ) : (
@@ -211,7 +260,9 @@ const CompareRow = ({ label, theirValue, ourValue, decimals = 0, last }) => {
 
         <View style={styles.compareValueCol}>
           {ourValue > 0 ? (
-            <Text style={styles.compareOurValue}>₹{fmt(ourValue, decimals)}</Text>
+            <Text style={styles.compareOurValue}>
+              ₹{fmt(ourValue, decimals)}
+            </Text>
           ) : (
             <Text style={styles.rowDash}>—</Text>
           )}
@@ -224,7 +275,8 @@ const CompareRow = ({ label, theirValue, ourValue, decimals = 0, last }) => {
 // ─── One competitor card — 24K/22K/Silver per gram, side by side with our
 // OxyGold.ai rate, plus a clear +/- difference per row. ─────────────────────
 const ProviderCard = ({ row, ourRates, isLast }) => {
-  const companyName = row?.companyName || row?.company || row?.name || "Unknown";
+  const companyName =
+    row?.companyName || row?.company || row?.name || "Unknown";
   const rates = readRates(row);
   const websiteUrl = findWebsiteUrl(row);
   const nameColor = brandColor(companyName);
@@ -232,24 +284,45 @@ const ProviderCard = ({ row, ourRates, isLast }) => {
   return (
     <View style={[styles.card, !isLast && styles.cardDivider]}>
       <View style={styles.cardTopRow}>
-        <Text style={[styles.rowName, { color: nameColor }]} numberOfLines={1}>{companyName}</Text>
+        <Text style={[styles.rowName, { color: nameColor }]} numberOfLines={1}>
+          {companyName}
+        </Text>
       </View>
 
       <View style={styles.compareHeaderRow}>
         <Text style={styles.compareHeaderLabel} />
         <View style={styles.compareValuesRow}>
-          <Text style={[styles.compareHeaderCol, { color: nameColor }]}>{companyName}</Text>
+          <Text style={[styles.compareHeaderCol, { color: nameColor }]}>
+            {companyName}
+          </Text>
           <View style={styles.diffBadge} />
-          <Text style={[styles.compareHeaderCol, { color: C.gold }]}>OXYGOLD.AI</Text>
+          <Text style={[styles.compareHeaderCol, { color: C.gold }]}>
+            OXYGOLD.AI
+          </Text>
         </View>
       </View>
 
-      <CompareRow label="24K Gold /gm" theirValue={rates.gold24g} ourValue={ourRates.gold24g} />
-      <CompareRow label="22K Gold /gm" theirValue={rates.gold22g} ourValue={ourRates.gold22g} />
-      <CompareRow label="Silver /gm" theirValue={rates.silverG} ourValue={ourRates.silverG} decimals={2} last />
+      <CompareRow
+        label="24K Gold /gm"
+        theirValue={rates.gold24g}
+        ourValue={ourRates.gold24g}
+      />
+      <CompareRow
+        label="22K Gold /gm"
+        theirValue={rates.gold22g}
+        ourValue={ourRates.gold22g}
+      />
+      <CompareRow
+        label="Silver /gm"
+        theirValue={rates.silverG}
+        ourValue={ourRates.silverG}
+        decimals={2}
+        last
+      />
 
       {websiteUrl && (
         <TouchableOpacity
+          accessibilityRole="button"
           style={styles.visitBtn}
           onPress={() => Linking.openURL(websiteUrl)}
           activeOpacity={0.7}
@@ -263,12 +336,12 @@ const ProviderCard = ({ row, ourRates, isLast }) => {
 };
 
 const PgAllRatesScreen = ({ navigation }) => {
-  const [rows, setRows]             = useState([]);
-  const [loading, setLoading]       = useState(true);
+  const [rows, setRows] = useState([]);
+  const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [error, setError]           = useState(false);
+  const [error, setError] = useState(false);
   const [lastLoadAt, setLastLoadAt] = useState(null);
-  const [, forceTick]               = useState(0);
+  const [, forceTick] = useState(0);
 
   const load = useCallback(async (isRefresh = false) => {
     if (isRefresh) setRefreshing(true);
@@ -299,21 +372,39 @@ const PgAllRatesScreen = ({ navigation }) => {
     return () => clearInterval(t);
   }, []);
 
-  const ourRow    = rows.find((r) => r?.companyName === OUR_COMPANY);
+  const ourRow = rows.find((r) => r?.companyName === OUR_COMPANY);
   // Only the competitor brands we have the right to display — this also
   // quietly hides IBJA (and anything else the API returns) since it's not
   // in the allow-list.
-  const others    = rows.filter((r) => r?.companyName !== OUR_COMPANY && isAllowedCompetitor(r?.companyName));
-  const ourRates  = readRates(ourRow || {});
+  const others = rows.filter(
+    (r) =>
+      r?.companyName !== OUR_COMPANY && isAllowedCompetitor(r?.companyName),
+  );
+  const ourRates = readRates(ourRow || {});
 
   if (error && !rows.length) {
     return (
-      <PgLayout title="All Gold Rates" showBack onBack={() => navigation.goBack()}>
+      <PgLayout
+        title="All Gold Rates"
+        showBack
+        onBack={() => navigation.goBack()}
+      >
         <View style={styles.centerState}>
-          <Ionicons name="cloud-offline-outline" size={30} color={C.textMuted} />
+          <Ionicons
+            name="cloud-offline-outline"
+            size={30}
+            color={C.textMuted}
+          />
           <Text style={styles.errorTitle}>Unable to load gold rates</Text>
-          <Text style={styles.errorSubtitle}>Check your connection and try again</Text>
-          <TouchableOpacity style={styles.retryBtn} onPress={() => load()} activeOpacity={0.85}>
+          <Text style={styles.errorSubtitle}>
+            Check your connection and try again
+          </Text>
+          <TouchableOpacity
+            accessibilityRole="button"
+            style={styles.retryBtn}
+            onPress={() => load()}
+            activeOpacity={0.85}
+          >
             <Text style={styles.retryBtnText}>Try Again</Text>
           </TouchableOpacity>
         </View>
@@ -323,51 +414,76 @@ const PgAllRatesScreen = ({ navigation }) => {
 
   if (loading) {
     return (
-      <PgLayout title="All Gold Rates" showBack onBack={() => navigation.goBack()}>
+      <PgLayout
+        title="All Gold Rates"
+        showBack
+        onBack={() => navigation.goBack()}
+      >
         <PgLoader label="Loading gold rates..." />
       </PgLayout>
     );
   }
 
   return (
-    <PgLayout title="All Gold Rates" showBack onBack={() => navigation.goBack()}>
+    <PgLayout
+      title="All Gold Rates"
+      showBack
+      onBack={() => navigation.goBack()}
+    >
       <ScrollView
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.scroll}
         refreshControl={
-          <RefreshControl refreshing={refreshing} onRefresh={() => load(true)} tintColor={C.gold} colors={[C.gold]} />
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={() => load(true)}
+            tintColor={C.gold}
+            colors={[C.gold]}
+          />
         }
       >
         <FadeSlideIn>
-        {ourRow ? <HeroRate row={ourRow} updatedLabel={minutesAgoLabel(lastLoadAt)} /> : null}
+          {ourRow ? (
+            <HeroRate row={ourRow} updatedLabel={minutesAgoLabel(lastLoadAt)} />
+          ) : null}
 
-        <View style={styles.sectionHead}>
-          <Text style={styles.sectionTitle}>Compare with other providers</Text>
-          <View style={styles.updatedPill}>
-            <Ionicons name="time-outline" size={11} color={C.textSecondary} />
-            <Text style={styles.sectionSubtitle}>{minutesAgoLabel(lastLoadAt)}</Text>
-          </View>
-        </View>
-
-        <View style={styles.list}>
-          {!others.length ? (
-            <View style={styles.centerState}>
-              <Ionicons name="business-outline" size={26} color={C.textMuted} />
-              <Text style={styles.emptyTitle}>No rate data to show right now</Text>
+          <View style={styles.sectionHead}>
+            <Text accessibilityRole="header" style={styles.sectionTitle}>
+              Compare with other providers
+            </Text>
+            <View style={styles.updatedPill}>
+              <Ionicons name="time-outline" size={11} color={C.textSecondary} />
+              <Text style={styles.sectionSubtitle}>
+                {minutesAgoLabel(lastLoadAt)}
+              </Text>
             </View>
-          ) : (
-            <>
-              {others.map((row, i) => (
-                <ProviderCard
-                  key={row?.companyName || i}
-                  row={row}
-                  ourRates={ourRates}
-                  isLast={i === others.length - 1}
+          </View>
+
+          <View style={styles.list}>
+            {!others.length ? (
+              <View style={styles.centerState}>
+                <Ionicons
+                  name="business-outline"
+                  size={26}
+                  color={C.textMuted}
                 />
-              ))}
-            </>
-          )}
-        </View>
+                <Text style={styles.emptyTitle}>
+                  No rate data to show right now
+                </Text>
+              </View>
+            ) : (
+              <>
+                {others.map((row, i) => (
+                  <ProviderCard
+                    key={row?.companyName || i}
+                    row={row}
+                    ourRates={ourRates}
+                    isLast={i === others.length - 1}
+                  />
+                ))}
+              </>
+            )}
+          </View>
         </FadeSlideIn>
       </ScrollView>
     </PgLayout>
@@ -375,90 +491,269 @@ const PgAllRatesScreen = ({ navigation }) => {
 };
 
 const styles = StyleSheet.create({
-  scroll: { padding: 16, paddingBottom: 40, backgroundColor: C.bg, flexGrow: 1 },
+  scroll: {
+    padding: pgTheme.space.lg,
+    paddingBottom: 40,
+    backgroundColor: C.bg,
+    flexGrow: 1,
+  },
 
   // ── Hero ──
   hero: {
-    position: "relative", overflow: "hidden",
-    backgroundColor: C.navy, borderRadius: 20, padding: 16, marginBottom: 20,
-
+    position: "relative",
+    overflow: "hidden",
+    backgroundColor: C.navy,
+    borderRadius: 20,
+    padding: pgTheme.space.lg,
+    marginBottom: 20,
   },
   trendSvg: { position: "absolute", left: 0, top: 4 },
-  heroTopRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 12 },
-  heroBrand: { fontSize: 12, fontWeight: "700", color: "rgba(255,255,255,0.7)", letterSpacing: 1 },
-  liveBadge: { flexDirection: "row", alignItems: "center", gap: 5, backgroundColor: "rgba(255,255,255,0.08)", borderRadius: 20, paddingHorizontal: 8, paddingVertical: 4 },
-  liveDot: { width: 5, height: 5, borderRadius: 2.5, backgroundColor: "#1F8A4C" },
-  liveBadgeText: { fontSize: 9, fontWeight: "700", color: "#1F8A4C", letterSpacing: 0.5 },
+  heroTopRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginBottom: pgTheme.space.md,
+  },
+  heroBrand: {
+    fontSize: pgTheme.type.small.fontSize,
+    fontWeight: "700",
+    color: pgTheme.colors.onDarkText,
+    letterSpacing: 1,
+  },
+  liveBadge: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    backgroundColor: pgTheme.colors.onDarkWash,
+    borderRadius: 20,
+    paddingHorizontal: pgTheme.space.sm,
+    paddingVertical: pgTheme.space.xs,
+  },
+  liveDot: {
+    width: 5,
+    height: 5,
+    borderRadius: 2.5,
+    backgroundColor: pgTheme.colors.success,
+  },
+  liveBadgeText: {
+    fontSize: pgTheme.type.caption.fontSize,
+    fontWeight: "700",
+    color: pgTheme.colors.success,
+    letterSpacing: 0.5,
+  },
 
-  heroLabel: { fontSize: 11, fontWeight: "500", color: "rgba(255,255,255,0.5)", marginBottom: 4 },
-  heroPrice: { fontSize: 28, fontWeight: "700", color: "#FFFFFF", letterSpacing: -0.6, marginBottom: 12 },
-  heroPriceUnit: { fontSize: 13, fontWeight: "600", color: "rgba(255,255,255,0.45)" },
+  heroLabel: {
+    fontSize: pgTheme.type.caption.fontSize,
+    fontWeight: "500",
+    color: pgTheme.colors.onDarkText,
+    marginBottom: pgTheme.space.xs,
+  },
+  heroPrice: {
+    fontSize: pgTheme.type.hero.fontSize,
+    fontWeight: "700",
+    color: pgTheme.colors.onPrimary,
+    letterSpacing: -0.6,
+    marginBottom: pgTheme.space.md,
+  },
+  heroPriceUnit: {
+    fontSize: pgTheme.type.body.fontSize,
+    fontWeight: "600",
+    color: pgTheme.colors.onDarkText,
+  },
 
-  heroStatRow: { flexDirection: "row", alignItems: "center", backgroundColor: "rgba(255,255,255,0.06)", borderWidth: 1, borderColor: "rgba(255,255,255,0.08)", borderRadius: 14, padding: 11 },
+  heroStatRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: pgTheme.colors.onDarkWash,
+    borderWidth: 1,
+    borderColor: pgTheme.colors.onDarkWash,
+    borderRadius: 14,
+    padding: 11,
+  },
   heroStat: { flex: 1, gap: 2 },
-  heroStatDivider: { width: 1, height: 24, backgroundColor: "rgba(255,255,255,0.12)", marginHorizontal: 14 },
-  heroStatLabel: { fontSize: 11, fontWeight: "500", color: "rgba(255,255,255,0.55)" },
-  heroStatValue: { fontSize: 14, fontWeight: "600", color: "#FFFFFF" },
-  heroStatUnit: { fontSize: 10, fontWeight: "600", color: "rgba(255,255,255,0.45)" },
+  heroStatDivider: {
+    width: 1,
+    height: 24,
+    backgroundColor: pgTheme.colors.onDarkWash,
+    marginHorizontal: 14,
+  },
+  heroStatLabel: {
+    fontSize: pgTheme.type.caption.fontSize,
+    fontWeight: "500",
+    color: pgTheme.colors.onDarkText,
+  },
+  heroStatValue: {
+    fontSize: pgTheme.type.label.fontSize,
+    fontWeight: "600",
+    color: pgTheme.colors.onPrimary,
+  },
+  heroStatUnit: {
+    fontSize: pgTheme.type.caption.fontSize,
+    fontWeight: "600",
+    color: pgTheme.colors.onDarkText,
+  },
 
-  heroUpdated: { fontSize: 10, color: "rgba(255,255,255,0.38)", marginTop: 10, textAlign: "right" },
+  heroUpdated: {
+    fontSize: pgTheme.type.caption.fontSize,
+    color: pgTheme.colors.onDarkText,
+    marginTop: 10,
+    textAlign: "right",
+  },
 
   // ── Section ──
-  sectionHead: { marginBottom: 12 },
-  sectionTitle: { fontSize: 16, fontWeight: "700", color: C.textPrimary, letterSpacing: -0.3 },
-  updatedPill: { flexDirection: "row", alignItems: "center", gap: 5, marginTop: 4 },
-  sectionSubtitle: { fontSize: 12, fontWeight: "500", color: C.textSecondary },
+  sectionHead: { marginBottom: pgTheme.space.md },
+  sectionTitle: {
+    fontSize: pgTheme.type.title.fontSize,
+    fontWeight: "700",
+    color: C.textPrimary,
+    letterSpacing: -0.3,
+  },
+  updatedPill: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    marginTop: pgTheme.space.xs,
+  },
+  sectionSubtitle: {
+    fontSize: pgTheme.type.small.fontSize,
+    fontWeight: "500",
+    color: C.textSecondary,
+  },
 
   // ── Provider list — one flat surface, rows separated by a hairline, not
   // boxed cards ──
   list: {
-    backgroundColor: C.bgCard, borderWidth: 1, borderColor: C.border, borderRadius: 18,
+    backgroundColor: C.bgCard,
+    borderWidth: 1,
+    borderColor: C.border,
+    borderRadius: 18,
     overflow: "hidden",
   },
   card: { padding: 14 },
   cardDivider: { borderBottomWidth: 1, borderBottomColor: C.divider },
-  cardTopRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 10 },
+  cardTopRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginBottom: 10,
+  },
 
-  rowName: { fontSize: 13, fontWeight: "500", color: C.textPrimary },
-  rowDash: { fontSize: 13, color: C.textMuted },
+  rowName: {
+    fontSize: pgTheme.type.body.fontSize,
+    fontWeight: "500",
+    color: C.textPrimary,
+  },
+  rowDash: { fontSize: pgTheme.type.body.fontSize, color: C.textMuted },
 
   // ── Comparison header — brand name left, "OXYGOLD.AI" right ──
-  compareHeaderRow: { flexDirection: "row", alignItems: "center", marginBottom: 6 },
+  compareHeaderRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    marginBottom: 6,
+  },
   compareHeaderLabel: { flex: 1 },
-  compareHeaderCol: { flex: 1, fontSize: 10, fontWeight: "700", letterSpacing: 0.4, textAlign: "center" },
+  compareHeaderCol: {
+    flex: 1,
+    fontSize: pgTheme.type.caption.fontSize,
+    fontWeight: "700",
+    letterSpacing: 0.4,
+    textAlign: "center",
+  },
 
   // ── One row per metal — label left, [their price | diff | our price] right ──
-  compareRow: { flexDirection: "row", alignItems: "center", paddingVertical: 8 },
+  compareRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingVertical: pgTheme.space.sm,
+  },
   compareRowDivider: { borderBottomWidth: 1, borderBottomColor: C.divider },
-  compareLabel: { flex: 1, fontSize: 12, fontWeight: "500", color: C.textSecondary },
+  compareLabel: {
+    flex: 1,
+    fontSize: pgTheme.type.small.fontSize,
+    fontWeight: "500",
+    color: C.textSecondary,
+  },
   compareValuesRow: { flex: 2, flexDirection: "row", alignItems: "center" },
   compareValueCol: { flex: 1, alignItems: "center" },
-  compareTheirValue: { fontSize: 14, fontWeight: "600", color: C.textPrimary },
-  compareOurValue: { fontSize: 14, fontWeight: "700", color: C.gold },
+  compareTheirValue: {
+    fontSize: pgTheme.type.label.fontSize,
+    fontWeight: "600",
+    color: C.textPrimary,
+  },
+  compareOurValue: {
+    fontSize: pgTheme.type.label.fontSize,
+    fontWeight: "700",
+    color: C.gold,
+  },
 
   diffBadge: {
-    minWidth: 56, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 2,
-    borderRadius: 8, paddingHorizontal: 6, paddingVertical: 3,
+    minWidth: 56,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 2,
+    borderRadius: pgTheme.radius.sm,
+    paddingHorizontal: 6,
+    paddingVertical: 3,
   },
-  diffBadgeLower: { backgroundColor: "rgba(20,108,59,0.10)" },
-  diffBadgeHigher: { backgroundColor: "rgba(192,57,43,0.10)" },
+  diffBadgeLower: { backgroundColor: pgTheme.colors.successTint },
+  diffBadgeHigher: { backgroundColor: pgTheme.colors.dangerTint },
   diffBadgeNeutral: { backgroundColor: C.divider },
   diffBadgeArrow: { marginTop: -1 },
-  diffBadgeText: { fontSize: 11, fontWeight: "700" },
+  diffBadgeText: { fontSize: pgTheme.type.caption.fontSize, fontWeight: "700" },
 
   visitBtn: {
-    flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6,
-    borderTopWidth: 1, borderTopColor: C.divider, marginTop: 2, paddingTop: 10,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+    borderTopWidth: 1,
+    borderTopColor: C.divider,
+    marginTop: 2,
+    paddingTop: 10,
   },
-  visitBtnText: { fontSize: 12, fontWeight: "600", color: C.textPrimary },
+  visitBtnText: {
+    fontSize: pgTheme.type.small.fontSize,
+    fontWeight: "600",
+    color: C.textPrimary,
+  },
 
   // ── States ──
-  centerState: { alignItems: "center", paddingVertical: 60, gap: 8, paddingHorizontal: 24 },
-  errorTitle: { fontSize: 15, fontWeight: "600", color: C.textPrimary, marginTop: 4 },
-  errorSubtitle: { fontSize: 13, color: C.textMuted, textAlign: "center" },
-  retryBtn: { marginTop: 14, backgroundColor: C.gold, borderRadius: 12, paddingHorizontal: 22, paddingVertical: 11 },
-  retryBtnText: { fontSize: 14, fontWeight: "600", color: "#FFFFFF" },
-  emptyTitle: { fontSize: 14, fontWeight: "500", color: C.textSecondary, textAlign: "center" },
+  centerState: {
+    alignItems: "center",
+    paddingVertical: 60,
+    gap: pgTheme.space.sm,
+    paddingHorizontal: pgTheme.space.xl,
+  },
+  errorTitle: {
+    fontSize: pgTheme.type.price.fontSize,
+    fontWeight: "600",
+    color: C.textPrimary,
+    marginTop: pgTheme.space.xs,
+  },
+  errorSubtitle: {
+    fontSize: pgTheme.type.body.fontSize,
+    color: C.textMuted,
+    textAlign: "center",
+  },
+  retryBtn: {
+    marginTop: 14,
+    backgroundColor: pgTheme.colors.buyNowBg,
+    borderRadius: pgTheme.radius.md,
+    paddingHorizontal: 22,
+    paddingVertical: 11,
+  },
+  retryBtnText: {
+    fontSize: pgTheme.type.label.fontSize,
+    fontWeight: "600",
+    color: pgTheme.colors.buyNowInk,
+  },
+  emptyTitle: {
+    fontSize: pgTheme.type.label.fontSize,
+    fontWeight: "500",
+    color: C.textSecondary,
+    textAlign: "center",
+  },
 });
 
 export default PgAllRatesScreen;

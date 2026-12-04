@@ -1,3 +1,4 @@
+import * as pgTheme from "../theme";
 import React from "react";
 import { View, Text, StyleSheet, TouchableOpacity } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
@@ -7,16 +8,15 @@ import { Ionicons } from "@expo/vector-icons";
 // savings pill.
 
 const C = {
-  text: themeColors.text,
-  label: "#555555",
-  muted: themeColors.textMuted,
-  free: "#1F8A4C",
-  border: themeColors.divider,
-  divider: themeColors.divider,
+  text: pgTheme.colors.text,
+  label: pgTheme.colors.textMuted,
+  muted: pgTheme.colors.textMuted,
+  free: pgTheme.colors.success,
+  border: pgTheme.colors.divider,
+  divider: pgTheme.colors.divider,
 };
 
 import { formatPercent } from "../utils/makingCharges";
-import { colors as themeColors } from "../theme";
 
 const inr = (n) => `₹${Number(n || 0).toLocaleString("en-IN")}`;
 // Grand total always shows paise (₹1,26,562.20) — display only.
@@ -45,6 +45,7 @@ const BillDetailsCard = ({
   subtotal = 0,
   making = 0,
   makingPercent = null, // e.g. 4 → "Making charges (4%)"
+  handling = null,
   gst = 0,
   discount = 0, // backend discount (GST waiver when it covers the GST)
   deliveryFee = 0,
@@ -68,6 +69,7 @@ const BillDetailsCard = ({
         value={making > 0 ? inr(making) : "FREE"}
         free={making <= 0}
       />
+      {handling != null && <BillRow label="Handling charges" value={inr(handling)} />}
       <BillRow icon="receipt-outline" label="GST (3%)" value={inr(gst)} />
       {discount > 0 && (
         <BillRow
@@ -113,32 +115,32 @@ export default BillDetailsCard;
 
 const s = StyleSheet.create({
   card: {
-    marginHorizontal: 12,
-    padding: 16,
-    backgroundColor: "#FFFFFF",
-    borderRadius: 16,
+    marginHorizontal: pgTheme.space.md,
+    padding: pgTheme.space.lg,
+    backgroundColor: pgTheme.colors.bg,
+    borderRadius: pgTheme.radius.lg,
     borderWidth: 1,
-    borderColor: themeColors.divider,
+    borderColor: pgTheme.colors.divider,
   },
-  title: { fontSize: 15, fontWeight: "600", color: C.text, marginBottom: 10 },
+  title: { fontSize: pgTheme.type.price.fontSize, fontWeight: "600", color: C.text, marginBottom: 10 },
   row: { flexDirection: "row", alignItems: "center", paddingVertical: 7 },
   icon: { width: 24 },
-  labelRow: { flexDirection: "row", alignItems: "center", gap: 4 },
-  label: { fontSize: 13, color: C.label },
-  sub: { fontSize: 11, color: C.muted, marginTop: 1 },
-  value: { fontSize: 13, fontWeight: "500", color: C.text },
+  labelRow: { flexDirection: "row", alignItems: "center", gap: pgTheme.space.xs },
+  label: { fontSize: pgTheme.type.body.fontSize, color: C.label },
+  sub: { fontSize: pgTheme.type.caption.fontSize, color: C.muted, marginTop: 1 },
+  value: { fontSize: pgTheme.type.body.fontSize, fontWeight: "500", color: C.text },
   valueFree: { color: C.free },
-  divider: { height: 1, backgroundColor: C.divider, marginVertical: 8 },
-  totalRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", paddingVertical: 4 },
-  totalLabel: { fontSize: 15, fontWeight: "600", color: C.text },
-  totalValue: { fontSize: 16, fontWeight: "600", color: C.text },
+  divider: { height: 1, backgroundColor: C.divider, marginVertical: pgTheme.space.sm },
+  totalRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", paddingVertical: pgTheme.space.xs },
+  totalLabel: { fontSize: pgTheme.type.price.fontSize, fontWeight: "600", color: C.text },
+  totalValue: { fontSize: pgTheme.type.title.fontSize, fontWeight: "600", color: C.text },
   savings: {
-    marginTop: 12,
+    marginTop: pgTheme.space.md,
     paddingVertical: 9,
-    paddingHorizontal: 12,
+    paddingHorizontal: pgTheme.space.md,
     borderRadius: 10,
-    backgroundColor: "#EAF8F1",
+    backgroundColor: pgTheme.colors.successTint,
     alignItems: "center",
   },
-  savingsText: { fontSize: 13, fontWeight: "500", color: "#15803D" },
+  savingsText: { fontSize: pgTheme.type.body.fontSize, fontWeight: "500", color: pgTheme.colors.successDark },
 });

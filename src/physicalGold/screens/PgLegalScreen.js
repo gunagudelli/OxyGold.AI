@@ -1,18 +1,19 @@
+import * as pgTheme from "../theme";
 import React from "react";
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import PgLayout from "../components/PgLayout";
 import FadeSlideIn from "../components/FadeSlideIn";
-import { colors as themeColors } from "../theme";
+
 
 const C = {
-  bg: "#FFFFFF",
-  card: "#FFFFFF",
-  gold: themeColors.primary,
-  navy: themeColors.text,
-  navyLight: themeColors.textMuted,
-  border: themeColors.border,
-  divider: themeColors.divider,
+  bg: pgTheme.colors.bg,
+  card: pgTheme.colors.bg,
+  gold: pgTheme.colors.primary,
+  navy: pgTheme.colors.text,
+  navyLight: pgTheme.colors.textMuted,
+  border: pgTheme.colors.border,
+  divider: pgTheme.colors.divider,
 };
 
 const LINKS = [
@@ -32,7 +33,7 @@ const PgLegalScreen = ({ navigation }) => {
         <FadeSlideIn>
         <View style={styles.card}>
           {LINKS.map((item, idx) => (
-            <TouchableOpacity
+            <TouchableOpacity accessibilityRole="button"
               key={item.route}
               style={[styles.row, idx < LINKS.length - 1 && styles.rowDivider]}
               onPress={() => navigation.navigate(item.route)}
@@ -51,10 +52,10 @@ const PgLegalScreen = ({ navigation }) => {
 };
 
 const styles = StyleSheet.create({
-  scroll: { paddingHorizontal: 16, paddingTop: 16, paddingBottom: 40 },
+  scroll: { paddingHorizontal: pgTheme.space.lg, paddingTop: pgTheme.space.lg, paddingBottom: 40 },
   card: {
     backgroundColor: C.card,
-    borderRadius: 16,
+    borderRadius: pgTheme.radius.lg,
     paddingHorizontal: 18,
     borderWidth: 1,
     borderColor: C.border,
@@ -62,12 +63,12 @@ const styles = StyleSheet.create({
   row: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 12,
+    gap: pgTheme.space.md,
     paddingVertical: 15,
   },
   rowDivider: { borderBottomWidth: 1, borderBottomColor: C.divider },
   rowIcon: { width: 18, textAlign: "center" },
-  rowText: { flex: 1, fontSize: 14, fontWeight: "500", color: C.navy },
+  rowText: { flex: 1, fontSize: pgTheme.type.label.fontSize, fontWeight: "500", color: C.navy },
 });
 
 export default PgLegalScreen;

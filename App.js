@@ -29,6 +29,16 @@ const AppWithHydration = () => {
     // Register the global session-expired handler.
     // When refresh token fails anywhere in the app, this resets the stack to Login.
     const handleSessionExpired = () => {
+      // Mid-payment: don't yank the customer off the payment screen — it
+      // shows a "Pending" state (verification failed with SESSION_EXPIRED)
+      // instead of losing track of a payment that may have gone through.
+      if (navRef.current?.getCurrentRoute?.()?.name === "PgPaymentHandler") {
+        Alert.alert(
+          "Session Expired",
+          "Your session expired while we were confirming your payment. Please don't pay again — log in and check My Orders for the latest status.",
+        );
+        return;
+      }
       navRef.current?.reset({ index: 0, routes: [{ name: "PgHome" }] });
       Alert.alert(
         "Session Expired",
