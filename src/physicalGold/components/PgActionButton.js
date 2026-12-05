@@ -1,56 +1,108 @@
+import { colors, layout, radius, space, type } from "../theme";
 import React, { memo } from "react";
-import { Text, TouchableOpacity, ActivityIndicator, StyleSheet } from "react-native";
-import { colors } from "../theme";
+import { Text, TouchableOpacity, ActivityIndicator, StyleSheet, View } from "react-native";
+import { Ionicons } from "@expo/vector-icons";
 
-// Shared "Buy Now" / "Add to Cart" button. Default: white pill with a thin
-// magenta border and uppercase label (same as the ASKOXY.AI ADD button). `variant="cta"`: filled
-// orange — the one main buy action on a screen. `size="lg"` is the
-// full-height footer button on Product Details; the default is the compact
-// card chip.
-const ACCENT = "#C0267E";
+// Compact card buttons are 36dp tall; hitSlop restores the 48dp touch target
+// without adding layout height to the card.
+const COMPACT_SLOP = (layout.touchTarget - layout.cardButtonHeight) / 2;
+const COMPACT_HIT_SLOP = { top: COMPACT_SLOP, bottom: COMPACT_SLOP, left: 0, right: 0 };
 
-const PgActionButton = ({ label, onPress, disabled, loading, size = "sm", variant, style }) => {
-  const lg = size === "lg";
-  const cta = variant === "cta";
+/**
+ * `compact` + `tone` are opt-in (used by product cards only); every other
+ * caller keeps the original look.
+ *   tone="buy"  → solid deep-brown fill, gold text
+ *   tone="cart" → white fill, gold outline, dark-gold text
+ *   tone="checkout" → solid orange, white text (any size)
+ *   tone="addCart"  → solid gold (colors.addToCart), white text (any size)
+ */
+function PgActionButton({ label, onPress, disabled, loading, size = "sm", variant, icon, style, faceStyle, compact, tone }) {
+  const large = size === "lg";
+  const outline = variant === "outline";
+  const success = variant === "success";
+  const inactive = Boolean(disabled || loading);
+  const isDisabledLook = disabled && !loading;
+  let ink = success ? colors.successStrong : outline ? colors.goldInk : isDisabledLook ? colors.textMuted : colors.onCta;
+  if (compact && !success && !isDisabledLook) {
+    if (tone === "buy") ink = colors.buyNowInk;
+    else if (tone === "cart" || outline) ink = colors.goldText;
+  }
+  // Solid colour tones, any size: "checkout" = orange (Buy Now), "addCart" = gold (Add to Cart).
+  const solidTone = tone === "checkout" || tone === "addCart";
+  if (solidTone && !success && !isDisabledLook) ink = colors.onPrimary;
+
   return (
     <TouchableOpacity
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ disabled: inactive, busy: Boolean(loading) }}
       onPress={onPress}
-      disabled={disabled || loading}
-      activeOpacity={0.7}
-      hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-      style={[styles.btn, lg ? styles.btnLg : styles.btnSm, cta && styles.btnCta, loading && styles.busy, style]}
+      disabled={inactive}
+      activeOpacity={0.8}
+      hitSlop={compact ? COMPACT_HIT_SLOP : undefined}
+      style={[compact ? styles.compactTarget : styles.target, large && styles.grow, style]}
     >
-      {loading ? (
-        <ActivityIndicator size="small" color={cta ? colors.onPrimary : ACCENT} />
-      ) : (
-        <Text style={[styles.label, lg && styles.labelLg, cta && styles.labelCta]} numberOfLines={1}>
-          {label}
-        </Text>
-      )}
+      <View style={[
+        styles.face,
+        large && styles.largeFace,
+        outline && styles.outline,
+        compact && styles.compactFace,
+        compact && tone === "buy" && styles.toneBuy,
+        compact && (tone === "cart" || outline) && styles.toneCart,
+        tone === "checkout" && styles.toneCheckout,
+        tone === "addCart" && styles.toneAddCart,
+        success && styles.success,
+        isDisabledLook && styles.disabled,
+        faceStyle,
+      ]}>
+        {loading ? <ActivityIndicator size="small" color={ink} /> : (
+          <View style={styles.content}>
+            {!!icon && <Ionicons name={icon} size={large ? 16 : 14} color={ink} importantForAccessibility="no" />}
+            <Text
+              numberOfLines={compact ? 1 : 2}
+              adjustsFontSizeToFit={compact}
+              minimumFontScale={0.8}
+              style={[styles.label, large && styles.largeLabel, compact && styles.compactLabel, { color: ink }]}
+            >
+              {label}
+            </Text>
+          </View>
+        )}
+      </View>
     </TouchableOpacity>
   );
-};
+}
 
 const styles = StyleSheet.create({
-  btn: {
+  target: { minHeight: layout.touchTarget, justifyContent: "center" },
+  grow: { flex: 1 },
+  face: {
+    minHeight: layout.cardActionHeight,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: "#FFFFFF",
-    borderWidth: 1.3,
-    borderColor: ACCENT,
+    paddingHorizontal: space.xs,
+    paddingVertical: space.xs,
+    borderRadius: radius.sm,
+    backgroundColor: colors.cta,
+    borderWidth: 1,
+    borderColor: colors.ctaBorder,
   },
-  btnSm: { height: 32, paddingHorizontal: 16, borderRadius: 20 },
-  btnLg: { flex: 1, height: 50, paddingHorizontal: 16, borderRadius: 12 },
-  btnCta: { backgroundColor: colors.cta, borderColor: colors.cta },
-  busy: { opacity: 0.6 },
-  label: {
-    fontSize: 12,
-    fontWeight: "700",
-    color: ACCENT,
-    textTransform: "uppercase",
-  },
-  labelLg: { fontSize: 14, letterSpacing: 0.3 },
-  labelCta: { color: colors.onPrimary },
+  largeFace: { minHeight: layout.touchTarget, paddingHorizontal: space.sm },
+  outline: { backgroundColor: colors.bg, borderColor: colors.ctaBorder },
+  success: { backgroundColor: colors.successTint, borderColor: colors.successBorder },
+  disabled: { backgroundColor: colors.bgSubtle, borderColor: colors.border },
+  content: { flexDirection: "row", alignItems: "center", gap: space.xs },
+  label: { fontSize: type.small.fontSize, textAlign: "center", flexShrink: 1, fontWeight: "700" },
+  largeLabel: { fontSize: type.price.fontSize },
+
+  // Compact product-card variant
+  compactTarget: { justifyContent: "center" },
+  compactFace: { minHeight: layout.cardButtonHeight, paddingVertical: 0, paddingHorizontal: 6, borderRadius: radius.sm },
+  compactLabel: { fontSize: 12, fontWeight: "600", letterSpacing: 0.1 },
+  toneBuy: { backgroundColor: colors.buyNowBg, borderColor: colors.buyNowBg },
+  toneCart: { backgroundColor: colors.bg, borderColor: colors.goldAccent },
+  toneCheckout: { backgroundColor: colors.buyNow, borderColor: colors.buyNow },
+  toneAddCart: { backgroundColor: colors.addToCart, borderColor: colors.addToCart },
 });
 
 export default memo(PgActionButton);

@@ -1,10 +1,13 @@
-import React, { useState, useEffect, useRef, useCallback, memo } from "react";
+import { getProductVariants } from "../api/sharedCatalogReads";
+import * as pgTheme from "../theme";
+import React, { useState, useEffect, useRef, useCallback, useMemo, memo } from "react";
 import {
   View,
   Text,
   ScrollView,
   StyleSheet,
   TouchableOpacity,
+  Pressable,
   ActivityIndicator,
   Image,
   Animated,
@@ -12,31 +15,32 @@ import {
   TextInput,
   BackHandler,
   RefreshControl,
-  Linking,
   Alert,
-  AppState,
   useWindowDimensions,
 } from "react-native";
 import { useSelector, useDispatch } from "react-redux";
 import { Ionicons } from "@expo/vector-icons";
 import { useFocusEffect } from "@react-navigation/native";
-import { LinearGradient } from "expo-linear-gradient";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { selectUserId, selectAccessToken } from "../../store/authSlice";
 import {
   incrementWishlistCount,
   decrementWishlistCount,
   setCartCount,
 } from "../../store/cartSlice";
+import LivePricesCard from "../components/LivePricesCard";
+import useLiveMetalRates from "../hooks/useLiveMetalRates";
 import ProductCard from "../components/ProductCard";
+import FilterChips from "../components/FilterChips";
+import useGridColumns from "../hooks/useGridColumns";
+import { filterProducts, formatGrams, getHomeSearchProducts, getWeightOptions } from "../utils/productCardContent";
 import PgLayout from "../components/PgLayout";
+import PgLoader from "../components/PgLoader";
 import FadeSlideIn from "../components/FadeSlideIn";
-import ScrollReveal, {
-  createRevealHub,
-  ScrollRevealProvider,
-} from "../components/ScrollReveal";
 import GuestLoginSheet from "../components/GuestLoginSheet";
 import ProductQuickViewSheet from "../components/ProductQuickViewSheet";
-import { IbjaPartnerCard, LeadershipTeam, GroupCompanies } from "../components/HomeTrustSections";
+import HomeFooter from "../components/HomeFooter";
+import LeadershipMarquee from "../components/LeadershipMarquee";
 import { showCartActionError } from "../utils/cartErrors";
 import useCartQuantities from "../hooks/useCartQuantities";
 import { resolveImageUrl } from "../utils/resolveImageUrl";
@@ -45,40 +49,39 @@ import {
   getMainCategories,
   getSubCategories,
   getProducts,
-  getProductVariants,
   searchAllProducts,
   getCategoryImages,
   getWishlist,
   addToWishlist,
   removeFromWishlist,
-  getOxygoldRates,
   getUserAddresses,
   addToCart,
   getCart,
 } from "../api/physicalGoldApi";
-import AsyncStorage from "@react-native-async-storage/async-storage";
 import { performanceMonitor } from "../../utils/performanceMonitor";
 import { keyExtractor } from "../../utils/flatListOptimizations";
 
+
+const CELL_GAP = 12; // gap between product cards
+const HOME_HEADER = pgTheme.colors.chromeSoft;
+
 const BrandBanner = memo(({ onPress }) => {
   const { width } = useWindowDimensions();
-  const portraitWidth = Math.min(220, (width - 32) * 0.45);
+  const portraitWidth = Math.min(220, (width - pgTheme.layout.gutter * 2) * 0.42);
 
   return (
-    <TouchableOpacity accessibilityRole="button" activeOpacity={0.92} onPress={onPress} style={styles.brandBanner}>
-      <LinearGradient
-        colors={["#2E1E62", "#4B3888", "#6B52B5"]}
-        start={{ x: 0, y: 0 }}
-        end={{ x: 1, y: 1 }}
-        style={StyleSheet.absoluteFill}
-      />
+    <Pressable
+      accessibilityRole="button"
+      onPress={onPress}
+      style={({ pressed }) => [styles.brandBanner, pressed && styles.brandBannerPressed]}
+    >
       <View style={styles.brandText}>
         <Text style={styles.brandEyebrow}>24K GOLD · 999 SILVER</Text>
-        <Text style={styles.brandTitle}>Pure Gold &amp; Silver</Text>
+        <Text accessibilityRole="header" style={styles.brandTitle}>Pure Gold &amp; Silver</Text>
         <Text style={styles.brandSub}>Delivered home · fully insured</Text>
         <View style={styles.brandBtn}>
           <Text style={styles.brandBtnText}>Shop Now</Text>
-          <Ionicons name="arrow-forward" size={13} color="#4B3888" />
+          <Ionicons name="arrow-forward" size={13} color={pgTheme.colors.goldInk} />
         </View>
       </View>
 
@@ -88,57 +91,36 @@ const BrandBanner = memo(({ onPress }) => {
         resizeMode="contain"
         fadeDuration={0}
       />
-    </TouchableOpacity>
+    </Pressable>
   );
 });
 
 // ─── Design Tokens — Physical Gold palette (matches oxygold web app) ──
 const C = {
-  bg: "#FFFFFF",
-  bgCard: "#FFFFFF",
-  bgElevated: "#FFFFFF",
-  bgGlass: "rgba(255,255,255,0.92)",
-  gold: "#503189",
-  goldBright: "#8A73B8",
-  goldSoft: "#503189",
-  goldMuted: "rgba(80,49,137,0.10)",
-  goldBorder: "rgba(80,49,137,0.20)",
-  goldText: "#503189",
-  white: "#FFFFFF",
-  textPrimary: "#333333",
-  textSecondary: "#757575",
-  textMuted: "#9E9E9E",
-  green: "#15803D",
-  greenBg: "rgba(20,108,59,0.08)",
-  red: "#E53935",
-  border: "#E0E0E0",
-  borderStrong: "#D8CFC3",
-  divider: "#EEEEF3",
-  shadowGold: "rgba(80,49,137,0.15)",
-  shadowDark: "rgba(34,30,28,0.10)",
-  shimmer: "#F7F7F9",
+  bg: pgTheme.colors.bg,
+  bgCard: pgTheme.colors.bg,
+  bgElevated: pgTheme.colors.bg,
+  bgGlass: pgTheme.colors.translucentCard,
+  gold: pgTheme.colors.primary,
+  goldBright: pgTheme.colors.primaryLight,
+  goldSoft: pgTheme.colors.primary,
+  goldMuted: pgTheme.colors.goldWash,
+  goldBorder: pgTheme.colors.goldEdge,
+  goldText: pgTheme.colors.primary,
+  white: pgTheme.colors.bg,
+  textPrimary: pgTheme.colors.text,
+  textSecondary: pgTheme.colors.textMuted,
+  textMuted: pgTheme.colors.textDisabled,
+  green: pgTheme.colors.successDark,
+  greenBg: pgTheme.colors.successTint,
+  red: pgTheme.colors.danger,
+  border: pgTheme.colors.border,
+  borderStrong: pgTheme.colors.border,
+  divider: pgTheme.colors.divider,
+  shadowGold: pgTheme.colors.goldWash,
+  shadowDark: pgTheme.colors.goldWash,
+  shimmer: pgTheme.colors.bgSubtle,
 };
-
-// Deep aubergine keeps the footer premium and aligned with the purple brand.
-const FOOTER_BG = "#3A2873"; // fallback under the banner-violet gradient
-const FOOTER_ACCENT = "#D6C7F2";
-// Metal names in the "Our Price Today" rates — gold for gold, silver for silver.
-const GOLD_LABEL = "#B8860B";
-const SILVER_LABEL = "#6B7785";
-
-const WHY_SHOP = [
-  { icon: "shield-checkmark-outline", title: "BIS Hallmarked", subtitle: "Certified purity" },
-  { icon: "car-outline", title: "Secure Delivery", subtitle: "Delivered in 2–3 days" },
-  { icon: "lock-closed-outline", title: "Secure Payments", subtitle: "Encrypted transactions" },
-  { icon: "headset-outline", title: "Dedicated Support", subtitle: "Help when you need it" },
-];
-
-const FOOTER_POLICIES = [
-  { label: "Privacy Policy", route: "PgPrivacyPolicy" },
-  { label: "Terms & Conditions", route: "PgTerms" },
-  { label: "Cookie Policy", route: "PgCookiePolicy" },
-  { label: "Cancellation Policy", route: "PgCancellationPolicy" },
-];
 
 const Placeholder = ({ width, height, borderRadius = 8, style }) => (
   <View style={[{ width, height, borderRadius, backgroundColor: C.shimmer }, style]} />
@@ -211,7 +193,7 @@ const LazyImage = memo(
     if (!uri || errored) {
       return (
         <View style={[style, styles.categoryImgFallback]}>
-          <Ionicons name="diamond-outline" size={26} color="#CF8B17" />
+          <Ionicons name="diamond-outline" size={26} color={pgTheme.colors.brandGold} />
         </View>
       );
     }
@@ -237,13 +219,13 @@ const LazyImage = memo(
 );
 
 // ─── Section Header ───────────────────────────────────────────────────────────
-const SectionHeader = memo(({ title, eyebrow, count, onViewAll, onBack, showBack, titleStyle }) => (
+const SectionHeader = memo(({ title, eyebrow, count, onViewAll, onBack, showBack, titleStyle, linkColor = C.gold }) => (
   <View style={styles.sectionHeader}>
     <View style={{ flex: 1 }}>
     {!!eyebrow && <Text style={styles.sectionEyebrow}>{eyebrow}</Text>}
     <View style={styles.sectionTitleRow}>
       {showBack && (
-        <TouchableOpacity
+        <TouchableOpacity accessibilityRole="button" accessibilityLabel="Previous"
           onPress={onBack}
           style={styles.backBtn}
           activeOpacity={0.7}
@@ -252,7 +234,7 @@ const SectionHeader = memo(({ title, eyebrow, count, onViewAll, onBack, showBack
           <Ionicons name="chevron-back" size={18} color={C.textPrimary} />
         </TouchableOpacity>
       )}
-      <Text style={[styles.sectionTitle, titleStyle]}>{title}</Text>
+      <Text accessibilityRole="header" style={[styles.sectionTitle, titleStyle]}>{title}</Text>
       {count != null && count > 0 && (
         <View style={styles.countPill}>
           <Text style={styles.countPillText}>{count}</Text>
@@ -261,141 +243,29 @@ const SectionHeader = memo(({ title, eyebrow, count, onViewAll, onBack, showBack
     </View>
     </View>
     {onViewAll && (
-      <TouchableOpacity
+      <TouchableOpacity accessibilityRole="button"
         onPress={onViewAll}
         style={styles.viewAllBtn}
         activeOpacity={0.6}
         hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
       >
-        <Text style={styles.viewAllText}>View all</Text>
-        <Ionicons name="chevron-forward" size={14} color={C.gold} />
+        <Text style={[styles.viewAllText, { color: linkColor }]}>View all</Text>
+        <Ionicons name="chevron-forward" size={14} color={linkColor} />
       </TouchableOpacity>
     )}
   </View>
 ));
 
 // "2 mins ago" / "3 hrs ago" style relative time, for the last real price move.
-const formatTimeAgo = (ts) => {
-  if (!ts) return "";
-  const diffSec = Math.floor((Date.now() - ts) / 1000);
-  if (diffSec < 60) return "just now";
-  const diffMin = Math.floor(diffSec / 60);
-  if (diffMin < 60) return `${diffMin} min${diffMin > 1 ? "s" : ""} ago`;
-  const diffHr = Math.floor(diffMin / 60);
-  if (diffHr < 24) return `${diffHr} hr${diffHr > 1 ? "s" : ""} ago`;
-  const diffDay = Math.floor(diffHr / 24);
-  return `${diffDay} day${diffDay > 1 ? "s" : ""} ago`;
-};
-
-// ─── Rate column — one karat/metal cell inside the live-rates card ────────────
-const RateColumn = memo(({ label, rate, decimals, labelColor, dotColor }) => {
-  // Re-render every 30s purely so "X mins ago" keeps advancing even when no
-  // new price has come in — otherwise it'd freeze at whatever it read on
-  // the render that set it.
-  const [, forceTick] = useState(0);
-  useEffect(() => {
-    const t = setInterval(() => forceTick((n) => n + 1), 30000);
-    return () => clearInterval(t);
-  }, []);
-
-  return (
-    <View style={styles.rateBlock}>
-      <View style={styles.rateLabelRow}>
-        <View style={[styles.rateDot, { backgroundColor: dotColor }]} />
-        <Text style={[styles.rateLabel, labelColor && { color: labelColor }]} numberOfLines={1}>
-          {label}
-        </Text>
-      </View>
-      <Text style={styles.rateValue} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}>
-        ₹
-        {Number(rate.price || 0).toLocaleString("en-IN", {
-          minimumFractionDigits: decimals,
-          maximumFractionDigits: decimals,
-        })}
-        <Text style={styles.rateUnit}>/gm</Text>
-      </Text>
-      {rate.direction ? (
-        <View
-          style={[
-            styles.rateChangeRow,
-            { backgroundColor: rate.direction === "up" ? "#EAF8F1" : "#FDECEA" },
-          ]}
-        >
-          <Ionicons
-            name={rate.direction === "up" ? "trending-up" : "trending-down"}
-            size={11}
-            color={rate.direction === "up" ? C.green : C.red}
-          />
-          <Text style={[styles.rateChangeText, { color: rate.direction === "up" ? C.green : C.red }]}>
-            {rate.direction === "up" ? "+" : ""}
-            {rate.changePct.toFixed(2)}%
-          </Text>
-        </View>
-      ) : null}
-      {rate.changeAmount != null && rate.changedAt != null && (
-        <Text style={styles.rateChangeMeta} numberOfLines={1}>
-          {rate.direction === "up" ? "+" : "-"}₹{rate.changeAmount.toLocaleString("en-IN")} ·{" "}
-          {formatTimeAgo(rate.changedAt)}
-        </Text>
-      )}
-    </View>
-  );
-});
-
-const CATEGORY_THEMES = {
-  gold: {
-    backgroundColor: "#FBF4E6",
-    borderColor: "#EDDDB8",
-    ink: "#704C15",
-    image: require("../../../assets/Goldrateicon.png"),
-  },
-  silver: {
-    backgroundColor: "#F1F3F7",
-    borderColor: "#DFE3EB",
-    ink: "#42546B",
-    image: require("../../../assets/silverrate.png"),
-  },
-  other: { backgroundColor: "#F5F1FA", borderColor: "#E8DFF1", ink: "#503189" },
-};
-
-const CategoryTile = memo(({ name, metal, uri, onPress }) => {
-  const { backgroundColor, borderColor, ink, image } = CATEGORY_THEMES[metal || "other"];
-  const [failedUri, setFailedUri] = useState(null);
-  const remoteImage = uri && uri !== failedUri;
-  const source = remoteImage ? { uri, cache: "force-cache" } : image;
-  return (
-    <TouchableOpacity
-      style={[styles.categoryTile, { backgroundColor, borderColor }]}
-      accessibilityRole="button"
-      accessibilityLabel={"Explore " + name}
-      activeOpacity={0.82}
-      onPress={onPress}
-    >
-      <View style={styles.categoryTileCopy}>
-        <Text style={styles.categoryTileName}>{name}</Text>
-        <Text style={styles.categoryTileDescription}>{metal ? "Coins & bars" : "Browse the range"}</Text>
-        <View style={styles.categoryTileAction}>
-          <Text style={[styles.categoryTileActionText, { color: ink }]}>Explore</Text>
-          <Ionicons name="arrow-forward" size={12} color={ink} />
-        </View>
-      </View>
-      {source ? (
-        <Image
-          source={source}
-          style={styles.categoryTileImage}
-          resizeMode="contain"
-          fadeDuration={0}
-          onError={remoteImage ? () => setFailedUri(uri) : undefined}
-        />
-      ) : (
-        <Ionicons name="diamond-outline" size={26} color={ink} />
-      )}
-    </TouchableOpacity>
-  );
-});
 
 // ─── Main Component ───────────────────────────────────────────────────────────
 const PgHomeScreen = ({ navigation, route }) => {
+  const isHomeRoute = route?.name === "PgHome";
+  const productColumns = useGridColumns(); // 2 phones · 3 small tablets · 4 large tablets
+  const productCell = { width: `${100 / productColumns}%` };
+  // Separate little cards with a small, even gap (CELL_GAP) between them.
+  const joinedCell = () => ({ width: `${100 / productColumns}%`, paddingHorizontal: CELL_GAP / 2, paddingBottom: 18 });
+  const { bottom } = useSafeAreaInsets();
   // Opened as the separate "PgCategory" screen (a category's products) when a
   // category is passed in — own screen, so the header back arrow, Android
   // back and the iOS swipe-back all return to Home.
@@ -408,19 +278,12 @@ const PgHomeScreen = ({ navigation, route }) => {
   const [categories, setCategories] = useState([]);
   const [products, setProducts] = useState([]);
   const [loading, setLoading] = useState({
-    categories: false,
-    products: false,
+    categories: true,
+    products: isCategoryScreen,
   });
   const [viewMode, setViewMode] = useState(isCategoryScreen ? "products" : "categories");
   const [activeCategory, setActiveCategory] = useState(routeCategory?.id ?? null);
   const [activeCategoryName, setActiveCategoryName] = useState(routeCategory?.name || "");
-  const [showAllProducts, setShowAllProducts] = useState(false);
-
-  // Cross-sell — viewing Gold shows an "Explore Silver" strip below the
-  // results, and vice versa. Same idea both directions, on purpose.
-  const [crossSellCategory, setCrossSellCategory] = useState(null);
-  const [crossSellProducts, setCrossSellProducts] = useState([]);
-  const [crossSellLoading, setCrossSellLoading] = useState(false);
 
   // ── Image maps — keyed by id → url ────────────────────────────────────────
   const [categoryImages, setCategoryImages] = useState({});
@@ -432,12 +295,11 @@ const PgHomeScreen = ({ navigation, route }) => {
 
   // Search
   const [searchQuery, setSearchQuery] = useState("");
-  const [searchFocused, setSearchFocused] = useState(false);
-  const [searchResults, setSearchResults] = useState({
-    categories: [],
-    products: [],
-  });
-  const [isSearchActive, setIsSearchActive] = useState(false);
+  const searchTerm = searchQuery.trim();
+  const isSearchActive = searchTerm.length > 0;
+  const [homeSearchOpen, setHomeSearchOpen] = useState(false);
+  const [searchResponse, setSearchResponse] = useState(null);
+  const [searchAttempt, setSearchAttempt] = useState(0);
   const [allProductsCache, setAllProductsCache] = useState([]);
   const searchInputRef = useRef(null);
 
@@ -468,32 +330,13 @@ const PgHomeScreen = ({ navigation, route }) => {
   const [goldProducts, setGoldProducts] = useState([]);
   const [silverProducts, setSilverProducts] = useState([]);
   const [metalProductsLoading, setMetalProductsLoading] = useState(false);
+  // Home "All Products" filters
+  const [homeMetal, setHomeMetal] = useState("all");
+  const [homeWeight, setHomeWeight] = useState(null);
 
-  // Live gold / silver rates
-  const [goldRate, setGoldRate] = useState({
-    price: null,
-    changePct: null,
-    direction: null,
-    changeAmount: null,
-    changedAt: null,
-  });
-  const [gold22kRate, setGold22kRate] = useState({
-    price: null,
-    changePct: null,
-    direction: null,
-    changeAmount: null,
-    changedAt: null,
-  });
-  const [silverRate, setSilverRate] = useState({
-    price: null,
-    changePct: null,
-    direction: null,
-    changeAmount: null,
-    changedAt: null,
-  });
-
-  // When the live rates were last fetched — shown as "Updated 12:30 PM".
-  const [ratesUpdatedAt, setRatesUpdatedAt] = useState(null);
+  const { goldRate, gold22kRate, silverRate, ratesUpdatedAt, ratesUnavailable, refreshRates } =
+    useLiveMetalRates(isCategoryScreen);
+  const openAllRates = useCallback(() => navigation.navigate("PgAllRates"), [navigation]);
 
   // Pull-to-refresh
   const [refreshing, setRefreshing] = useState(false);
@@ -506,28 +349,33 @@ const PgHomeScreen = ({ navigation, route }) => {
   const [addressLoading, setAddressLoading] = useState(true);
 
   const scrollViewRef = useRef(null);
-  const categoryOffset = useRef(0);
+  const productsOffset = useRef(0); // "Shop Now" scrolls to All Products
   // True once the banner band has scrolled up under the search bar — the bar
   // then lifts off the content with a soft shadow.
   const [topBarRaised, setTopBarRaised] = useState(false);
   const topBarRaisedRef = useRef(false);
-  const [revealHub] = useState(createRevealHub);
 
   const handleScroll = useCallback((e) => {
-    // Coalesced to one pass per frame; on Home it lets the leadership and
-    // company carousels know when they're on screen (auto-slide only then).
-    revealHub.notify();
     const raised = e.nativeEvent.contentOffset.y > 4;
     if (raised !== topBarRaisedRef.current) {
       topBarRaisedRef.current = raised;
       setTopBarRaised(raised);
     }
-  }, [revealHub, viewMode]);
+  }, []);
 
   // ── Toast ──────────────────────────────────────────────────────────────────
   const showToast = useCallback((text, added) => {
     if (toastTimeoutRef.current) clearTimeout(toastTimeoutRef.current);
-    setWishlistToast({ visible: true, text, added });
+    setWishlistToast({ visible: true, text, added, kind: "wishlist" });
+    toastTimeoutRef.current = setTimeout(
+      () => setWishlistToast({ visible: false, text: "", added: true }),
+      2500,
+    );
+  }, []);
+  // Simple notice at the top: "Item added to cart".
+  const showCartToast = useCallback(() => {
+    if (toastTimeoutRef.current) clearTimeout(toastTimeoutRef.current);
+    setWishlistToast({ visible: true, text: "Item added to cart", added: true, kind: "cart" });
     toastTimeoutRef.current = setTimeout(
       () => setWishlistToast({ visible: false, text: "", added: true }),
       2500,
@@ -564,101 +412,14 @@ const PgHomeScreen = ({ navigation, route }) => {
     ])
       .then(([goldRes, silverRes]) => {
         if (!alive) return;
-        // ₹0 / unpriced products are hidden everywhere on Home.
-        // Even count (2 per row) so no row ends with an empty gap; up to 6.
-        const fullRows = (list) => {
-          const top = list.slice(0, 6);
-          return top.length > 1 ? top.slice(0, top.length - (top.length % 2)) : top;
-        };
-        setGoldProducts(goldRes.status === "fulfilled" ? fullRows(withPrice(goldRes.value)) : []);
-        setSilverProducts(silverRes.status === "fulfilled" ? fullRows(withPrice(silverRes.value)) : []);
+        // ₹0 / unpriced products are hidden everywhere on Home. Home now
+        // shows every priced product (filterable by metal and weight).
+        setGoldProducts(goldRes.status === "fulfilled" ? withPrice(goldRes.value) : []);
+        setSilverProducts(silverRes.status === "fulfilled" ? withPrice(silverRes.value) : []);
       })
       .finally(() => { if (alive) setMetalProductsLoading(false); });
     return () => { alive = false; };
   }, [categories]);
-
-  // ── Live gold / silver rates — direction is vs. the last rate we saw ───────
-  // Pull-to-refresh uses the same fetch as the 30-second polling interval.
-  const loadRatesRef = useRef(async () => {});
-
-  useEffect(() => {
-    let alive = true;
-
-    const SETTERS = {
-      gold: setGoldRate,
-      gold22k: setGold22kRate,
-      silver: setSilverRate,
-    };
-
-    const applyRate = async (kind, price) => {
-      if (!price) return;
-      // One JSON blob per metal — holds the last known price AND the last
-      // *actual* change event (amount/direction/when), so that when a poll
-      // brings back the same price again, we keep showing how much it last
-      // moved and how long ago, instead of the badge just disappearing.
-      const storageKey = `pg_rate_${kind}`;
-      let stored = null;
-      try {
-        const raw = await AsyncStorage.getItem(storageKey);
-        stored = raw ? JSON.parse(raw) : null;
-      } catch {}
-      if (!alive) return;
-
-      let direction = stored?.direction ?? null;
-      let changePct = stored?.changePct ?? null;
-      let changeAmount = stored?.changeAmount ?? null;
-      let changedAt = stored?.changedAt ?? null;
-
-      if (stored?.price && stored.price > 0 && stored.price !== price) {
-        direction = price > stored.price ? "up" : "down";
-        changePct = ((price - stored.price) / stored.price) * 100;
-        changeAmount = Math.abs(price - stored.price);
-        changedAt = Date.now();
-      }
-
-      SETTERS[kind]({ price, changePct, direction, changeAmount, changedAt });
-      AsyncStorage.setItem(
-        storageKey,
-        JSON.stringify({ price, changePct, direction, changeAmount, changedAt }),
-      ).catch(() => {});
-    };
-
-    const loadRates = async () => {
-      const rates = await getOxygoldRates();
-      if (!alive || !rates) return;
-      setRatesUpdatedAt(Date.now());
-      applyRate("gold", rates.gold24k);
-      applyRate("gold22k", rates.gold22k);
-      applyRate("silver", rates.silverPerGram);
-    };
-
-    loadRatesRef.current = loadRates;
-    return () => {
-      alive = false;
-    };
-  }, []);
-
-  // Refresh right away whenever Home is shown or the app comes back to the
-  // foreground, then every 30s — only while Home is on screen and the app is
-  // open (no polling in the background).
-  useFocusEffect(
-    useCallback(() => {
-      if (isCategoryScreen) return undefined;
-      let timer = null;
-      const start = () => {
-        loadRatesRef.current();
-        clearInterval(timer);
-        timer = setInterval(() => loadRatesRef.current(), 30000);
-      };
-      const stop = () => clearInterval(timer);
-      if (AppState.currentState === "active") start();
-      const sub = AppState.addEventListener("change", (s) => (s === "active" ? start() : stop()));
-      return () => {
-        stop();
-        sub.remove();
-      };
-    }, [isCategoryScreen]),
-  );
 
   useFocusEffect(
     useCallback(() => {
@@ -730,13 +491,14 @@ const PgHomeScreen = ({ navigation, route }) => {
       try {
         await addToCart(userId, product.id, variantId, 1);
         await refreshCart(); // card turns into the − qty + stepper
+        showCartToast();
       } catch (e) {
         showCartActionError(e, navigation);
       } finally {
         setCartLoadingId(null);
       }
     },
-    [userId, cartVariantIds, dispatch, navigation, requireAuth, refreshCart],
+    [userId, cartVariantIds, dispatch, navigation, requireAuth, refreshCart, showCartToast],
   );
 
   // ── Buy Now from a product card — adds the card's resolved default
@@ -767,7 +529,6 @@ const PgHomeScreen = ({ navigation, route }) => {
         navigation.navigate("PgCheckout", {
           cartTotal: cart?.totalPayableAmount || 0,
           cartItems,
-          showGstPopup: true, // skipped the Cart, so Checkout shows the GST popup
         });
       } catch (e) {
         showCartActionError(e, navigation);
@@ -782,7 +543,6 @@ const PgHomeScreen = ({ navigation, route }) => {
   // Works for guests too — getMainCategories falls back to the guest read
   // key when there's no userId.
   const fetchCategories = async () => {
-    const t0 = Date.now();
     try {
       setLoading((p) => ({ ...p, categories: true }));
       const data = await getMainCategories(userId);
@@ -792,10 +552,7 @@ const PgHomeScreen = ({ navigation, route }) => {
     } catch (_) {
       setCategoriesError(true);
     } finally {
-      setTimeout(
-        () => setLoading((p) => ({ ...p, categories: false })),
-        Math.max(0, 800 - (Date.now() - t0)),
-      );
+      setLoading((p) => ({ ...p, categories: false }));
     }
   };
 
@@ -874,7 +631,6 @@ const PgHomeScreen = ({ navigation, route }) => {
   // first, and if that comes back empty, silently pull products from every
   // sub-category underneath it and merge — the user never sees a sub-category screen.
   const fetchProductsData = async (categoryId) => {
-    const t0 = Date.now();
     try {
       setLoading((p) => ({ ...p, products: true }));
       setProducts([]);
@@ -912,10 +668,7 @@ const PgHomeScreen = ({ navigation, route }) => {
       setProducts(withPrice(items)); // hide ₹0 / unpriced products
     } catch (_) {
     } finally {
-      setTimeout(
-        () => setLoading((p) => ({ ...p, products: false })),
-        Math.max(0, 800 - (Date.now() - t0)),
-      );
+      setLoading((p) => ({ ...p, products: false }));
     }
   };
 
@@ -924,7 +677,7 @@ const PgHomeScreen = ({ navigation, route }) => {
     setRefreshing(true);
     try {
       await Promise.all([
-        loadRatesRef.current(),
+        refreshRates(),
         viewMode === "products" && activeCategory
           ? fetchProductsData(activeCategory)
           : fetchCategories(),
@@ -943,51 +696,6 @@ const PgHomeScreen = ({ navigation, route }) => {
     return null;
   };
 
-  const loadCrossSell = async (currentCat) => {
-    const metal = detectMetal(currentCat?.name);
-    const otherMetal = metal === "gold" ? "silver" : metal === "silver" ? "gold" : null;
-
-    // A catalog can have more than one category whose name mentions the
-    // metal (e.g. "Silver" and "Silver Coins") — picking just the first
-    // match risks landing on one with zero products while a later match
-    // has real stock. Try every metal-name match first, in order.
-    const metalCandidates = otherMetal
-      ? categories.filter((c) => c.id !== currentCat.id && detectMetal(c.name) === otherMetal)
-      : [];
-
-    // Fallback — the category names may not literally say "gold"/"silver"
-    // at all, so if metal-matching finds nothing, fall back to any other
-    // category with stock (Amazon/Flipkart-style "you might also like",
-    // not strictly a same/other-metal pairing).
-    const fallbackCandidates = categories.filter(
-      (c) => c.id !== currentCat.id && !metalCandidates.some((m) => m.id === c.id),
-    );
-
-    const candidates = [...metalCandidates, ...fallbackCandidates];
-    if (!candidates.length) {
-      setCrossSellCategory(null);
-      setCrossSellProducts([]);
-      return;
-    }
-
-    setCrossSellLoading(true);
-    try {
-      for (const cat of candidates) {
-        const items = withPrice(await fetchProductsForCategory(cat.id).catch(() => []));
-        if (items.length) {
-          setCrossSellCategory(cat);
-          setCrossSellProducts(items.slice(0, 6));
-          return;
-        }
-      }
-      // Nothing in the whole catalog had stock besides the current category.
-      setCrossSellCategory(null);
-      setCrossSellProducts([]);
-    } finally {
-      setCrossSellLoading(false);
-    }
-  };
-
   // Tapping a category (or a sub-category, cross-sell "View All", search
   // category) opens its own screen.
   const handleCategoryPress = (cat) => {
@@ -1000,9 +708,7 @@ const PgHomeScreen = ({ navigation, route }) => {
     setActiveCategory(cat.id);
     setActiveCategoryName(cat.name || "");
     setViewMode("products");
-    setShowAllProducts(false);
     fetchProductsData(cat.id);
-    loadCrossSell(cat);
     scrollViewRef.current?.scrollTo({ y: 0, animated: true });
   };
 
@@ -1015,37 +721,54 @@ const PgHomeScreen = ({ navigation, route }) => {
     setActiveCategory(null);
     setActiveCategoryName("");
     setProducts([]);
-    setShowAllProducts(false);
-    setCrossSellCategory(null);
-    setCrossSellProducts([]);
     scrollViewRef.current?.scrollTo({ y: 0, animated: true });
   };
 
-  // PgCategory: load products straight away; the cross-sell strip needs the
-  // category list, so it loads once categories arrive.
+  // PgCategory: load products straight away. A category page shows only its
+  // own products (the "Explore <other metal>" strip with a second "View all"
+  // was removed — it confused customers).
   const categoryLoadedRef = useRef(false);
-  const crossSellLoadedRef = useRef(false);
   useEffect(() => {
     if (!isCategoryScreen || categoryLoadedRef.current) return;
     categoryLoadedRef.current = true;
     fetchProductsData(routeCategory.id);
   }, []);
-  useEffect(() => {
-    if (!isCategoryScreen || crossSellLoadedRef.current || !categories.length) return;
-    crossSellLoadedRef.current = true;
-    loadCrossSell(routeCategory);
-  }, [categories]);
 
-  // Main categories back the Home collection links.
-  const goldCategory = categories.find((c) => detectMetal(c?.name) === "gold");
-  const silverCategory = categories.find((c) => detectMetal(c?.name) === "silver");
+  // ── Home "All Products": metal + weight filters from real product data ──
+  const homeItems = useMemo(() => [
+    ...goldProducts.map((product) => ({ product, metal: "gold" })),
+    ...silverProducts.map((product) => ({ product, metal: "silver" })),
+  ], [goldProducts, silverProducts]);
+  const metalOptions = useMemo(() => [
+    { key: "all", label: "All" },
+    ...(goldProducts.length ? [{ key: "gold", label: "Gold" }] : []),
+    ...(silverProducts.length ? [{ key: "silver", label: "Silver" }] : []),
+  ], [goldProducts.length, silverProducts.length]);
+  const weightValues = useMemo(
+    () => getWeightOptions(filterProducts(homeItems, homeMetal, null)),
+    [homeItems, homeMetal],
+  );
+  // A weight that doesn't exist for the chosen metal falls back to "Any".
+  const activeWeight = weightValues.includes(homeWeight) ? homeWeight : null;
+  const weightOptions = useMemo(() => [
+    { key: "any", label: "Any weight" },
+    ...weightValues.map((g) => ({ key: g, label: formatGrams(g) })),
+  ], [weightValues]);
+  const visibleHomeItems = useMemo(
+    () => filterProducts(homeItems, homeMetal, activeWeight),
+    [homeItems, homeMetal, activeWeight],
+  );
+  const onSelectMetal = useCallback((key) => setHomeMetal(key), []);
+  const onSelectWeight = useCallback((key) => setHomeWeight(key === "any" ? null : key), []);
+
 
   const shopCategories = categories.filter((category) => category?.id);
 
   // ── Hardware back ──────────────────────────────────────────────────────────
   useEffect(() => {
     const h = BackHandler.addEventListener("hardwareBackPress", () => {
-      if (isSearchActive) {
+      if (!navigation.isFocused()) return false;
+      if (homeSearchOpen || isSearchActive) {
         clearSearch();
         return true;
       }
@@ -1056,7 +779,7 @@ const PgHomeScreen = ({ navigation, route }) => {
       return false;
     });
     return () => h.remove();
-  }, [viewMode, isSearchActive]);
+  }, [navigation, viewMode, homeSearchOpen, isSearchActive]);
 
   // ── OPTIMIZED image loading ────────────────────────────────────────────────
   // Strategy:
@@ -1133,39 +856,39 @@ const PgHomeScreen = ({ navigation, route }) => {
   }, [categories]);
 
   // ── Search ─────────────────────────────────────────────────────────────────
-  // The text itself updates immediately (so typing feels responsive), but
-  // the actual filtering — two .filter() passes over allProductsCache, which
-  // only grows as more categories get browsed in a session — is debounced so
-  // it doesn't run synchronously on every single keystroke.
-  const searchDebounceRef = useRef(null);
+  useEffect(() => {
+    if (!searchTerm) return;
+    let active = true;
+    const timeout = setTimeout(async () => {
+      try {
+        const response = await searchAllProducts({ q: searchTerm });
+        if (active) setSearchResponse({ term: searchTerm, products: response.results, failed: false });
+      } catch {
+        if (active) setSearchResponse({ term: searchTerm, products: [], failed: true });
+      }
+    }, 250);
+    return () => {
+      active = false;
+      clearTimeout(timeout);
+    };
+  }, [searchTerm, searchAttempt]);
 
   const handleSearchChange = (text) => {
-    setSearchQuery(text);
-    if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current);
-
-    if (!text.trim()) {
-      setIsSearchActive(false);
-      setSearchResults({ categories: [], products: [] });
-      return;
+    if (text.trim() !== searchTerm) {
+      setSearchResponse(null);
+      if (text.trim()) scrollViewRef.current?.scrollTo({ y: 0, animated: false });
     }
-    setIsSearchActive(true);
-    searchDebounceRef.current = setTimeout(() => {
-      const q = text.trim().toLowerCase();
-      setSearchResults({
-        categories: categories.filter((c) => c?.name?.toLowerCase().includes(q)),
-        products: allProductsCache.filter(
-          (p) =>
-            p?.name?.toLowerCase().includes(q) ||
-            p?.description?.toLowerCase().includes(q),
-        ),
-      });
-    }, 220);
+    setSearchQuery(text);
+  };
+
+  const retrySearch = () => {
+    setSearchResponse(null);
+    setSearchAttempt((attempt) => attempt + 1);
   };
 
   const clearSearch = () => {
-    setSearchQuery("");
-    setIsSearchActive(false);
-    setSearchResults({ categories: [], products: [] });
+    handleSearchChange("");
+    setHomeSearchOpen(false);
     searchInputRef.current?.blur();
   };
 
@@ -1244,20 +967,20 @@ const PgHomeScreen = ({ navigation, route }) => {
     [navigation],
   );
 
-  // ── Quick view — tapping a Gold/Silver product card on Home opens a
-  // details popup instead of leaving Home. Its Buy Now reuses the card's
-  // Buy Now flow; "View Full Details" opens the full screen. ──
+  // ── Quick view — tapping a product card on Home opens a details popup
+  // instead of leaving Home. Its Add to Cart reuses the card's Add to Cart
+  // flow; "View Details" opens the full screen. ──
   const [quickViewProduct, setQuickViewProduct] = useState(null);
   const openQuickView = useCallback((item) => setQuickViewProduct(item), []);
   const closeQuickView = useCallback(() => setQuickViewProduct(null), []);
   // Close the sheet before moving on — iOS can only present one Modal at a
   // time, so the guest login sheet (or navigation) would otherwise stall.
-  const quickViewBuyNow = useCallback(
+  const quickViewAddToCart = useCallback(
     (product, variant) => {
       setQuickViewProduct(null);
-      setTimeout(() => handleCardBuyNow(product, variant), 350);
+      setTimeout(() => handleCardAddToCart(product, variant), 350);
     },
-    [handleCardBuyNow],
+    [handleCardAddToCart],
   );
   const quickViewFullDetails = useCallback(
     (product) => {
@@ -1267,18 +990,71 @@ const PgHomeScreen = ({ navigation, route }) => {
     [handleProductPress],
   );
 
-  const visibleProducts = showAllProducts ? products : products.slice(0, 6);
+  // A category page is already the "View all" destination, so it lists every
+  // product — no second "View All N Products" / "Show Less" step.
+  const visibleProducts = products;
   const totalProducts = products.length;
-  const hasMore = totalProducts > 6 && !showAllProducts;
 
   // ─────────────────────────────────────────────────────────────────────────
   // RENDER HELPERS
   // ─────────────────────────────────────────────────────────────────────────
 
+  const renderSearchFailure = () => (
+    <View style={styles.stateBox}>
+      <Text style={styles.stateText}>Couldn't search the full catalogue.</Text>
+      <TouchableOpacity accessibilityRole="button" onPress={retrySearch} style={styles.stateBtn} activeOpacity={0.8}>
+        <Text style={styles.stateBtnText}>Try again</Text>
+      </TouchableOpacity>
+    </View>
+  );
+
+  const renderCategoryStrip = (items, onSelect, onHome = false) => (
+    <ScrollView
+      horizontal
+      showsHorizontalScrollIndicator={false}
+      keyboardShouldPersistTaps={onHome ? "handled" : undefined}
+      contentContainerStyle={onHome ? styles.homeCategoryRow : styles.searchCatScroll}
+    >
+      {items.map((cat) => (
+        <TouchableOpacity
+          accessibilityRole="button"
+          key={cat.id}
+          style={onHome ? styles.homeCategoryItem : styles.searchCatItem}
+          onPress={() => onSelect(cat)}
+          activeOpacity={0.75}
+        >
+          <View style={onHome ? styles.homeCategoryImage : styles.searchCatImgWrap}>
+            <LazyImage
+              uri={categoryImages[cat.id]}
+              style={onHome ? styles.homeCategoryThumbnail : styles.searchCatImg}
+              resizeMode={onHome ? "contain" : "cover"}
+              fallbackText={cat.name}
+            />
+          </View>
+          <Text style={onHome ? styles.homeCategoryLabel : styles.searchCatLabel} numberOfLines={2}>
+            {cat.name}
+          </Text>
+          {onHome && <Ionicons name="chevron-forward" size={14} color={pgTheme.colors.goldInk} />}
+        </TouchableOpacity>
+      ))}
+    </ScrollView>
+  );
+
   const renderSearchResults = () => {
-    const { categories: rCats, products: rProdsAll } = searchResults;
-    const rProds = withPrice(rProdsAll);
+    if (isSearchActive && searchResponse?.term !== searchTerm) {
+      return <PgLoader label="Searching…" fullscreen={false} />;
+    }
+
+    const rCats = isSearchActive
+      ? shopCategories.filter((category) => category?.name?.toLowerCase().includes(searchTerm.toLowerCase()))
+      : shopCategories;
+    const rProds = isSearchActive
+      ? getHomeSearchProducts(searchResponse.products, [...goldProducts, ...silverProducts, ...allProductsCache], searchTerm)
+      : [];
+    const searchFailed = isSearchActive && searchResponse.failed;
     if (!rCats.length && !rProds.length) {
+      if (!isSearchActive) return null;
+      if (searchFailed) return renderSearchFailure();
       return (
         <View style={styles.searchEmptyState}>
           <View style={styles.searchEmptyIconWrap}>
@@ -1295,37 +1071,14 @@ const PgHomeScreen = ({ navigation, route }) => {
     }
     return (
       <View style={styles.searchResultsWrap}>
+        {searchFailed && renderSearchFailure()}
         {rCats.length > 0 && (
           <View>
             <Text style={styles.searchGroupLabel}>Categories</Text>
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.searchCatScroll}
-            >
-              {rCats.map((cat) => (
-                <TouchableOpacity
-                  key={cat.id}
-                  style={styles.searchCatItem}
-                  onPress={() => {
-                    clearSearch();
-                    handleCategoryPress(cat);
-                  }}
-                  activeOpacity={0.75}
-                >
-                  <View style={styles.searchCatImgWrap}>
-                    <LazyImage
-                      uri={categoryImages[cat.id]}
-                      style={styles.searchCatImg}
-                      fallbackText={cat.name}
-                    />
-                  </View>
-                  <Text style={styles.searchCatLabel} numberOfLines={2}>
-                    {cat.name}
-                  </Text>
-                </TouchableOpacity>
-              ))}
-            </ScrollView>
+            {renderCategoryStrip(rCats, (cat) => {
+              clearSearch();
+              handleCategoryPress(cat);
+            })}
           </View>
         )}
         {rProds.length > 0 && (
@@ -1333,14 +1086,18 @@ const PgHomeScreen = ({ navigation, route }) => {
             <Text style={styles.searchGroupLabel}>
               Products ({rProds.length})
             </Text>
-            <View style={styles.grid}>
-              {rProds.slice(0, 6).map((item) => (
-                <View key={item?.id} style={styles.gridItem}>
+            <View style={styles.joinedGrid}>
+              {rProds.map((item) => (
+                <View key={item.id} style={joinedCell()}>
                   <ProductCard
+                    homeStyle={isHomeRoute}
+                    lightActions={isHomeRoute}
                     product={item}
                     isInWishlist={!!wishlistMap[String(item?.id)]}
                     onWishlistToggle={handleWishlistToggle}
                     onAddToCart={handleCardAddToCart}
+                    onBuyNow={handleCardBuyNow}
+                    buyingNow={buyNowLoadingId === String(item?.id)}
                     addingCart={cartLoadingId === String(item?.id)}
                     cartVariantIds={cartVariantIds}
                     cartQtyMap={cartQtyMap}
@@ -1357,64 +1114,19 @@ const PgHomeScreen = ({ navigation, route }) => {
     );
   };
 
-  const renderCategoriesGrid = () => {
-    if (loading.categories) {
-      return (
-        <View style={styles.categoryTiles}>
-          {[1, 2].map((key) => (
-            <View key={key} style={styles.categoryTileCell}>
-              <Placeholder width="100%" height={100} borderRadius={14} />
-            </View>
-          ))}
-        </View>
-      );
-    }
-    // Error / empty — with a retry.
-    if (!shopCategories.length) {
-      return (
-        <View style={styles.stateBox}>
-          <Ionicons
-            name={categoriesError ? "cloud-offline-outline" : "grid-outline"}
-            size={26}
-            color={C.textMuted}
-          />
-          <Text style={styles.stateText}>
-            {categoriesError ? "Couldn't load categories." : "No categories yet."}
-          </Text>
-          <TouchableOpacity onPress={fetchCategories} style={styles.stateBtn} activeOpacity={0.8}>
-            <Text style={styles.stateBtnText}>Try again</Text>
-          </TouchableOpacity>
-        </View>
-      );
-    }
-    return (
-      <View style={styles.categoryTiles}>
-        {shopCategories.map((cat) => (
-          <View key={cat.id} style={styles.categoryTileCell}>
-            <CategoryTile
-              name={cat.name}
-              metal={detectMetal(cat.name)}
-              uri={categoryImages[cat.id]}
-              onPress={() => handleCategoryPress(cat)}
-            />
-          </View>
-        ))}
-      </View>
-    );
-  };
 
   // Product skeleton for the collections while they load.
   const renderProductsSkeleton = () => (
     <View style={styles.homeSection}>
-      <View style={{ marginHorizontal: 16, marginBottom: 14 }}>
+      <View style={{ marginHorizontal: pgTheme.space.lg, marginBottom: 14 }}>
         <Placeholder width={150} height={18} borderRadius={4} />
       </View>
       <View style={styles.grid}>
         {[1, 2, 3, 4].map((i) => (
-          <View key={i} style={styles.gridItem}>
+          <View key={i} style={[styles.gridItem, productCell]}>
             <Placeholder width="100%" height={140} borderRadius={12} />
             <Placeholder width="85%" height={11} borderRadius={4} style={{ marginTop: 10 }} />
-            <Placeholder width="45%" height={13} borderRadius={4} style={{ marginTop: 8 }} />
+            <Placeholder width="45%" height={13} borderRadius={4} style={{ marginTop: pgTheme.space.sm }} />
           </View>
         ))}
       </View>
@@ -1426,7 +1138,7 @@ const PgHomeScreen = ({ navigation, route }) => {
       return (
         <View style={styles.grid}>
           {[1, 2, 3, 4].map((i) => (
-            <View key={i} style={styles.gridItem}>
+            <View key={i} style={[styles.gridItem, productCell]}>
               <View style={styles.productShimmerCard}>
                 <ShimmerBox width="100%" height={160} borderRadius={0} />
                 <View style={styles.productShimmerHeartWrap}>
@@ -1450,7 +1162,7 @@ const PgHomeScreen = ({ navigation, route }) => {
                     width="100%"
                     height={34}
                     borderRadius={10}
-                    style={{ marginTop: 12 }}
+                    style={{ marginTop: pgTheme.space.md }}
                   />
                 </View>
               </View>
@@ -1477,20 +1189,23 @@ const PgHomeScreen = ({ navigation, route }) => {
             window its rendering, so scrollEnabled={false} bought nothing
             but overhead; this matches the Categories grid below it. */}
         {/* Same rounded product cards as Home. */}
-        <View style={styles.grid}>
-          {visibleProducts.map((item, pi) => (
-            <ScrollReveal
+        <View style={styles.joinedGrid}>
+          {visibleProducts.map((item, index) => (
+            <View
               key={keyExtractor(item)}
-              style={styles.gridItem}
-              delay={(pi % 2) * 90}
-              from={pi % 2 ? "right" : "left"}
-              distance={60}
+              style={joinedCell(index, visibleProducts.length)}
+
+
+
             >
               <ProductCard
+                homeStyle={isCategoryScreen}
                 product={item}
                 isInWishlist={!!wishlistMap[String(item?.id)]}
                 onWishlistToggle={handleWishlistToggle}
                 onAddToCart={handleCardAddToCart}
+                onBuyNow={handleCardBuyNow}
+                buyingNow={buyNowLoadingId === String(item?.id)}
                 addingCart={cartLoadingId === String(item?.id)}
                 cartVariantIds={cartVariantIds}
                 cartQtyMap={cartQtyMap}
@@ -1498,40 +1213,9 @@ const PgHomeScreen = ({ navigation, route }) => {
                 qtyBusyVariant={cartBusyVariant}
                 onPress={handleProductPress}
               />
-            </ScrollReveal>
+            </View>
           ))}
         </View>
-        {hasMore && (
-          <TouchableOpacity
-            style={styles.loadMoreBtn}
-            onPress={() => {
-              setShowAllProducts(true);
-              setTimeout(
-                () =>
-                  scrollViewRef.current?.scrollTo({ y: 600, animated: true }),
-                80,
-              );
-            }}
-            activeOpacity={0.78}
-          >
-            <Text style={styles.loadMoreText}>
-              View All {totalProducts} Products
-            </Text>
-            <Text style={styles.loadMoreArrow}>›</Text>
-          </TouchableOpacity>
-        )}
-        {showAllProducts && totalProducts > 6 && (
-          <TouchableOpacity
-            style={styles.collapseBtn}
-            onPress={() => {
-              setShowAllProducts(false);
-              scrollViewRef.current?.scrollTo({ y: 0, animated: true });
-            }}
-            activeOpacity={0.78}
-          >
-            <Text style={styles.collapseBtnText}>Show Less ↑</Text>
-          </TouchableOpacity>
-        )}
       </>
     );
   };
@@ -1543,7 +1227,8 @@ const PgHomeScreen = ({ navigation, route }) => {
   // real Home screen straight away; login is only asked for at the point
   // a cart/wishlist/checkout action needs it (see requireAuth above).
 
-  const showHome = !isCategoryScreen && !isSearchActive && viewMode === "categories";
+  const searchMode = homeSearchOpen || isSearchActive;
+  const showHome = !isCategoryScreen && !searchMode && viewMode === "categories";
   const addressType = deliveryAddress?.type || "Home";
   const pinCode = deliveryAddress?.pincode || deliveryAddress?.pinCode;
   // Short locality for the one-line header: area → city → landmark → last
@@ -1575,109 +1260,118 @@ const PgHomeScreen = ({ navigation, route }) => {
         "‹ Categories" link was easy to miss. */}
     <PgLayout
       title={
-        isSearchActive
+        searchMode
           ? "Search"
           : viewMode === "products"
             ? activeCategoryName || "Products"
             : "GoldMart"
       }
-      showBack={isCategoryScreen || isSearchActive || viewMode === "products"}
-      onBack={isSearchActive ? clearSearch : handleBackToCategories}
-      contentBg="#4B3888"
-      headerGradient={["#2E1E62", "#4B3888"]}
+      showBack={isCategoryScreen || searchMode || viewMode === "products"}
+      onBack={searchMode ? clearSearch : handleBackToCategories}
+      onSearchPress={showHome ? () => setHomeSearchOpen(true) : undefined}
+      contentBg={pgTheme.colors.background}
+      headerBg={isHomeRoute ? HOME_HEADER : undefined}
+      hideBottomBar={homeSearchOpen}
       hideCart
       compactHeader={showHome}
     >
-      {/* ── Delivery location + Search — pinned above the scroll, same cue
-          shoppers already read on Amazon/Swiggy/Flipkart, now one combined
-          bar instead of two separate sections. The location row reuses the
-          address the delivery-fee calc treats as default so it's never out
-          of sync with checkout. ── */}
       <View
         style={[
           styles.combinedTopBar,
           showHome && styles.homeTopBar,
-          // Clean straight edge + soft shadow whenever content sits right
-          // under the bar (product list, search, or Home scrolled down).
-          (topBarRaised || isSearchActive || viewMode !== "categories") &&
-            styles.combinedTopBarRaised,
+          // Separate the pinned controls from content as it scrolls underneath.
+          (topBarRaised || searchMode || viewMode !== "categories") &&
+            (showHome ? styles.homeTopBarScrolled : styles.combinedTopBarRaised),
         ]}
       >
-        <TouchableOpacity
-          style={[styles.locationBar, showHome && styles.homeLocationBar]}
-          accessibilityRole="button"
-          accessibilityLabel={showHome && deliveryAddress ? `Deliver to ${fullAddress}` : undefined}
-          activeOpacity={0.7}
-          onPress={() => navigation.navigate("PgAddress")}
-        >
-          <Ionicons name="location" size={16} color="#FFD166" />
-          {showHome ? (
-            <Text style={styles.homeLocationLine} numberOfLines={1}>
-              <Text style={styles.locationLabel}>Deliver to </Text>
-              <Text style={styles.locationValue}>
-                {deliveryAddress
-                  ? `${addressType}${shortAddress || pinCode ? " · " : ""}${[shortAddress, pinCode].filter(Boolean).join(", ")}`
-                  : addressLoading
-                    ? "Loading address…"
-                    : "Add a delivery address"}
+        {!homeSearchOpen && (
+          <TouchableOpacity
+            style={[styles.locationBar, showHome && styles.homeLocationBar]}
+            hitSlop={{ top: 7, bottom: 7 }}
+            accessibilityRole="button"
+            accessibilityLabel={showHome && deliveryAddress ? `Deliver to ${fullAddress}` : undefined}
+            activeOpacity={0.7}
+            onPress={() => navigation.navigate("PgAddress")}
+          >
+            {showHome ? (
+              <View style={styles.homeLocationIcon}>
+                <Ionicons name="location" size={16} color={pgTheme.colors.goldInk} />
+              </View>
+            ) : (
+              <Ionicons name="location" size={14} color={pgTheme.colors.metallicGold} />
+            )}
+            {showHome ? (
+              <View style={styles.locationTextWrap}>
+                <Text style={styles.locationLabel}>Deliver to</Text>
+                <Text style={styles.locationValue} numberOfLines={1}>
+                  {deliveryAddress
+                    ? `${addressType}${shortAddress || pinCode ? " · " : ""}${[shortAddress, pinCode].filter(Boolean).join(", ")}`
+                    : addressLoading
+                      ? "Loading address…"
+                      : "Add a delivery address"}
+                </Text>
+              </View>
+            ) : (
+              <Text style={styles.locationLine} numberOfLines={1}>
+                <Text style={styles.locationLabel}>Deliver to </Text>
+                <Text style={styles.locationValue}>
+                  {addressLoading
+                    ? "Loading address..."
+                    : deliveryAddress
+                      ? `${addressType} · ${[deliveryAddress.flatNo, deliveryAddress.address || deliveryAddress.area]
+                          .filter(Boolean)
+                          .join(", ")}${pinCode ? ` - ${pinCode}` : ""}`
+                      : "Add a delivery address"}
+                </Text>
               </Text>
-            </Text>
-          ) : (
-            <Text style={styles.locationLine} numberOfLines={1}>
-              <Text style={styles.locationLabel}>Deliver to </Text>
-              <Text style={styles.locationValue}>
-                {addressLoading
-                  ? "Loading address..."
-                  : deliveryAddress
-                    ? `${addressType} · ${[deliveryAddress.flatNo, deliveryAddress.address || deliveryAddress.area]
-                        .filter(Boolean)
-                        .join(", ")}${pinCode ? ` - ${pinCode}` : ""}`
-                    : "Add a delivery address"}
-              </Text>
-            </Text>
-          )}
-          <Ionicons name="chevron-down" size={15} color="#FFFFFF" />
-        </TouchableOpacity>
+            )}
+            <Ionicons name="chevron-down" size={14} color={pgTheme.colors.textMuted} />
+          </TouchableOpacity>
+        )}
 
-        <View
-          style={[
-            styles.searchBarWrap,
-            styles.searchBarWrapFixed,
-            showHome && styles.homeSearchBar,
-            showHome && searchFocused && styles.homeSearchFocused,
-          ]}
-        >
-          <Ionicons name="search" size={17} color={C.gold} />
-          <TextInput
-            ref={searchInputRef}
-            style={styles.searchInput}
-            placeholder="Search gold, coins, jewellery..."
-            placeholderTextColor={C.textMuted}
-            value={searchQuery}
-            onChangeText={handleSearchChange}
-            onFocus={() => setSearchFocused(true)}
-            onBlur={() => setSearchFocused(false)}
-            returnKeyType="search"
-            autoCorrect={false}
-            autoCapitalize="none"
-          />
-          {searchQuery.length > 0 && (
-            <TouchableOpacity
-              onPress={clearSearch}
-              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-              activeOpacity={0.7}
-            >
-              <Ionicons name="close-circle" size={17} color={C.textMuted} />
-            </TouchableOpacity>
-          )}
-        </View>
+        {!showHome && (
+          <View style={[styles.searchBarWrap, styles.searchBarWrapFixed]}>
+            <Ionicons name="search" size={17} color={C.gold} />
+            <TextInput
+              ref={searchInputRef}
+              style={styles.searchInput}
+              placeholder="Search gold, coins, jewellery..."
+              placeholderTextColor={C.textMuted}
+              value={searchQuery}
+              onChangeText={handleSearchChange}
+              autoFocus={homeSearchOpen}
+              accessibilityLabel="Search products"
+              returnKeyType="search"
+              autoCorrect={false}
+              autoCapitalize="none"
+            />
+            {searchQuery.length > 0 && (
+              <TouchableOpacity
+                onPress={homeSearchOpen ? () => handleSearchChange("") : clearSearch}
+                accessibilityRole="button"
+                accessibilityLabel="Clear search"
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                activeOpacity={0.7}
+              >
+                <Ionicons name="close-circle" size={17} color={C.textMuted} />
+              </TouchableOpacity>
+            )}
+          </View>
+        )}
       </View>
 
       <ScrollView
         ref={scrollViewRef}
-        style={styles.scrollFlex}
+        style={[styles.scrollFlex, searchMode && styles.searchScroll]}
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={[styles.scrollContent, showHome && styles.homeScrollContent]}
+        contentContainerStyle={[
+          styles.scrollContent,
+          showHome && styles.homeScrollContent,
+          // The light footer band is the last element — let it run to the
+          // bottom edge instead of leaving a strip of page colour under it.
+          !searchMode && styles.footerFlush,
+          homeSearchOpen && { paddingBottom: bottom + 16 },
+        ]}
         onScroll={handleScroll}
         scrollEventThrottle={16}
         overScrollMode="never"
@@ -1691,82 +1385,53 @@ const PgHomeScreen = ({ navigation, route }) => {
           />
         }
       >
-        <ScrollRevealProvider value={revealHub}>
-        {isSearchActive ? (
+
+        {searchMode ? (
           renderSearchResults()
         ) : (
           <>
             {/* ── CATEGORIES VIEW ── */}
             {viewMode === "categories" && (
               <View>
-                {/* ── Live price dashboard — white card lifted off the violet
-                    header band: 24K / 22K / Silver, % change, last updated. ── */}
-                <View style={styles.dashWrap}>
-                  <View style={styles.dashBackdrop} />
-                  <TouchableOpacity
-                    style={styles.dashCard}
-                    activeOpacity={0.9}
-                    onPress={() => navigation.navigate("PgAllRates")}
-                    accessibilityLabel="Live gold and silver prices — open all rates"
-                  >
-                    <View style={styles.dashHead}>
-                      <View style={styles.dashTitleRow}>
-                        <Ionicons name="sparkles" size={13} color="#1F8A4C" />
-                        <Text style={styles.dashTitle}>Live Prices</Text>
-                      </View>
-                      <View style={styles.dashTitleRow}>
-                        <Text style={styles.dashUpdated}>
-                          {ratesUpdatedAt
-                            ? `Updated ${new Date(ratesUpdatedAt).toLocaleTimeString("en-IN", {
-                                hour: "numeric",
-                                minute: "2-digit",
-                              })}`
-                            : "Updating…"}
-                        </Text>
-                        <Ionicons name="chevron-forward" size={14} color={C.textMuted} />
-                      </View>
-                    </View>
-                    <View style={styles.ratesRow}>
-                      {[
-                        { label: "Gold 24K", rate: goldRate, decimals: 0, color: GOLD_LABEL, dot: "#F2B300" },
-                        { label: "Gold 22K", rate: gold22kRate, decimals: 0, color: GOLD_LABEL, dot: "#F2B300" },
-                        { label: "Silver", rate: silverRate, decimals: 2, color: SILVER_LABEL, dot: "#A9B1BC" },
-                      ].map((t, i) => (
-                        <React.Fragment key={t.label}>
-                          {i > 0 && <View style={styles.rateDivider} />}
-                          {t.rate.price ? (
-                            <RateColumn
-                              label={t.label}
-                              rate={t.rate}
-                              decimals={t.decimals}
-                              labelColor={t.color}
-                              dotColor={t.dot}
-                            />
-                          ) : (
-                            <View style={{ flex: 1, gap: 6, alignItems: "center", paddingVertical: 6 }}>
-                              <Placeholder width="60%" height={10} borderRadius={4} />
-                              <Placeholder width="80%" height={16} borderRadius={4} />
-                            </View>
-                          )}
-                        </React.Fragment>
-                      ))}
-                    </View>
-                  </TouchableOpacity>
-                </View>
-
-                <BrandBanner
-                  onPress={() => scrollViewRef.current?.scrollTo({ y: categoryOffset.current, animated: true })}
+                <LivePricesCard
+                  goldRate={goldRate}
+                  gold22kRate={gold22kRate}
+                  silverRate={silverRate}
+                  ratesUpdatedAt={ratesUpdatedAt}
+                  ratesUnavailable={ratesUnavailable}
+                  onPress={openAllRates}
                 />
 
-                <View
-                  style={styles.homeSection}
-                  onLayout={(event) => { categoryOffset.current = event.nativeEvent.layout.y; }}
-                >
-                  <ScrollReveal>
-                    <SectionHeader title="Shop by Category" />
-                    {renderCategoriesGrid()}
-                  </ScrollReveal>
-                </View>
+                <BrandBanner
+                  onPress={() => scrollViewRef.current?.scrollTo({ y: productsOffset.current, animated: true })}
+                />
+
+                {isHomeRoute && shopCategories.length > 0 && (
+                  <View style={styles.homeSection}>
+                    <SectionHeader title="Categories" />
+                    {renderCategoryStrip(shopCategories, handleCategoryPress, true)}
+                  </View>
+                )}
+
+                {/* Products come from the Gold/Silver categories — if those
+                    can't load, offer a retry instead of an empty screen. */}
+                {!loading.categories && !shopCategories.length && (
+                  <View style={styles.stateBox}>
+                    <Ionicons
+                      name={categoriesError ? "cloud-offline-outline" : "grid-outline"}
+                      size={26}
+                      color={C.textMuted}
+                    />
+                    <Text style={styles.stateText}>
+                      {categoriesError ? "Couldn't load products." : "Products will appear here soon."}
+                    </Text>
+                    {categoriesError && (
+                      <TouchableOpacity accessibilityRole="button" onPress={fetchCategories} style={styles.stateBtn} activeOpacity={0.8}>
+                        <Text style={styles.stateBtnText}>Try again</Text>
+                      </TouchableOpacity>
+                    )}
+                  </View>
+                )}
 
                 {/* Gold Products / Silver Products — direct Buy Now on Home,
                     each card gets its offer badge from the embedded search
@@ -1781,96 +1446,66 @@ const PgHomeScreen = ({ navigation, route }) => {
                       <Text style={styles.stateText}>Products will appear here soon.</Text>
                     </View>
                   )}
-                {!metalProductsLoading && (
-                  <>
-                    {goldProducts.length > 0 && (
-                      <ScrollReveal style={styles.homeSection}>
-                        <SectionHeader
-                          eyebrow="24K & 22K · BIS HALLMARKED"
-                          title="Gold Collection"
-                          onViewAll={goldCategory ? () => handleCategoryPress(goldCategory) : undefined}
-                        />
-                        <View style={[styles.grid, styles.homeCollectionGrid]}>
-                          {goldProducts.map((item) => (
-                            <View key={item?.id} style={styles.gridItem}>
-                              <ProductCard
-                                product={item}
-                                isInWishlist={!!wishlistMap[String(item?.id)]}
-                                onWishlistToggle={handleWishlistToggle}
-                                onBuyNow={handleCardBuyNow}
-                                buyingNow={buyNowLoadingId === String(item?.id)}
-                                cartVariantIds={cartVariantIds}
-                                cartQtyMap={cartQtyMap}
-                                onChangeQty={changeCartQty}
-                                qtyBusyVariant={cartBusyVariant}
-                                onPress={openQuickView}
-                                imageAspectRatio={1.2}
-                              />
-                            </View>
-                          ))}
-                        </View>
-                      </ScrollReveal>
+                {!metalProductsLoading && homeItems.length > 0 && (
+                  <View
+                    style={styles.homeSection}
+                    onLayout={(event) => { productsOffset.current = event.nativeEvent.layout.y; }}
+                  >
+                    <SectionHeader title="All Products" count={visibleHomeItems.length} />
+                    {(metalOptions.length > 2 || weightValues.length > 1) && (
+                      <View style={styles.homeFilters}>
+                        {metalOptions.length > 2 && (
+                          <FilterChips
+                            accessibilityLabel="Metal"
+                            light={isHomeRoute}
+                            options={metalOptions}
+                            selected={homeMetal}
+                            onSelect={onSelectMetal}
+                          />
+                        )}
+                        {weightValues.length > 1 && (
+                          <FilterChips
+                            accessibilityLabel="Weight"
+                            light={isHomeRoute}
+                            options={weightOptions}
+                            selected={activeWeight ?? "any"}
+                            onSelect={onSelectWeight}
+                          />
+                        )}
+                      </View>
                     )}
-
-                    {silverProducts.length > 0 && (
-                      <ScrollReveal style={styles.homeSection}>
-                        <SectionHeader
-                          eyebrow="999 PURE SILVER"
-                          title="Silver Collection"
-                          onViewAll={silverCategory ? () => handleCategoryPress(silverCategory) : undefined}
-                        />
-                        <View style={[styles.grid, styles.homeCollectionGrid]}>
-                          {silverProducts.map((item) => (
-                            <View key={item?.id} style={styles.gridItem}>
-                              <ProductCard
-                                product={item}
-                                isInWishlist={!!wishlistMap[String(item?.id)]}
-                                onWishlistToggle={handleWishlistToggle}
-                                onBuyNow={handleCardBuyNow}
-                                buyingNow={buyNowLoadingId === String(item?.id)}
-                                cartVariantIds={cartVariantIds}
-                                cartQtyMap={cartQtyMap}
-                                onChangeQty={changeCartQty}
-                                qtyBusyVariant={cartBusyVariant}
-                                onPress={openQuickView}
-                                imageAspectRatio={1.2}
-                              />
-                            </View>
-                          ))}
-                        </View>
-                      </ScrollReveal>
+                    {visibleHomeItems.length === 0 ? (
+                      <View style={styles.stateBox}>
+                        <Text style={styles.stateText}>No products match this filter.</Text>
+                      </View>
+                    ) : (
+                      <View style={[styles.joinedGrid, styles.homeFilteredGrid]}>
+                        {visibleHomeItems.map(({ product: item }, index) => (
+                          <View key={item?.id} style={joinedCell(index, visibleHomeItems.length)}>
+                            <ProductCard
+                              homeStyle={isHomeRoute}
+                              lightActions={isHomeRoute}
+                              product={item}
+                              isInWishlist={!!wishlistMap[String(item?.id)]}
+                              onWishlistToggle={handleWishlistToggle}
+                              onAddToCart={handleCardAddToCart}
+                              onBuyNow={handleCardBuyNow}
+                              buyingNow={buyNowLoadingId === String(item?.id)}
+                              addingCart={cartLoadingId === String(item?.id)}
+                              cartVariantIds={cartVariantIds}
+                              cartQtyMap={cartQtyMap}
+                              onChangeQty={changeCartQty}
+                              qtyBusyVariant={cartBusyVariant}
+                              onPress={openQuickView}
+                              onViewDetails={handleProductPress}
+                            />
+                          </View>
+                        ))}
+                      </View>
                     )}
-                  </>
+                  </View>
                 )}
 
-                <ScrollReveal style={styles.whyBand}>
-                  <SectionHeader eyebrow="THE OXYGOLD PROMISE" title="Why Choose OXYGOLD" />
-                  <View style={styles.whyShopPanel}>
-                    {WHY_SHOP.map(({ icon, title, subtitle }) => (
-                      <View key={title} style={styles.whyShopCell}>
-                        <View style={styles.whyShopItem}>
-                          <View style={styles.whyShopIcon}>
-                            <Ionicons name={icon} size={18} color={C.gold} />
-                          </View>
-                          <View style={styles.whyShopCopy}>
-                            <Text style={styles.whyShopItemTitle}>{title}</Text>
-                            <Text style={styles.whyShopItemSub}>{subtitle}</Text>
-                          </View>
-                        </View>
-                      </View>
-                    ))}
-                  </View>
-                </ScrollReveal>
-
-                <ScrollReveal>
-                  <IbjaPartnerCard />
-                </ScrollReveal>
-                <ScrollReveal>
-                  <LeadershipTeam />
-                </ScrollReveal>
-                <ScrollReveal>
-                  <GroupCompanies />
-                </ScrollReveal>
               </View>
             )}
 
@@ -1884,165 +1519,57 @@ const PgHomeScreen = ({ navigation, route }) => {
                 )}
                 {renderProductsGrid()}
 
-                {/* ── Cross-sell — Gold results get an "Explore Silver" strip
-                    below, and vice versa; falls back to "You Might Also
-                    Like" when the categories aren't literally named by
-                    metal, so this always has something to show. ── */}
-                {!loading.products && !crossSellLoading && crossSellProducts.length > 0 && (
-                  <View style={styles.crossSellSection}>
-                    <SectionHeader
-                      eyebrow="YOU MAY ALSO LIKE"
-                      title={
-                        detectMetal(crossSellCategory?.name) === "gold"
-                          ? "Explore Gold"
-                          : detectMetal(crossSellCategory?.name) === "silver"
-                            ? "Explore Silver"
-                            : "More to explore"
-                      }
-                      onViewAll={() => handleCategoryPress(crossSellCategory)}
-                    />
-                    <View style={styles.grid}>
-                      {crossSellProducts.slice(0, 4).map((item, pi) => (
-                        <ScrollReveal
-                          key={keyExtractor(item)}
-                          style={styles.gridItem}
-                          delay={(pi % 2) * 90}
-                        >
-                          <ProductCard
-                            product={item}
-                            isInWishlist={!!wishlistMap[String(item?.id)]}
-                            onWishlistToggle={handleWishlistToggle}
-                            onAddToCart={handleCardAddToCart}
-                            addingCart={cartLoadingId === String(item?.id)}
-                            cartVariantIds={cartVariantIds}
-                            cartQtyMap={cartQtyMap}
-                            onChangeQty={changeCartQty}
-                            qtyBusyVariant={cartBusyVariant}
-                            onPress={handleProductPress}
-                          />
-                        </ScrollReveal>
-                      ))}
-                    </View>
-                  </View>
-                )}
               </FadeSlideIn>
             )}
           </>
         )}
 
-        {/* ── Footer ── */}
-        <View style={[styles.footer, showHome && styles.homeFooter]}>
-          {/* Same violet gradient as the Home banner */}
-          <LinearGradient
-            colors={["#2E1E62", "#4B3888", "#6B52B5"]}
-            start={{ x: 0, y: 0 }}
-            end={{ x: 1, y: 1 }}
-            style={StyleSheet.absoluteFill}
-          />
-          <View style={[styles.footerTopRow, showHome && styles.homeFooterTop]}>
-            <Image
-              source={require("../../../assets/logo-header.png")}
-              style={[styles.footerLogoImg, showHome && styles.homeFooterLogo]}
-              resizeMode="contain"
-            />
-            <Text style={[styles.footerTagline, showHome && styles.homeFooterTagline]}>
-              Your trusted destination for authentic 22K hallmarked gold
-              jewellery. Crafted with precision, delivered with care.
-            </Text>
-          </View>
+        {/* Leadership Team — auto-scrolling strip, main Home page only */}
+        {!searchMode && !isCategoryScreen && <LeadershipMarquee />}
 
-          <View style={[styles.footerDivider, showHome && styles.homeFooterDivider]} />
+        {!searchMode && (
+          <HomeFooter onNavigate={(route) => navigation.navigate(route)} showTrust={!isCategoryScreen} />
+        )}
 
-          {/* Contact Us */}
-          <View style={styles.footerBlock}>
-            <Text style={styles.footerHeading}>CONTACT US</Text>
-
-            <View style={[styles.footerContactRow, showHome && styles.homeFooterContactRow]}>
-              <Ionicons name="location-outline" size={15} color={FOOTER_ACCENT} style={styles.footerContactIcon} />
-              <Text style={styles.footerContactText}>
-                <Text style={showHome && styles.homeFooterAddressName}>OXYIDEAS PARTNERS LLP</Text>
-                {showHome ? "\n" : ", "}CC-03, Indu Fortune Fields, KPHB, Hyderabad, Telangana - 500085
-              </Text>
-            </View>
-
-            <View style={[styles.footerContactRow, showHome && styles.homeFooterContactRow]}>
-              <Ionicons name="location-outline" size={15} color={FOOTER_ACCENT} style={styles.footerContactIcon} />
-              <Text style={styles.footerContactText}>
-                <Text style={showHome && styles.homeFooterAddressName}>AI Research Center</Text>
-                {showHome ? "\n" : ", "}Entrance D, SE02 Concourse, Miyapur Metro Station, Hyderabad, Telangana 500049
-              </Text>
-            </View>
-
-            <TouchableOpacity style={[styles.footerContactRow, showHome && styles.homeFooterContactRow]} onPress={() => Linking.openURL("tel:+918143271103")}>
-              <Ionicons name="call-outline" size={15} color={FOOTER_ACCENT} style={styles.footerContactIcon} />
-              <Text style={styles.footerContactText}>+91 81432 71103</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity style={[styles.footerContactRow, showHome && styles.homeFooterContactRow]} onPress={() => Linking.openURL("mailto:support@oxygold.ai")}>
-              <Ionicons name="mail-outline" size={15} color={FOOTER_ACCENT} style={styles.footerContactIcon} />
-              <Text style={styles.footerContactText}>support@oxygold.ai</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity style={[styles.footerContactRow, showHome && styles.homeFooterContactRow]} onPress={() => navigation.navigate("PgSupport")}>
-              <Ionicons name="chatbubble-ellipses-outline" size={15} color={FOOTER_ACCENT} style={styles.footerContactIcon} />
-              <Text style={styles.footerContactText}>Contact Support</Text>
-            </TouchableOpacity>
-          </View>
-
-          <View style={[styles.footerDivider, showHome && styles.homeFooterDivider]} />
-
-          <Text style={[styles.footerCopyright, showHome && styles.homeFooterCopyright]}>
-            © 2026 OxyGold by OXYIDEAS PARTNERS LLP. All rights reserved.
-          </Text>
-
-          <View style={[styles.footerLinksRow, showHome && styles.homeFooterLinks]}>
-            {FOOTER_POLICIES.map(({ label, route }, index) => (
-              <React.Fragment key={route}>
-                {!showHome && index > 0 && <Text style={styles.footerLinkDot}>·</Text>}
-                <TouchableOpacity
-                  accessibilityRole="link"
-                  onPress={() => navigation.navigate(route)}
-                  style={showHome && styles.homeFooterLink}
-                  hitSlop={showHome ? undefined : { top: 8, bottom: 8, left: 6, right: 6 }}
-                >
-                  <Text style={styles.footerLink}>{label}</Text>
-                </TouchableOpacity>
-              </React.Fragment>
-            ))}
-          </View>
-        </View>
-        </ScrollRevealProvider>
       </ScrollView>
 
       {/* Toast */}
       {wishlistToast.visible && (
         <Animated.View
-          style={[
-            styles.toast,
-            wishlistToast.added ? styles.toastAdded : styles.toastRemoved,
-            { bottom: Platform.OS === "ios" ? 110 : 90 },
-          ]}
+          accessibilityLiveRegion="polite"
+          style={[styles.toast, styles.toastTop]}
         >
-          <Ionicons
-            name={wishlistToast.added ? "heart" : "heart-dislike-outline"}
-            size={15}
-            color="#FFFFFF"
-            style={{ marginRight: 7 }}
-          />
-          <Text style={styles.toastText}>{wishlistToast.text}</Text>
+          <View
+            style={[
+              styles.toastIcon,
+              wishlistToast.kind === "cart" ? styles.toastIconCart : styles.toastIconWishlist,
+            ]}
+          >
+            <Ionicons
+              name={wishlistToast.kind === "cart" ? "checkmark" : wishlistToast.added ? "heart" : "heart-dislike-outline"}
+              size={14}
+              color={wishlistToast.kind === "cart" ? pgTheme.colors.success : pgTheme.colors.wishlist}
+            />
+          </View>
+          <View style={styles.toastCopy}>
+            <Text style={styles.toastText} numberOfLines={1}>{wishlistToast.text}</Text>
+          </View>
         </Animated.View>
       )}
     </PgLayout>
 
     <ProductQuickViewSheet
+      lightActions={isHomeRoute}
       visible={!!quickViewProduct}
       product={quickViewProduct}
       onClose={closeQuickView}
-      onBuyNow={quickViewBuyNow}
+      onAddToCart={quickViewAddToCart}
+      cartVariantIds={cartVariantIds}
       onViewFull={quickViewFullDetails}
     />
 
     <GuestLoginSheet
+      lightActions={isHomeRoute}
       visible={showGuestSheet}
       onClose={() => {
         setShowGuestSheet(false);
@@ -2056,120 +1583,114 @@ const PgHomeScreen = ({ navigation, route }) => {
 
 // ─── Styles ───────────────────────────────────────────────────────────────────
 const styles = StyleSheet.create({
-  // Violet behind the scroll so no light seam shows where the pinned top bar
-  // meets the dashboard band (the content itself stays white).
-  scrollFlex: { flex: 1, backgroundColor: "#4B3888" },
-  scrollContent: { paddingBottom: 16, backgroundColor: "#FFFFFF" },
-  homeScrollContent: { paddingBottom: 0 },
+  scrollFlex: { flex: 1, backgroundColor: pgTheme.colors.background },
+  searchScroll: { backgroundColor: pgTheme.colors.bg },
+  scrollContent: { paddingBottom: pgTheme.space.lg, backgroundColor: pgTheme.colors.background },
+  homeScrollContent: { paddingBottom: 20, paddingTop: pgTheme.space.md },
+  footerFlush: { paddingBottom: 0 },
 
-  // Deliver-to + search share one soft lavender band with the rate card
-  // below them, so the top of Home reads as one block.
   combinedTopBar: {
-    paddingTop: 4,
-    paddingBottom: 3,
-    backgroundColor: "#4B3888",
-    // Reach 1px into the scroll area (drawn on top) so no white hairline
-    // shows where the pinned bar meets the violet dashboard band.
-    marginBottom: -1,
+    paddingTop: 2,
+    paddingBottom: 2,
+    backgroundColor: pgTheme.colors.bg,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: pgTheme.colors.divider,
     zIndex: 2,
   },
-  homeTopBar: { paddingTop: 0, paddingBottom: 0 },
+  homeTopBar: { backgroundColor: pgTheme.colors.bgSubtle, paddingTop: 0, paddingBottom: 0 },
+  homeTopBarScrolled: {
+    borderBottomColor: pgTheme.colors.border,
+    shadowColor: pgTheme.colors.shadow,
+    shadowOpacity: 0.08,
+    shadowRadius: 4,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 2,
+  },
   combinedTopBarRaised: {
     zIndex: 2,
-    shadowColor: "#2A1F4A",
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 6,
-    elevation: 4,
   },
   locationBar: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 8,
-    marginHorizontal: 16,
-    paddingHorizontal: 4,
-    paddingVertical: 6,
+    gap: pgTheme.space.sm,
+    marginHorizontal: pgTheme.space.lg,
+    paddingHorizontal: pgTheme.space.xs,
+    paddingVertical: 2,
+    minHeight: 30,
   },
-  homeLocationBar: { minHeight: 34, paddingHorizontal: 0, paddingVertical: 4 },
+  homeLocationBar: { minHeight: 48, paddingHorizontal: 0, paddingVertical: pgTheme.space.xs },
+  homeLocationIcon: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    backgroundColor: pgTheme.colors.primaryTint,
+    alignItems: "center",
+    justifyContent: "center",
+  },
   locationTextWrap: { flex: 1, minWidth: 0 },
-  homeLocationLine: { flex: 1, fontSize: 13, lineHeight: 18 },
-  locationSummary: { fontSize: 12, lineHeight: 16, color: "#E9E0F8" },
-  locationLine: { flex: 1, fontSize: 13 },
+  locationSummary: { fontSize: pgTheme.type.small.fontSize, lineHeight: 16, color: pgTheme.colors.onChromeMuted },
+  locationLine: { flex: 1, fontSize: pgTheme.type.body.fontSize },
   locationLabel: {
-    fontSize: 12,
+    fontSize: pgTheme.type.small.fontSize,
     fontWeight: "500",
-    color: "#D8CDEE",
+    color: pgTheme.colors.textMuted,
     letterSpacing: 0.2,
   },
   locationValue: {
     fontSize: 13,
     fontWeight: "600",
-    color: "#FFFFFF",
+    color: pgTheme.colors.text,
     marginTop: 1,
   },
 
   searchBarWrap: {
     flexDirection: "row",
     alignItems: "center",
-    marginHorizontal: 16,
+    marginHorizontal: pgTheme.space.lg,
     marginTop: 14,
     marginBottom: 14,
-    backgroundColor: "#FFFFFF",
-    borderRadius: 12,
-    borderWidth: 0,
-    paddingHorizontal: 14,
-    paddingVertical: Platform.OS === "ios" ? 12 : 9,
-    gap: 10,
-    shadowColor: "rgba(28,28,30,0.08)",
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 1,
-    shadowRadius: 8,
-    elevation: 2,
-  },
-  searchBarWrapFixed: { marginTop: 2, marginBottom: 8 },
-  homeSearchBar: {
-    minHeight: 42,
-    paddingVertical: 6,
-    paddingHorizontal: 11,
-    borderRadius: 14,
+    backgroundColor: pgTheme.colors.bg,
+    borderRadius: pgTheme.radius.md,
     borderWidth: 1,
-    borderColor: "transparent",
-    elevation: 0,
-    shadowOpacity: 0,
+    borderColor: pgTheme.colors.border,
+    paddingHorizontal: pgTheme.space.md,
+    minHeight: 38,
+    paddingVertical: pgTheme.space.xs,
+    gap: 10,
   },
-  homeSearchFocused: { borderColor: "#D8C4FF" },
-  searchIcon: { fontSize: 16 },
+  searchBarWrapFixed: { marginTop: 2, marginBottom: 6 },
+  searchIcon: { fontSize: pgTheme.type.title.fontSize },
   searchInput: {
     flex: 1,
-    fontSize: 14,
+    fontSize: pgTheme.type.label.fontSize,
     fontWeight: "500",
     color: C.textPrimary,
     padding: 0,
   },
   searchClearBtn: {
-    fontSize: 13,
+    fontSize: pgTheme.type.body.fontSize,
     color: C.textMuted,
     fontWeight: "600",
-    paddingHorizontal: 4,
+    paddingHorizontal: pgTheme.space.xs,
   },
 
   searchResultsWrap: { paddingBottom: 20 },
   searchGroupLabel: {
-    fontSize: 13,
+    fontSize: pgTheme.type.body.fontSize,
     fontWeight: "600",
     color: C.textSecondary,
-    marginHorizontal: 16,
+    marginHorizontal: pgTheme.space.lg,
     marginBottom: 10,
-    marginTop: 4,
+    marginTop: pgTheme.space.xs,
     letterSpacing: 0.2,
   },
-  searchCatScroll: { paddingHorizontal: 16, gap: 14, paddingBottom: 4 },
+  searchCatScroll: { paddingHorizontal: pgTheme.space.lg, gap: 14, paddingBottom: pgTheme.space.xs },
   searchCatItem: { alignItems: "center", width: 72 },
   searchCatImgWrap: {
     width: 56,
     height: 56,
     borderRadius: 28,
-    backgroundColor: "#F4F0FA",
+    backgroundColor: pgTheme.colors.primaryTint,
     borderWidth: 1.5,
     borderColor: C.goldBorder,
     overflow: "hidden",
@@ -2177,7 +1698,7 @@ const styles = StyleSheet.create({
   },
   searchCatImg: { width: 56, height: 56, borderRadius: 28 },
   searchCatLabel: {
-    fontSize: 10,
+    fontSize: pgTheme.type.caption.fontSize,
     fontWeight: "500",
     color: C.textSecondary,
     textAlign: "center",
@@ -2186,275 +1707,211 @@ const styles = StyleSheet.create({
   searchEmptyState: {
     alignItems: "center",
     paddingVertical: 56,
-    paddingHorizontal: 24,
+    paddingHorizontal: pgTheme.space.xl,
   },
   searchEmptyIconWrap: {
     width: 60,
     height: 60,
     borderRadius: 18,
-    backgroundColor: "#E0E0E0",
+    backgroundColor: pgTheme.colors.border,
     justifyContent: "center",
     alignItems: "center",
-    marginBottom: 16,
+    marginBottom: pgTheme.space.lg,
   },
   searchEmptyTitle: {
-    fontSize: 16,
+    fontSize: pgTheme.type.title.fontSize,
     fontWeight: "600",
     color: C.textPrimary,
     marginBottom: 6,
   },
   searchEmptySubtitle: {
-    fontSize: 13,
+    fontSize: pgTheme.type.body.fontSize,
     color: C.textMuted,
     textAlign: "center",
   },
 
-  homeSection: { marginTop: 24 },
-  homeCollectionGrid: { marginBottom: 0, paddingHorizontal: 10 },
-
-  ratesRow: { flexDirection: "row", alignItems: "center" },
-  rateBlock: {
-    flex: 1,
-    alignItems: "center",
-    borderRadius: 8,
-    paddingVertical: 2,
-    paddingHorizontal: 2,
+  homeSection: { marginTop: pgTheme.space.xl },
+  homeCategoryRow: {
+    paddingHorizontal: pgTheme.layout.gutter,
+    paddingBottom: pgTheme.space.xs,
+    gap: pgTheme.space.sm,
   },
-  rateDivider: {
-    width: 1,
-    alignSelf: "stretch",
-    backgroundColor: "#F0EDF5",
-    marginVertical: 4,
-  },
-  rateLabelRow: { flexDirection: "row", alignItems: "center", gap: 5 },
-  rateDot: { width: 7, height: 7, borderRadius: 4 },
-  rateLabel: { fontSize: 11, fontWeight: "700", color: C.textSecondary, letterSpacing: 0.2 },
-  // Bigger/bolder than the original 12.5/700 so it reads clearly; shrinks to
-  // fit rather than cutting off with "…".
-  rateValue: { fontSize: 16, fontWeight: "700", color: C.textPrimary, marginTop: 3 },
-  rateUnit: { fontSize: 10, fontWeight: "500", color: C.textMuted },
-  rateChangeRow: {
+  homeCategoryItem: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 3,
-    marginTop: 3,
-    paddingHorizontal: 6,
-    paddingVertical: 1,
-    borderRadius: 8,
+    gap: pgTheme.space.sm,
+    minHeight: pgTheme.layout.touchTarget,
+    maxWidth: 186,
+    padding: pgTheme.space.sm,
+    paddingEnd: pgTheme.space.md,
+    backgroundColor: pgTheme.colors.bg,
+    borderRadius: pgTheme.radius.md,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: pgTheme.colors.cardBorder,
+    shadowColor: pgTheme.colors.shadow,
+    shadowOpacity: 0.08,
+    shadowRadius: 3,
+    shadowOffset: { width: 0, height: 1 },
+    elevation: 1,
   },
-  rateChangeText: { fontSize: 10.5, fontWeight: "700" },
-  rateChangeMeta: { fontSize: 9, color: C.textMuted, marginTop: 2 },
+  homeCategoryImage: { borderRadius: pgTheme.radius.sm, overflow: "hidden" },
+  homeCategoryThumbnail: { width: 34, height: 34 },
+  homeCategoryLabel: { flexShrink: 1, fontSize: 13, fontWeight: "600", color: C.textPrimary },
+  homeCollectionGrid: { marginBottom: 0, paddingHorizontal: pgTheme.layout.gutter - pgTheme.space.xs },
+  homeFilters: {
+    marginHorizontal: pgTheme.layout.gutter,
+    borderRadius: pgTheme.radius.md,
+    backgroundColor: pgTheme.colors.bgSubtle,
+  },
+  homeFilteredGrid: { paddingTop: pgTheme.space.md },
+
+  // Bigger/bolder than the original 12.5/700 so it reads clearly; shrinks to
+  // fit rather than cutting off with "…".
   ratesLinkRow: {
     borderTopWidth: 1,
     borderTopColor: C.divider,
-    marginTop: 12,
+    marginTop: pgTheme.space.md,
     paddingTop: 10,
   },
   ratesLinkBtn: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    gap: 4,
+    gap: pgTheme.space.xs,
   },
-  ratesLinkText: { fontSize: 13, fontWeight: "500", color: C.gold },
+  ratesLinkText: { fontSize: pgTheme.type.body.fontSize, fontWeight: "500", color: C.gold },
   brandBanner: {
-    marginHorizontal: 16,
-    marginTop: 24,
+    backgroundColor: pgTheme.colors.chrome,
+    marginHorizontal: pgTheme.layout.gutter,
+    marginTop: pgTheme.space.lg,
     minHeight: 152,
-    borderRadius: 14,
-    overflow: "hidden",
+    borderRadius: pgTheme.radius.lg,
     flexDirection: "row",
     alignItems: "center",
+    shadowColor: pgTheme.colors.shadow,
+    shadowOpacity: 0.13,
+    shadowRadius: 7,
+    shadowOffset: { width: 0, height: 3 },
+    elevation: 3,
   },
-  brandText: { flex: 1, paddingStart: 14, paddingVertical: 12 },
-  brandEyebrow: { fontSize: 10, fontWeight: "700", letterSpacing: 0.55, color: "#FFD27A" },
-  brandTitle: { fontSize: 23, lineHeight: 27, fontWeight: "700", color: "#FFFFFF", marginTop: 4 },
-  brandSub: { fontSize: 12, lineHeight: 16, color: "#E9E0F8", marginTop: 4 },
+  brandBannerPressed: { opacity: 0.92 },
+  brandText: { flex: 1, paddingStart: pgTheme.space.lg, paddingVertical: pgTheme.space.lg },
+  brandEyebrow: { fontSize: pgTheme.type.caption.fontSize, fontWeight: "600", letterSpacing: 0.8, color: pgTheme.colors.goldSoft },
+  brandTitle: { fontSize: pgTheme.type.display.fontSize, lineHeight: 28, fontWeight: "700", color: pgTheme.colors.onPrimary, marginTop: pgTheme.space.xs },
+  brandSub: { fontSize: pgTheme.type.small.fontSize, lineHeight: 17, color: pgTheme.colors.onChromeMuted, marginTop: pgTheme.space.xs },
   brandBtn: {
     flexDirection: "row",
     alignItems: "center",
     alignSelf: "flex-start",
-    gap: 5,
-    marginTop: 10,
-    backgroundColor: "#FFFFFF",
-    borderRadius: 8,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
+    gap: pgTheme.space.xs,
+    marginTop: pgTheme.space.md,
+    backgroundColor: pgTheme.colors.champagne,
+    borderRadius: pgTheme.radius.sm,
+    paddingHorizontal: pgTheme.space.md,
+    paddingVertical: pgTheme.space.sm,
   },
-  brandBtnText: { fontSize: 12, fontWeight: "700", color: "#4B3888" },
-  brandPortrait: { alignSelf: "flex-end", marginEnd: 4 },
+  brandBtnText: { flexShrink: 1, fontSize: pgTheme.type.small.fontSize, fontWeight: "700", color: pgTheme.colors.goldInk },
+  brandPortrait: { alignSelf: "flex-end", marginEnd: pgTheme.space.sm },
 
-  // Why Choose — its own light band so the section stands apart
-  whyBand: { marginTop: 24, paddingTop: 20, paddingBottom: 18, backgroundColor: "#F7F5FB" },
-  whyShopPanel: { marginHorizontal: 11, flexDirection: "row", flexWrap: "wrap" },
-  whyShopCell: { width: "50%", padding: 5 },
-  whyShopItem: {
-    flex: 1,
+  trustSection: {
+    marginTop: 22,
+    paddingHorizontal: pgTheme.space.lg,
+    paddingTop: 20,
+    paddingBottom: pgTheme.space.lg,
+    backgroundColor: pgTheme.colors.bg,
+  },
+  trustTitle: { color: pgTheme.colors.text, fontSize: pgTheme.type.heading.fontSize, fontWeight: "700" },
+  trustSub: { color: pgTheme.colors.textMuted, fontSize: pgTheme.type.body.fontSize, lineHeight: 18, marginTop: pgTheme.space.xs, marginBottom: 14 },
+  homeLinks: { marginHorizontal: pgTheme.space.lg, marginTop: pgTheme.space.lg, gap: 10 },
+  aboutLink: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 10,
-    padding: 12,
+    gap: pgTheme.space.md,
+    minHeight: 64,
+    paddingHorizontal: 14,
+    paddingVertical: pgTheme.space.md,
     borderRadius: 14,
-    backgroundColor: "#FFFFFF",
-    borderWidth: 1,
-    borderColor: "#ECE6F4",
-  },
-  whyShopIcon: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: "#F4F0FA",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  whyShopCopy: { flex: 1 },
-  whyShopItemTitle: { fontSize: 12.5, fontWeight: "700", lineHeight: 16, color: C.textPrimary },
-  whyShopItemSub: { fontSize: 11, lineHeight: 15, color: "#625C6B", marginTop: 2 },
-
-  // ── Footer — deep evergreen with soft neutral text and muted gold accents. ──
-  footer: {
-    alignItems: "center",
-    paddingTop: 30,
-    paddingBottom: 34,
-    paddingHorizontal: 24,
-    backgroundColor: FOOTER_BG,
-  },
-  homeFooter: {
-    alignItems: "stretch",
-    marginTop: 24,
-    paddingTop: 16,
-    paddingBottom: 14,
-    paddingHorizontal: 16,
+    backgroundColor: pgTheme.colors.bg,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: pgTheme.colors.border,
     overflow: "hidden",
   },
-  homeFooterTop: { flexDirection: "column", alignItems: "flex-start", gap: 6 },
-  homeFooterLogo: { width: 132, height: 22, marginRight: 0 },
-  homeFooterTagline: { flex: 0 },
-  homeFooterDivider: { marginVertical: 10 },
-  homeFooterAddressName: { fontWeight: "700", color: "#FFFFFF" },
-  homeFooterContactRow: { marginBottom: 7 },
-  homeFooterLinks: { justifyContent: "flex-start", marginTop: 4 },
-  homeFooterLink: { width: "50%", justifyContent: "center", minHeight: 32, paddingEnd: 8 },
-  homeFooterCopyright: { textAlign: "left", color: FOOTER_ACCENT },
-  footerTopRow: {
-    flexDirection: "row",
+  aboutIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: pgTheme.colors.primaryTint,
     alignItems: "center",
-    width: "100%",
-  },
-  footerLogoImg: { width: 168, height: 29, marginRight: 12 },
-  footerTagline: {
-    flex: 1,
-    fontSize: 12,
-    fontWeight: "500",
-    color: "#DCD3F0",
-    textAlign: "left",
-    lineHeight: 17,
-  },
-  footerDivider: {
-    width: "100%",
-    height: 1,
-    backgroundColor: "rgba(255,255,255,0.15)",
-    marginVertical: 20,
-  },
-  footerBlock: {
-    width: "100%",
-    alignItems: "flex-start",
-  },
-  footerHeading: {
-    fontSize: 12,
-    fontWeight: "700",
-    color: FOOTER_ACCENT,
-    letterSpacing: 0.6,
-    marginBottom: 12,
-  },
-  footerContactRow: {
-    flexDirection: "row",
-    alignItems: "flex-start",
-    marginBottom: 12,
-  },
-  footerContactIcon: {
-    marginTop: 2,
-    marginRight: 8,
-  },
-  footerContactText: {
-    flex: 1,
-    fontSize: 13,
-    fontWeight: "500",
-    color: "#F4F0FA",
-    lineHeight: 19,
-  },
-  footerLinksRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    flexWrap: "wrap",
     justifyContent: "center",
-    marginTop: 14,
   },
-  footerLink: {
-    fontSize: 11,
-    fontWeight: "500",
-    color: "#DCD3F0",
+  aboutLabel: { color: pgTheme.colors.text, fontSize: pgTheme.type.price.fontSize, fontWeight: "700" },
+  aboutSub: { color: pgTheme.colors.textMuted, fontSize: pgTheme.type.small.fontSize, lineHeight: 16, marginTop: 2 },
+  helpLinks: { flexDirection: "row", gap: 10 },
+  helpLink: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 7,
+    minHeight: 46,
+    padding: pgTheme.space.sm,
+    borderRadius: pgTheme.radius.md,
+    backgroundColor: pgTheme.colors.bg,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: pgTheme.colors.border,
+    overflow: "hidden",
   },
-  footerLinkDot: {
-    fontSize: 11,
-    color: "#A89CC8",
-    marginHorizontal: 7,
-  },
-  footerCopyright: {
-    fontSize: 11,
-    fontWeight: "500",
-    color: "#A89CC8",
-    textAlign: "center",
-  },
+  helpLinkDivider: { borderStartWidth: StyleSheet.hairlineWidth, borderStartColor: pgTheme.colors.border },
+  helpLabel: { flexShrink: 1, color: pgTheme.colors.primary, fontSize: pgTheme.type.body.fontSize, fontWeight: "600" },
+  infoPressed: { backgroundColor: pgTheme.colors.primaryTint },
 
   sectionHeader: {
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "flex-end",
-    marginHorizontal: 16,
-    marginBottom: 14,
-    marginTop: 4,
+    marginHorizontal: pgTheme.space.lg,
+    marginBottom: pgTheme.space.md,
   },
   sectionEyebrow: {
-    fontSize: 10,
+    fontSize: pgTheme.type.caption.fontSize,
     fontWeight: "600",
-    color: "#B8860B",
+    color: pgTheme.colors.goldDeep,
     letterSpacing: 1.4,
-    marginBottom: 4,
+    marginBottom: pgTheme.space.xs,
   },
-  sectionTitleRow: { flexDirection: "row", alignItems: "center", gap: 8 },
+  sectionTitleRow: { flexDirection: "row", alignItems: "center", gap: pgTheme.space.sm },
   sectionTitle: {
-    fontSize: 20,
-    fontWeight: "600",
+    fontSize: pgTheme.type.priceLarge.fontSize,
+    fontWeight: "700",
     color: C.textPrimary,
     letterSpacing: -0.3,
   },
   goldProductsTitle: {
-    color: "#A85B00",
-    fontSize: 18,
+    color: pgTheme.colors.warning,
+    fontSize: pgTheme.type.heading.fontSize,
     fontWeight: "700",
     letterSpacing: -0.2,
   },
   silverProductsTitle: {
-    color: "#536575",
-    fontSize: 18,
+    color: pgTheme.colors.silverInk,
+    fontSize: pgTheme.type.heading.fontSize,
     fontWeight: "700",
     letterSpacing: -0.2,
   },
   countPill: {
-    backgroundColor: "#F7F7F9",
-    borderRadius: 20,
-    paddingHorizontal: 9,
-    paddingVertical: 3,
+    backgroundColor: pgTheme.colors.primaryTint,
+    borderRadius: pgTheme.radius.pill,
+    paddingHorizontal: pgTheme.space.sm,
+    paddingVertical: pgTheme.space.xs,
   },
-  countPillText: { fontSize: 11, fontWeight: "500", color: C.textSecondary },
+  countPillText: { fontSize: pgTheme.type.caption.fontSize, fontWeight: "600", color: pgTheme.colors.goldInk },
   viewAllBtn: {
     flexDirection: "row",
     alignItems: "center",
     gap: 3,
-    paddingVertical: 4,
+    paddingVertical: pgTheme.space.xs,
   },
-  viewAllText: { fontSize: 13, fontWeight: "600", color: C.gold },
+  viewAllText: { fontSize: pgTheme.type.body.fontSize, fontWeight: "600", color: C.gold },
 
   backBtn: {
     width: 32,
@@ -2470,17 +1927,17 @@ const styles = StyleSheet.create({
   breadcrumb: {
     flexDirection: "row",
     alignItems: "center",
-    marginHorizontal: 16,
-    marginBottom: 8,
+    marginHorizontal: pgTheme.space.lg,
+    marginBottom: pgTheme.space.sm,
     marginTop: 2,
     flexWrap: "wrap",
     gap: 2,
   },
   breadcrumbBackBtn: { flexDirection: "row", alignItems: "center", gap: 1 },
-  breadcrumbLink: { fontSize: 13, color: C.gold, fontWeight: "600" },
-  breadcrumbSep: { fontSize: 13, color: C.textMuted, marginHorizontal: 2 },
+  breadcrumbLink: { fontSize: pgTheme.type.body.fontSize, color: C.gold, fontWeight: "600" },
+  breadcrumbSep: { fontSize: pgTheme.type.body.fontSize, color: C.textMuted, marginHorizontal: 2 },
   breadcrumbCurrent: {
-    fontSize: 11,
+    fontSize: pgTheme.type.caption.fontSize,
     color: C.textSecondary,
     fontWeight: "500",
   },
@@ -2488,19 +1945,14 @@ const styles = StyleSheet.create({
   categoryGrid: {
     flexDirection: "row",
     flexWrap: "wrap",
-    paddingHorizontal: 12,
-    marginBottom: 4,
+    paddingHorizontal: pgTheme.space.md,
+    marginBottom: pgTheme.space.xs,
   },
   categoryGridItem: { width: "50%", padding: 6 },
   categoryCard: {
     backgroundColor: C.bgCard,
     borderRadius: 18,
     overflow: "hidden",
-    shadowColor: "rgba(28,28,30,0.06)",
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 1,
-    shadowRadius: 6,
-    elevation: 1,
   },
   categoryCardShimmer: {
     backgroundColor: C.bgCard,
@@ -2517,76 +1969,55 @@ const styles = StyleSheet.create({
   categoryImgFallback: {
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: "rgba(207,139,23,0.08)",
+    backgroundColor: pgTheme.colors.goldWash,
   },
   categoryCardLabel: {
-    fontSize: 15,
+    fontSize: pgTheme.type.price.fontSize,
     fontWeight: "600",
     color: C.textPrimary,
     textAlign: "left",
     lineHeight: 19,
-    paddingTop: 12,
-    paddingHorizontal: 12,
+    paddingTop: pgTheme.space.md,
+    paddingHorizontal: pgTheme.space.md,
   },
   categoryCardExploreRow: {
     flexDirection: "row",
     alignItems: "center",
     gap: 5,
-    paddingHorizontal: 12,
-    paddingBottom: 12,
-    paddingTop: 4,
+    paddingHorizontal: pgTheme.space.md,
+    paddingBottom: pgTheme.space.md,
+    paddingTop: pgTheme.space.xs,
   },
   categoryCardExploreText: {
-    fontSize: 12,
+    fontSize: pgTheme.type.small.fontSize,
     fontWeight: "600",
-    color: "#8B5A2B",
+    color: pgTheme.colors.bronze,
   },
 
   exploreSection: { paddingTop: 14, paddingBottom: 0 },
-  // Cards sit on 10px gutters (5px padding each side + 11px outer).
   grid: {
     flexDirection: "row",
     flexWrap: "wrap",
-    paddingHorizontal: 11,
-    marginBottom: 12,
+    paddingHorizontal: pgTheme.layout.gutter - pgTheme.space.xs,
+    marginBottom: pgTheme.space.sm,
   },
-  gridItem: { width: "50%", padding: 6 },
+  gridItem: { width: "50%", padding: pgTheme.space.xs },
+  // Near-full-width grid of separate cards: CELL_GAP between cards and at the edges.
+  joinedGrid: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    paddingHorizontal: pgTheme.space.lg - CELL_GAP / 2,
+    paddingTop: pgTheme.space.sm,
+    marginBottom: pgTheme.space.sm,
+  },
   // Home collections — 3 smaller cards per row.
-  homeGridItem: { width: "33.333%", padding: 4 },
-  gridFlat: { paddingHorizontal: 12 },
+  homeGridItem: { width: "50%", padding: pgTheme.space.xs },
+  gridFlat: { paddingHorizontal: pgTheme.space.md },
   gridItemFlat: { padding: 0 },
 
   // ── Live price dashboard ──
-  dashWrap: { position: "relative", paddingHorizontal: 16, paddingTop: 6, marginTop: -1 },
   // Violet band behind the card's top half — continues the header.
-  dashBackdrop: {
-    position: "absolute",
-    left: 0,
-    right: 0,
-    top: 0,
-    height: 52,
-    backgroundColor: "#4B3888",
-  },
-  dashCard: {
-    backgroundColor: "#FFFFFF",
-    borderRadius: 14,
-    paddingHorizontal: 12,
-    paddingTop: 10,
-    paddingBottom: 8,
-    borderWidth: 1,
-    borderColor: "#EEEAF5",
-    shadowColor: "#2A1F4A",
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.08,
-    shadowRadius: 12,
-    elevation: 3,
-    gap: 6,
-  },
-  dashHead: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
-  dashTitleRow: { flexDirection: "row", alignItems: "center", gap: 5 },
-  dashTitle: { fontSize: 14, fontWeight: "700", color: C.textPrimary },
-  dashUpdated: { fontSize: 11, color: C.textMuted },
-  dashDivider: { height: 1, backgroundColor: "#F0EDF5", marginHorizontal: -14 },
+  dashDivider: { height: 1, backgroundColor: pgTheme.colors.divider, marginHorizontal: -14 },
   dashFooter: {
     flexDirection: "row",
     alignItems: "center",
@@ -2595,29 +2026,29 @@ const styles = StyleSheet.create({
     paddingTop: 10,
     marginHorizontal: -14,
     borderTopWidth: 1,
-    borderTopColor: "#F0EDF5",
+    borderTopColor: pgTheme.colors.divider,
   },
-  dashFooterText: { fontSize: 12.5, fontWeight: "600", color: "#503189" },
+  dashFooterText: { fontSize: pgTheme.type.small.fontSize, fontWeight: "600", color: pgTheme.colors.primary },
   dashCols: { flexDirection: "row" },
   dashCol: { flex: 1, gap: 3 },
-  dashColSplit: { borderLeftWidth: 1, borderLeftColor: "#F0EDF5", paddingLeft: 12 },
+  dashColSplit: { borderLeftWidth: 1, borderLeftColor: pgTheme.colors.divider, paddingLeft: pgTheme.space.md },
   dashLabelRow: { flexDirection: "row", alignItems: "center", gap: 5 },
   dashDot: { width: 6, height: 6, borderRadius: 3 },
-  dashLabel: { fontSize: 12, color: C.textSecondary },
-  dashPrice: { fontSize: 16, fontWeight: "600", color: C.textPrimary },
-  dashUnit: { fontSize: 10, fontWeight: "400", color: C.textMuted },
-  dashChange: { fontSize: 11, fontWeight: "500" },
+  dashLabel: { fontSize: pgTheme.type.small.fontSize, color: C.textSecondary },
+  dashPrice: { fontSize: pgTheme.type.title.fontSize, fontWeight: "600", color: C.textPrimary },
+  dashUnit: { fontSize: pgTheme.type.caption.fontSize, fontWeight: "400", color: C.textMuted },
+  dashChange: { fontSize: pgTheme.type.caption.fontSize, fontWeight: "500" },
 
-  stateBox: { alignItems: "center", paddingVertical: 22, gap: 8 },
-  stateText: { fontSize: 13, color: C.textSecondary },
+  stateBox: { alignItems: "center", paddingVertical: 22, gap: pgTheme.space.sm },
+  stateText: { fontSize: pgTheme.type.body.fontSize, color: C.textSecondary },
   stateBtn: {
-    paddingHorizontal: 16,
-    paddingVertical: 8,
+    paddingHorizontal: pgTheme.space.lg,
+    paddingVertical: pgTheme.space.sm,
     borderRadius: 18,
     borderWidth: 1,
     borderColor: C.gold,
   },
-  stateBtnText: { fontSize: 12.5, fontWeight: "600", color: C.gold },
+  stateBtnText: { fontSize: pgTheme.type.small.fontSize, fontWeight: "600", color: C.gold },
 
   // ── Banner carousel ──
 
@@ -2626,36 +2057,36 @@ const styles = StyleSheet.create({
   heroWrap: {
     marginTop: -1, // overlap the pinned top bar by 1px — no light seam between them
     // (brighter brand-violet band — distinct from the dark violet top bar)
-    paddingHorizontal: 16,
+    paddingHorizontal: pgTheme.space.lg,
     paddingTop: 7,
     paddingBottom: 18,
   },
   // Refined: fine gold edge, compact, no boxed tiles.
   // No card of its own — sits straight on the violet band (full cover);
   // a violet hairline above it separates it from the search bar.
-  heroCard: { paddingTop: 8, gap: 12 },
+  heroCard: { paddingTop: pgTheme.space.sm, gap: pgTheme.space.md },
   // Three even columns, split by faint gold hairlines.
   heroCols: { flexDirection: "row" },
   heroCol: { flex: 1, gap: 3 },
   heroColSplit: {
     borderLeftWidth: StyleSheet.hairlineWidth,
-    borderLeftColor: "rgba(255,255,255,0.22)",
-    paddingLeft: 12,
+    borderLeftColor: pgTheme.colors.onDarkBorder,
+    paddingLeft: pgTheme.space.md,
   },
-  heroColLabel: { fontSize: 12, fontWeight: "600" },
-  heroColPrice: { fontSize: 16, fontWeight: "600", color: "#FFFFFF" },
-  heroColUnit: { fontSize: 10, fontWeight: "400", color: "#D8CDEE" },
-  heroColChange: { fontSize: 11, fontWeight: "500" },
+  heroColLabel: { fontSize: pgTheme.type.small.fontSize, fontWeight: "600" },
+  heroColPrice: { fontSize: pgTheme.type.title.fontSize, fontWeight: "600", color: pgTheme.colors.onPrimary },
+  heroColUnit: { fontSize: pgTheme.type.caption.fontSize, fontWeight: "400", color: pgTheme.colors.onChromeMuted },
+  heroColChange: { fontSize: pgTheme.type.caption.fontSize, fontWeight: "500" },
   heroAllRates: { flexDirection: "row", alignItems: "center", gap: 2 },
-  heroLoadingRow: { flexDirection: "row", alignItems: "center", gap: 8, height: 36 },
-  heroLoadingText: { fontSize: 13, color: "#C9BEE6" },
+  heroLoadingRow: { flexDirection: "row", alignItems: "center", gap: pgTheme.space.sm, height: 36 },
+  heroLoadingText: { fontSize: pgTheme.type.body.fontSize, color: pgTheme.colors.primaryBorder },
   heroTop: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   heroLiveRow: { flexDirection: "row", alignItems: "center", gap: 6 },
-  heroLiveText: { fontSize: 14, fontWeight: "600", color: "#86EFAC" },
-  heroUpdated: { fontSize: 11, color: "#D8CDEE" },
+  heroLiveText: { fontSize: pgTheme.type.label.fontSize, fontWeight: "600", color: pgTheme.colors.onDarkSuccess },
+  heroUpdated: { fontSize: pgTheme.type.caption.fontSize, color: pgTheme.colors.onChromeMuted },
   heroMainRow: { flexDirection: "row", alignItems: "flex-end", gap: 10 },
-  heroMainLabel: { fontSize: 13, color: "#D8CDEE" },
-  heroMainPrice: { fontSize: 28, fontWeight: "600", color: "#FFFFFF", marginTop: 2, letterSpacing: -0.5 },
+  heroMainLabel: { fontSize: pgTheme.type.body.fontSize, color: pgTheme.colors.onChromeMuted },
+  heroMainPrice: { fontSize: pgTheme.type.hero.fontSize, fontWeight: "600", color: pgTheme.colors.onPrimary, marginTop: 2, letterSpacing: -0.5 },
   heroChip: {
     flexDirection: "row",
     alignItems: "center",
@@ -2663,30 +2094,30 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 5,
     borderRadius: 20,
-    backgroundColor: "rgba(74,222,128,0.16)",
-    marginBottom: 4,
+    backgroundColor: pgTheme.colors.successTint,
+    marginBottom: pgTheme.space.xs,
   },
-  heroChipDown: { backgroundColor: "rgba(248,113,113,0.16)" },
-  heroChipText: { fontSize: 12, fontWeight: "600", color: "#86EFAC" },
+  heroChipDown: { backgroundColor: pgTheme.colors.dangerTint },
+  heroChipText: { fontSize: pgTheme.type.small.fontSize, fontWeight: "600", color: pgTheme.colors.onDarkSuccess },
   // Two columns split by a gold hairline, under a gold hairline.
   heroTiles: {
     flexDirection: "row",
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: "rgba(228,187,103,0.35)",
-    paddingTop: 12,
+    borderTopColor: pgTheme.colors.goldEdge,
+    paddingTop: pgTheme.space.md,
   },
   heroTile: { flex: 1, gap: 3 },
   heroTileSplit: {
     borderLeftWidth: StyleSheet.hairlineWidth,
-    borderLeftColor: "rgba(228,187,103,0.35)",
-    paddingLeft: 16,
+    borderLeftColor: pgTheme.colors.goldEdge,
+    paddingLeft: pgTheme.space.lg,
   },
-  heroTileLabel: { fontSize: 12, fontWeight: "600" },
-  heroTilePrice: { fontSize: 16, fontWeight: "600", color: "#FFFFFF" },
-  heroTileUnit: { fontSize: 11, fontWeight: "400", color: "#C9BEE6" },
-  heroTileChange: { fontSize: 11, fontWeight: "500" },
+  heroTileLabel: { fontSize: pgTheme.type.small.fontSize, fontWeight: "600" },
+  heroTilePrice: { fontSize: pgTheme.type.title.fontSize, fontWeight: "600", color: pgTheme.colors.onPrimary },
+  heroTileUnit: { fontSize: pgTheme.type.caption.fontSize, fontWeight: "400", color: pgTheme.colors.primaryBorder },
+  heroTileChange: { fontSize: pgTheme.type.caption.fontSize, fontWeight: "500" },
   heroLinkRow: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 3 },
-  heroLink: { fontSize: 13, fontWeight: "600", color: "#E4BB67" },
+  heroLink: { fontSize: pgTheme.type.body.fontSize, fontWeight: "600", color: pgTheme.colors.goldSoft },
 
   // ── Shop by Category — photo tiles ──
   catGrid: { flexDirection: "row", flexWrap: "wrap", paddingHorizontal: 11 },
@@ -2705,10 +2136,10 @@ const styles = StyleSheet.create({
     gap: 3,
   },
   categoryTileCopy: { flex: 1 },
-  categoryTileName: { color: "#282130", fontWeight: "700", fontSize: 16, lineHeight: 20 },
-  categoryTileDescription: { color: "#58515F", fontSize: 11, lineHeight: 15, marginTop: 2 },
+  categoryTileName: { color: pgTheme.colors.text, fontWeight: "700", fontSize: pgTheme.type.title.fontSize, lineHeight: 20 },
+  categoryTileDescription: { color: pgTheme.colors.textMuted, fontSize: pgTheme.type.caption.fontSize, lineHeight: 15, marginTop: 2 },
   categoryTileAction: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 3, marginTop: 6 },
-  categoryTileActionText: { fontSize: 11, fontWeight: "700" },
+  categoryTileActionText: { fontSize: pgTheme.type.caption.fontSize, fontWeight: "700" },
   categoryTileImage: { width: "43%", maxWidth: 78, aspectRatio: 1, borderRadius: 7 },
 
   catTileWrap: { width: "33.333%", padding: 5 },
@@ -2717,30 +2148,30 @@ const styles = StyleSheet.create({
     aspectRatio: 0.95,
     borderRadius: 14,
     overflow: "hidden",
-    backgroundColor: "#F7F7F9",
+    backgroundColor: pgTheme.colors.bgSubtle,
   },
   catTileImg: { width: "100%", height: "100%" },
   catTileFade: { position: "absolute", left: 0, right: 0, bottom: 0, height: "50%" },
   catTileText: { position: "absolute", left: 8, right: 8, bottom: 8 },
-  catTileName: { fontSize: 14, fontWeight: "600", color: "#FFFFFF" },
+  catTileName: { fontSize: pgTheme.type.label.fontSize, fontWeight: "600", color: pgTheme.colors.onPrimary },
   catTileExploreRow: { flexDirection: "row", alignItems: "center", gap: 2, marginTop: 2 },
-  catTileExplore: { fontSize: 12, fontWeight: "500", color: "#E4BB67" },
+  catTileExplore: { fontSize: pgTheme.type.small.fontSize, fontWeight: "500", color: pgTheme.colors.goldSoft },
   // (round-image row, no longer used)
-  catRow: { paddingHorizontal: 12, gap: 6 },
-  catItem: { width: 84, alignItems: "center", paddingHorizontal: 4 },
+  catRow: { paddingHorizontal: pgTheme.space.md, gap: 6 },
+  catItem: { width: 84, alignItems: "center", paddingHorizontal: pgTheme.space.xs },
   catCircle: {
     width: 72,
     height: 72,
     borderRadius: 36,
     overflow: "hidden",
-    backgroundColor: "#FFF6E0",
+    backgroundColor: pgTheme.colors.warningTint,
     borderWidth: 1,
-    borderColor: "#EAD29A",
+    borderColor: pgTheme.colors.goldSoft,
   },
   catCircleImg: { width: "100%", height: "100%" },
   catName: {
-    marginTop: 8,
-    fontSize: 12,
+    marginTop: pgTheme.space.sm,
+    fontSize: pgTheme.type.small.fontSize,
     fontWeight: "500",
     color: C.textPrimary,
     textAlign: "center",
@@ -2748,24 +2179,10 @@ const styles = StyleSheet.create({
   },
 
   // ── Collections — side-scrolling product rails ──
-  rail: { paddingHorizontal: 16, gap: 12, paddingBottom: 6 },
+  rail: { paddingHorizontal: pgTheme.space.lg, gap: pgTheme.space.md, paddingBottom: 6 },
   railItem: { width: 160 },
 
-  // ── Cross-sell strip — "Explore Gold"/"Explore Silver" below the results ──
-  crossSellSection: { marginTop: 12, paddingTop: 20, borderTopWidth: 8, borderTopColor: "#F6F4F9" },
-  catCountText: { fontSize: 13, color: C.textSecondary, marginHorizontal: 16, marginTop: 14, marginBottom: 10 },
-  crossSellHeader: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingHorizontal: 16,
-    marginBottom: 10,
-  },
-  crossSellTitle: { fontSize: 15, fontWeight: "600", color: C.textPrimary },
-  crossSellViewAll: { fontSize: 13, fontWeight: "600", color: C.gold },
-  crossSellScroll: { paddingHorizontal: 16, gap: 10, paddingBottom: 4 },
-  // Same width as a half-screen grid card.
-  crossSellItem: { width: 170 },
+  catCountText: { fontSize: pgTheme.type.body.fontSize, color: C.textSecondary, marginHorizontal: pgTheme.space.lg, marginTop: 14, marginBottom: 10 },
 
   productShimmerCard: {
     backgroundColor: C.bgCard,
@@ -2774,72 +2191,76 @@ const styles = StyleSheet.create({
     minHeight: 280,
   },
   productShimmerHeartWrap: { position: "absolute", top: 10, right: 10 },
-  productShimmerBody: { padding: 12 },
+  productShimmerBody: { padding: pgTheme.space.md },
 
   loadMoreBtn: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    marginHorizontal: 16,
-    marginBottom: 8,
+    marginHorizontal: pgTheme.space.lg,
+    marginBottom: pgTheme.space.sm,
     backgroundColor: C.bgCard,
-    borderRadius: 16,
-    paddingVertical: 16,
-    gap: 4,
+    borderRadius: pgTheme.radius.lg,
+    paddingVertical: pgTheme.space.lg,
+    gap: pgTheme.space.xs,
     borderWidth: 1,
     borderColor: C.border,
-    shadowColor: "rgba(28,28,30,0.06)",
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 1,
-    shadowRadius: 6,
-    elevation: 1,
   },
-  loadMoreText: { fontSize: 14, fontWeight: "500", color: C.textPrimary },
-  loadMoreArrow: { fontSize: 20, color: C.textPrimary, lineHeight: 22 },
+  loadMoreText: { fontSize: pgTheme.type.label.fontSize, fontWeight: "500", color: C.textPrimary },
+  loadMoreArrow: { fontSize: pgTheme.type.priceLarge.fontSize, color: C.textPrimary, lineHeight: 22 },
   collapseBtn: {
     alignItems: "center",
     justifyContent: "center",
-    marginHorizontal: 16,
-    marginBottom: 24,
+    marginHorizontal: pgTheme.space.lg,
+    marginBottom: pgTheme.space.xl,
     paddingVertical: 13,
-    borderRadius: 16,
+    borderRadius: pgTheme.radius.lg,
     borderWidth: 1,
     borderColor: C.border,
     backgroundColor: C.bgCard,
   },
-  collapseBtnText: { fontSize: 13, fontWeight: "500", color: C.textSecondary },
+  collapseBtnText: { fontSize: pgTheme.type.body.fontSize, fontWeight: "500", color: C.textSecondary },
 
   emptyState: {
     alignItems: "center",
     paddingVertical: 52,
-    paddingHorizontal: 24,
+    paddingHorizontal: pgTheme.space.xl,
   },
   emptyTitle: {
-    fontSize: 15,
+    fontSize: pgTheme.type.price.fontSize,
     fontWeight: "500",
     color: C.textPrimary,
     marginBottom: 5,
   },
-  emptySubtitle: { fontSize: 12, color: C.textMuted },
+  emptySubtitle: { fontSize: pgTheme.type.small.fontSize, color: C.textMuted },
 
+  // Light notice card (cart / wishlist confirmations).
   toast: {
     position: "absolute",
-    alignSelf: "center",
+    left: pgTheme.layout.gutter,
+    right: pgTheme.layout.gutter,
     flexDirection: "row",
     alignItems: "center",
-    paddingHorizontal: 20,
-    paddingVertical: 12,
-    borderRadius: 24,
-    zIndex: 99,
-    elevation: 12,
+    gap: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 12,
+    backgroundColor: pgTheme.colors.bg,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: pgTheme.colors.cardBorder,
+    elevation: 6,
     shadowColor: "#000",
+    shadowOpacity: 0.12,
+    shadowRadius: 10,
     shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.22,
-    shadowRadius: 12,
+    zIndex: 99,
   },
-  toastAdded: { backgroundColor: "#1F8A4C" },
-  toastRemoved: { backgroundColor: "#8B3A34" },
-  toastText: { fontSize: 13, fontWeight: "600", color: "#fff" },
+  toastTop: { top: pgTheme.space.md },
+  toastIcon: { width: 26, height: 26, borderRadius: 13, alignItems: "center", justifyContent: "center" },
+  toastIconCart: { backgroundColor: pgTheme.colors.successTint },
+  toastIconWishlist: { backgroundColor: pgTheme.colors.dangerTint },
+  toastCopy: { flex: 1 },
+  toastText: { fontSize: 13, fontWeight: "500", color: pgTheme.colors.cardInk },
 });
 
 export default PgHomeScreen;

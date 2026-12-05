@@ -1,4 +1,7 @@
-import React, { useState, useEffect, useRef } from "react";
+import { getProductVariants, getProductImages } from "../api/sharedCatalogReads";
+import * as pgTheme from "../theme";
+import ProductImage from "../components/ProductImage";
+import React, { useState, useEffect, useRef, useCallback } from "react";
 import {
   View,
   Text,
@@ -6,11 +9,9 @@ import {
   ScrollView,
   TouchableOpacity,
   ActivityIndicator,
-  Image,
-  Animated,
   Alert,
   Modal,
-  Dimensions,
+  useWindowDimensions,
   BackHandler,
   Share,
 } from "react-native";
@@ -18,19 +19,18 @@ import { useSelector, useDispatch } from "react-redux";
 import { Ionicons } from "@expo/vector-icons";
 import { selectUserId } from "../../store/authSlice";
 import { setCartCount } from "../../store/cartSlice";
+import SimilarProducts from "../components/SimilarProducts";
+import useCartQuantities from "../hooks/useCartQuantities";
+import useVariantPriceBreakup from "../hooks/useVariantPriceBreakup";
 import PgLayout from "../components/PgLayout";
 import PgLoader from "../components/PgLoader";
 import FadeSlideIn from "../components/FadeSlideIn";
 import GuestLoginSheet from "../components/GuestLoginSheet";
-import GstWaiverModal from "../components/GstWaiverModal";
 import PgActionButton from "../components/PgActionButton";
 import { showCartActionError } from "../utils/cartErrors";
 import { resolveImageUrl } from "../utils/resolveImageUrl";
 import {
-  getProductVariants,
-  getProductAllImages,
   getProductRecommendations,
-  getVariantPriceBreakup,
   addToCart,
   getCart,
   generateModelImage,
@@ -38,28 +38,29 @@ import {
 import { performanceMonitor } from "../../utils/performanceMonitor";
 import { useApiCall } from "../../hooks/useApiCall";
 import { withPrice } from "../utils/productPrice";
+import { formatProductName, formatPurity } from "../utils/productCardContent";
+import { logger } from '../../utils/logger';
 
-const { width: SW, height: SH } = Dimensions.get("window");
 
 // ─── Tokens ───────────────────────────────────────────────────────────────────
 const C = {
-  bg: "#FFFFFF",
-  card: "#FFFFFF",
-  gold: "#503189",
-  goldLight: "#F7F7F9",
-  goldMid: "#8A73B8",
-  goldDim: "rgba(80,49,137,0.10)",
-  navy: "#333333",
-  navyMid: "#555555",
-  navyLight: "#757575",
-  green: "#15803D",
-  greenDark: "#15803D",
-  greenLight: "#EAF8F1",
-  red: "#E53935",
-  redDark: "#E53935",
-  redLight: "#FDECEA",
-  border: "#E0E0E0",
-  divider: "#EEEEF3",
+  bg: pgTheme.colors.bg,
+  card: pgTheme.colors.bg,
+  gold: pgTheme.colors.primary,
+  goldLight: pgTheme.colors.bgSubtle,
+  goldMid: pgTheme.colors.primaryLight,
+  goldDim: pgTheme.colors.goldWash,
+  navy: pgTheme.colors.text,
+  navyMid: pgTheme.colors.textNeutral,
+  navyLight: pgTheme.colors.textMuted,
+  green: pgTheme.colors.successDark,
+  greenDark: pgTheme.colors.successDark,
+  greenLight: pgTheme.colors.successTint,
+  red: pgTheme.colors.danger,
+  redDark: pgTheme.colors.danger,
+  redLight: pgTheme.colors.dangerTint,
+  border: pgTheme.colors.border,
+  divider: pgTheme.colors.divider,
 };
 
 const ALL_VIEWS = [
@@ -91,70 +92,17 @@ const SectionHeader = ({ title }) => (
 );
 
 // ─── Spec Row ─────────────────────────────────────────────────────────────────
-const SpecRow = ({ label, value, accent, last }) => (
-  <View style={[s.specRow, last && s.specLast]}>
+const SpecRow = ({ label, value, accent, last, total }) => (
+  <View style={[s.specRow, last && s.specLast, total && s.breakupTotalRow]}>
     <Text style={s.specLabel}>{label}</Text>
-    <Text style={[s.specVal, accent && s.specAccent]}>{value}</Text>
+    <Text style={[s.specVal, accent && s.specAccent, total && s.breakupTotalValue]}>{value}</Text>
   </View>
 );
-
-// ─── Similar Product Card ──────────────────────────────────────────────────
-// Deliberately compact — a browse carousel just needs image + name + price,
-// not the full cart/wishlist/badges treatment the main ProductCard has.
-// Kept local to this screen instead of touching the shared ProductCard.
-const SimilarProductCard = ({ product, onPress }) => {
-  const [imgError, setImgError] = useState(false);
-  // Every product name starts with the same "OXYGOLD.AIJewellers" brand
-  // prefix, which is exactly what a 1-2 line truncated name has room to
-  // show — leaving every card reading as the same cut-off text. Strip it
-  // so the part that actually distinguishes the product is visible.
-  const rawName = product?.productName || product?.name || "Product";
-  const name = rawName.replace(/^OXYGOLD\.AI\s*Jewellers\s*/i, "").trim() || rawName;
-  const rawPrice = product?.priceRange || product?.price || "";
-  let priceDisplay = null;
-  if (rawPrice) {
-    const num = parseFloat(String(rawPrice).replace(/₹|,/g, ""));
-    priceDisplay = !isNaN(num) ? num.toLocaleString("en-IN") : String(rawPrice).replace(/^₹/, "");
-  }
-
-  return (
-    <TouchableOpacity
-      style={s.similarCard}
-      onPress={() => onPress?.(product)}
-      activeOpacity={0.85}
-    >
-      <View style={s.similarImgWrap}>
-        {product?.imageUrl && !imgError ? (
-          <Image
-            source={{ uri: product.imageUrl }}
-            style={s.similarImg}
-            resizeMode="cover"
-            onError={() => setImgError(true)}
-          />
-        ) : (
-          <View style={s.similarImgFallback}>
-            <Ionicons name="diamond-outline" size={24} color={C.gold} />
-          </View>
-        )}
-      </View>
-      <Text style={s.similarName} numberOfLines={2} ellipsizeMode="tail">
-        {name}
-      </Text>
-      {!!product?.weight && (
-        <Text style={s.similarWeight}>{product.weight}g</Text>
-      )}
-      {priceDisplay ? (
-        <Text style={s.similarPrice}>₹{priceDisplay}</Text>
-      ) : (
-        <Text style={s.similarPriceNA}>Price on request</Text>
-      )}
-    </TouchableOpacity>
-  );
-};
 
 // ─── Main Component ───────────────────────────────────────────────────────────
 const PgProductDetailsScreen = ({ navigation, route }) => {
   const { productId } = route.params;
+  const { width, height } = useWindowDimensions();
   const userId = useSelector(selectUserId);
   const dispatch = useDispatch();
 
@@ -169,19 +117,33 @@ const PgProductDetailsScreen = ({ navigation, route }) => {
   const [cartMsg, setCartMsg] = useState({ text: "", type: "" });
   const [showModal, setShowModal] = useState(false);
   const [specsExpanded, setSpecsExpanded] = useState(true);
+  const [breakupExpanded, setBreakupExpanded] = useState(false);
   const [generatingPreview, setGeneratingPreview] = useState(false);
   const [previewImageUrl, setPreviewImageUrl] = useState(null);
   const [showPreviewModal, setShowPreviewModal] = useState(false);
   const [cartQuantity, setCartQuantity] = useState(0);
   const [buyNowLoading, setBuyNowLoading] = useState(false);
   const [similarProducts, setSimilarProducts] = useState([]);
-  const [priceBreakup, setPriceBreakup] = useState(null);
-  const [priceBreakupLoading, setPriceBreakupLoading] = useState(false);
-  const [priceBreakupError, setPriceBreakupError] = useState(false);
-  const [priceBreakupRetry, setPriceBreakupRetry] = useState(0);
+  const { priceBreakup, priceBreakupLoading, priceBreakupError, retryPriceBreakup } =
+    useVariantPriceBreakup(selectedVariant?.id);
+  const openSimilarProduct = useCallback((item) => {
+    navigation.push("PgProductDetails", { productId: item.id, product: item });
+  }, [navigation]);
   const [showGuestSheet, setShowGuestSheet] = useState(false);
-  const [showGstModal, setShowGstModal] = useState(false);
   const pendingActionRef = useRef(null); // 'cart' | 'buyNow'
+
+  // Similar Products cards: same ADD → − qty + behaviour as Home.
+  const {
+    cartQtyMap: similarQtyMap,
+    cartVariantIds: similarCartIds,
+    refreshCart: refreshSimilarCart,
+    changeCartQty: changeSimilarQty,
+    cartBusyVariant: similarBusyVariant,
+  } = useCartQuantities(userId);
+  const [similarAddingId, setSimilarAddingId] = useState(null);
+  useEffect(() => {
+    if (userId) refreshSimilarCart();
+  }, [userId, refreshSimilarCart]);
 
   // ── Hardware back
   useEffect(() => {
@@ -208,7 +170,7 @@ const PgProductDetailsScreen = ({ navigation, route }) => {
 
         let imgs = {};
         try {
-          imgs = (await getProductAllImages(productId)) || {};
+          imgs = (await getProductImages(productId)) || {};
         } catch (_) {}
 
         const views = ALL_VIEWS.filter((v) => !!imgs[v.key]);
@@ -263,13 +225,13 @@ const PgProductDetailsScreen = ({ navigation, route }) => {
         // Falling back to route.params leaves variants empty, which makes
         // Buy Now/Add to Cart look "stuck" (they just show the "select a
         // variant" alert forever) — log why so that's traceable.
-        console.error('[PgProductDetailsScreen] Variant/product fetch failed:', err?.message, err?.data);
+        logger.error('[PgProductDetailsScreen] Variant/product fetch failed:', err?.message, err?.data);
         const fb = route.params?.product;
         if (fb) {
           let imgUrl = resolveImageUrl(fb.imageUrl) || "";
           if (!imgUrl) {
             try {
-              const r2 = await getProductAllImages(productId);
+              const r2 = await getProductImages(productId);
               imgUrl = r2?.frontViewUrl || "";
               const views = ALL_VIEWS.filter((v) => !!r2[v.key]);
               setAvailableViews(views);
@@ -304,72 +266,28 @@ const PgProductDetailsScreen = ({ navigation, route }) => {
     return () => { alive = false; };
   }, [productId]);
 
-  // Price breakup (GST + making charges) — refetched whenever the selected
-  // variant changes, since each variant has its own price and so its own
-  // breakup. Fails soft so a breakup hiccup never blocks the main price.
-  useEffect(() => {
-    let alive = true;
-    if (!selectedVariant?.id) {
-      setPriceBreakup(null);
-      setPriceBreakupLoading(false);
-      setPriceBreakupError(false);
+  const handleSimilarAddToCart = async (similar, variant) => {
+    if (!userId) {
+      // Don't replay the main product's pending action after this login.
+      pendingActionRef.current = null;
+      openGuestSheet();
       return;
     }
-    setPriceBreakup(null);
-    setPriceBreakupError(false);
-    setPriceBreakupLoading(true);
-    getVariantPriceBreakup(selectedVariant.id)
-      .then((data) => {
-        if (!alive) return;
-        if (data && data.variantPrice != null && data.totalAmount != null) {
-          setPriceBreakup(data);
-        } else {
-          setPriceBreakupError(true);
-        }
-      })
-      .catch(() => { if (alive) setPriceBreakupError(true); })
-      .finally(() => { if (alive) setPriceBreakupLoading(false); });
-    return () => { alive = false; };
-  }, [selectedVariant?.id, priceBreakupRetry]);
-
-  // "100% GST Paid by OxyGold.ai" popup — same rule as web: pops up shortly
-  // after the breakup loads whenever the variant has a real MRP discount
-  // and the backend reports a discount amount (the waived GST).
-  useEffect(() => {
-    const variantMrp = Number(selectedVariant?.mrp) || 0;
-    const variantPrice = Number(selectedVariant?.price) || 0;
-    const discountAmount = Number(priceBreakup?.discountAmount) || 0;
-    if (!priceBreakup || !(variantMrp > variantPrice) || discountAmount <= 0) {
-      setShowGstModal(false);
-      return;
+    if (!similar?.id || !variant?.id) return;
+    setSimilarAddingId(String(similar.id));
+    try {
+      await addToCart(userId, similar.id, variant.id, 1);
+      await refreshSimilarCart(); // card turns into the − qty + stepper
+    } catch (e) {
+      showCartActionError(e, navigation);
+    } finally {
+      setSimilarAddingId(null);
     }
-    if (showGuestSheet) return;
-    const timer = setTimeout(() => setShowGstModal(true), 600);
-    return () => clearTimeout(timer);
-    // showGuestSheet deliberately left out — closing the login sheet shouldn't
-    // re-trigger the popup.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [priceBreakup, selectedVariant?.id, selectedVariant?.mrp, selectedVariant?.price]);
-
-  // Only one RN Modal can be presented at a time on iOS — if the GST popup is
-  // up (or still fading out) the login sheet silently never appears. Close
-  // the GST popup first and give it time to dismiss before opening login.
-  const openGuestSheet = () => {
-    if (!showGstModal) {
-      setShowGuestSheet(true);
-      return;
-    }
-    setShowGstModal(false);
-    setTimeout(() => setShowGuestSheet(true), 350);
   };
 
-  const imageFade = useRef(new Animated.Value(1)).current;
-  const switchView = (idx) => {
-    Animated.timing(imageFade, { toValue: 0, duration: 100, useNativeDriver: true }).start(() => {
-      setSelectedViewIdx(idx);
-      Animated.timing(imageFade, { toValue: 1, duration: 150, useNativeDriver: true }).start();
-    });
-  };
+  const openGuestSheet = () => setShowGuestSheet(true);
+
+  const switchView = setSelectedViewIdx;
 
   // How many units of the currently selected variant are already sitting in
   // the cart — checked on mount/variant-change so "Add to Cart" doesn't lie
@@ -408,7 +326,6 @@ const PgProductDetailsScreen = ({ navigation, route }) => {
       openGuestSheet();
       return false;
     }
-    const t0 = Date.now();
     setCartLoading(true);
     setCartMsg({ text: "", type: "" });
     try {
@@ -421,26 +338,18 @@ const PgProductDetailsScreen = ({ navigation, route }) => {
         .catch(() => {});
       return true;
     } catch (e) {
-      setTimeout(
-        () => {
-          if (/complete your profile/i.test(e?.message || "")) {
-            showCartActionError(e, navigation);
-          } else {
-            setCartMsg({
-              text: e?.message || "Could not add to cart. Try again.",
-              type: "error",
-            });
-            setTimeout(() => setCartMsg({ text: "", type: "" }), 4000);
-          }
-        },
-        Math.max(0, 700 - (Date.now() - t0)),
-      );
+      if (/complete your profile/i.test(e?.message || "")) {
+        showCartActionError(e, navigation);
+      } else {
+        setCartMsg({
+          text: e?.message || "Could not add to cart. Try again.",
+          type: "error",
+        });
+        setTimeout(() => setCartMsg({ text: "", type: "" }), 4000);
+      }
       return false;
     } finally {
-      setTimeout(
-        () => setCartLoading(false),
-        Math.max(0, 700 - (Date.now() - t0)),
-      );
+      setCartLoading(false);
     }
   };
 
@@ -524,7 +433,7 @@ const PgProductDetailsScreen = ({ navigation, route }) => {
         Alert.alert("Error", "Failed to generate preview. No image URL returned.");
       }
     } catch (error) {
-      console.error('[ProductDetails] Preview generation error:', error);
+      logger.error('[ProductDetails] Preview generation error:', error);
       Alert.alert(
         "Error",
         error?.message || "Failed to generate preview. Please try again.",
@@ -561,12 +470,12 @@ const PgProductDetailsScreen = ({ navigation, route }) => {
           </View>
           <Text style={s.emptyTitle}>Product Not Found</Text>
           <Text style={s.emptySub}>This item may no longer be available.</Text>
-          <TouchableOpacity
+          <TouchableOpacity accessibilityRole="button"
             style={s.emptyBtn}
             onPress={() => navigation.goBack()}
             activeOpacity={0.85}
           >
-            <Ionicons name="arrow-back" size={15} color="#333333" style={{ marginRight: 6 }} />
+            <Ionicons name="arrow-back" size={15} color={pgTheme.colors.text} style={{ marginRight: 6 }} />
             <Text style={s.emptyBtnText}>Go Back</Text>
           </TouchableOpacity>
         </View>
@@ -579,9 +488,8 @@ const PgProductDetailsScreen = ({ navigation, route }) => {
   const mrp = selectedVariant?.mrp || price;
   const discount = mrp > price ? Math.round(((mrp - price) / mrp) * 100) : 0;
   const inStock = (selectedVariant?.stockQuantity ?? 0) > 0;
-  // GST waiver in the price breakup. Backend's discountAmount is the waived
-  // GST; if its totalAmount is still the undiscounted sum (price + GST +
-  // making), take the waiver off so Total matches what the user pays.
+  // Some price-breakdown responses return a total before the backend discount.
+  // Preserve the displayed payable amount when the discount has yet to be subtracted.
   const breakupWaiver = Number(priceBreakup?.discountAmount) || 0;
   const breakupGross =
     (Number(priceBreakup?.variantPrice) || 0) +
@@ -591,14 +499,12 @@ const PgProductDetailsScreen = ({ navigation, route }) => {
     breakupWaiver > 0 && Math.abs((Number(priceBreakup?.totalAmount) || 0) - breakupGross) < 1
       ? breakupGross - breakupWaiver
       : Number(priceBreakup?.totalAmount) || 0;
-  const isSilverProduct = [
-    product?.name,
-    route.params?.product?.categoryName,
-    route.params?.categoryName,
-    selectedVariant?.purity,
-  ].some((v) => /silver/i.test(String(v || "")));
 
   const currentView = availableViews[selectedViewIdx];
+  const metadata = [
+    selectedVariant?.weight ? `${selectedVariant.weight} g` : null,
+    formatPurity(selectedVariant?.purity),
+  ].filter(Boolean).join(" · ");
   const currentImageUrl = currentView
     ? productImages[currentView.key]
     : selectedVariant?.imageUrl || "";
@@ -618,7 +524,7 @@ const PgProductDetailsScreen = ({ navigation, route }) => {
 
   return (
     <PgLayout
-      title={product.name || "Product Details"}
+      title="Product Details"
       showBack
       onBack={() => navigation.goBack()}
       hideBottomBar={false}
@@ -630,36 +536,26 @@ const PgProductDetailsScreen = ({ navigation, route }) => {
         >
         <FadeSlideIn key={product?.id || "product"}>
           {/* ──────────────── HERO ──────────────── */}
-          <View style={s.hero}>
-            {/* Offer badge — only shown when the API returns a real MRP vs. price discount */}
-            {discount > 0 && (
-              <View style={s.badgeOffer}>
-                <Text style={s.badgeOfferText}>{discount}% OFF</Text>
-              </View>
-            )}
-
+          <View style={[s.hero, { width: Math.min(width - pgTheme.layout.gutter * 2, 560) }]}>
             {/* Share — overlaid on the image instead of a separate row below the title */}
-            <TouchableOpacity
+            <TouchableOpacity accessibilityRole="button" accessibilityLabel="Share product"
               style={s.shareOnImage}
               onPress={handleShare}
               hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
               activeOpacity={0.8}
             >
-              <Ionicons name="share-social-outline" size={20} color="#503189" />
+              <Ionicons name="share-social-outline" size={20} color={pgTheme.colors.primary} />
             </TouchableOpacity>
 
             {/* Image */}
             {hasImages ? (
-              <TouchableOpacity
+              <TouchableOpacity accessibilityRole="button"
                 style={s.heroImageWrap}
+                accessibilityLabel="Enlarge product image"
                 onPress={() => setShowModal(true)}
                 activeOpacity={0.95}
               >
-                <Animated.Image
-                  source={{ uri: currentImageUrl }}
-                  style={[StyleSheet.absoluteFill, { opacity: imageFade }]}
-                  resizeMode="contain"
-                />
+                <ProductImage uri={currentImageUrl} style={StyleSheet.absoluteFill} priority="high" />
               </TouchableOpacity>
             ) : (
               <View style={s.coinFallback}>
@@ -675,7 +571,7 @@ const PgProductDetailsScreen = ({ navigation, route }) => {
 
             {/* Arrows */}
             {hasMultiple && (
-              <TouchableOpacity
+              <TouchableOpacity accessibilityRole="button" accessibilityLabel="Previous image"
                 style={[s.arrow, s.arrowLeft]}
                 onPress={() =>
                   switchView(
@@ -689,7 +585,7 @@ const PgProductDetailsScreen = ({ navigation, route }) => {
               </TouchableOpacity>
             )}
             {hasMultiple && (
-              <TouchableOpacity
+              <TouchableOpacity accessibilityRole="button" accessibilityLabel="Next image"
                 style={[s.arrow, s.arrowRight]}
                 onPress={() =>
                   switchView((selectedViewIdx + 1) % availableViews.length)
@@ -705,8 +601,10 @@ const PgProductDetailsScreen = ({ navigation, route }) => {
           {hasMultiple && (
             <View style={s.dotBar}>
               {availableViews.map((v, i) => (
-                <TouchableOpacity
+                <TouchableOpacity accessibilityRole="button"
                   key={v.key}
+                  accessibilityLabel={`View ${v.label.toLowerCase()} image`}
+                  accessibilityState={{ selected: i === selectedViewIdx }}
                   onPress={() => switchView(i)}
                   activeOpacity={0.7}
                   hitSlop={{ top: 8, bottom: 8, left: 4, right: 4 }}
@@ -724,7 +622,7 @@ const PgProductDetailsScreen = ({ navigation, route }) => {
             {/* Title, then price below it — full width, never squeezed
                 into a corner regardless of title length. */}
             <View style={s.titleRow}>
-              <Text style={s.name} numberOfLines={2} ellipsizeMode="tail">{product.name}</Text>
+              <Text accessibilityRole="header" style={s.name}>{formatProductName(product.name)}</Text>
 
               <View style={s.priceBlock}>
                 <Text style={s.priceValue} numberOfLines={1} adjustsFontSizeToFit>₹{fmt(price)}</Text>
@@ -737,10 +635,14 @@ const PgProductDetailsScreen = ({ navigation, route }) => {
                   </View>
                 )}
               </View>
+              {!!metadata && <Text style={s.productMetadata}>{metadata}</Text>}
             </View>
 
             {product.description ? (
-              <Text style={s.desc}>{product.description}</Text>
+              <View style={[s.card, s.descriptionCard]}>
+                <SectionHeader title="Product Description" />
+                <Text style={s.desc}>{product.description}</Text>
+              </View>
             ) : null}
 
             {/* ── Trust Icons Strip ── */}
@@ -776,7 +678,7 @@ const PgProductDetailsScreen = ({ navigation, route }) => {
                       const active = selectedVariant?.id === v.id;
                       const vStock = (v.stockQuantity ?? 0) > 0;
                       return (
-                        <TouchableOpacity
+                        <TouchableOpacity accessibilityRole="button"
                           key={v.id}
                           style={[
                             s.chip,
@@ -786,8 +688,8 @@ const PgProductDetailsScreen = ({ navigation, route }) => {
                           onPress={() => setSelectedVariant(v)}
                           activeOpacity={0.8}
                           disabled={!vStock}
+                          accessibilityState={{ selected: active, disabled: !vStock }}
                         >
-                          {active && <View style={s.chipActiveBg} />}
                           <Text
                             style={[s.chipWeight, active && s.chipWeightActive]}
                           >
@@ -806,7 +708,6 @@ const PgProductDetailsScreen = ({ navigation, route }) => {
                             ₹{fmt(v.price)}
                           </Text>
                           {!vStock && <Text style={s.chipOosText}>Sold Out</Text>}
-                          {active && <View style={s.chipDot} />}
                         </TouchableOpacity>
                       );
                     })}
@@ -829,9 +730,10 @@ const PgProductDetailsScreen = ({ navigation, route }) => {
 
             {/* ── Specifications Dropdown ── */}
             {selectedVariant && (
-              <View style={s.card}>
-                <TouchableOpacity
+              <View style={[s.card, s.disclosureCard]}>
+                <TouchableOpacity accessibilityRole="button"
                   style={s.specDropdownBtn}
+                  accessibilityState={{ expanded: specsExpanded }}
                   onPress={() => setSpecsExpanded(!specsExpanded)}
                   activeOpacity={0.7}
                 >
@@ -841,8 +743,8 @@ const PgProductDetailsScreen = ({ navigation, route }) => {
                       {specsExpanded ? "View Less" : "View More"}
                     </Text>
                     <Ionicons
-                      name={specsExpanded ? "chevron-up" : "chevron-forward"}
-                      size={14}
+                      name={specsExpanded ? "chevron-up" : "chevron-down"}
+                      size={16}
                       color={C.gold}
                     />
                   </View>
@@ -885,9 +787,27 @@ const PgProductDetailsScreen = ({ navigation, route }) => {
 
             {/* ── Price Breakup — base price, GST, making charges, total ── */}
             {selectedVariant?.id && (
-              <View style={s.card}>
-                <Text style={s.specDropdownTitle}>Price Breakup</Text>
-                {priceBreakupLoading ? (
+              <View style={[s.card, s.disclosureCard]}>
+                {/* Collapsed by default: header shows the total; tap to see the breakup. */}
+                <TouchableOpacity accessibilityRole="button"
+                  accessibilityState={{ expanded: breakupExpanded }}
+                  style={s.specDropdownBtn}
+                  onPress={() => setBreakupExpanded((v) => !v)}
+                  activeOpacity={0.7}
+                >
+                  <Text style={s.specDropdownTitle}>Price Breakup</Text>
+                  <View style={s.specViewMoreWrap}>
+                    {!breakupExpanded && priceBreakup && !priceBreakupLoading && (
+                      <Text style={s.specViewMoreText}>₹{fmt(breakupTotal)}</Text>
+                    )}
+                    <Ionicons
+                      name={breakupExpanded ? "chevron-up" : "chevron-down"}
+                      size={16}
+                      color={C.gold}
+                    />
+                  </View>
+                </TouchableOpacity>
+                {!breakupExpanded ? null : priceBreakupLoading ? (
                   <View style={s.priceBreakupState}>
                     <ActivityIndicator size="small" color={C.gold} />
                     <Text style={s.priceBreakupStateText}>Updating price breakdown…</Text>
@@ -896,7 +816,7 @@ const PgProductDetailsScreen = ({ navigation, route }) => {
                   <View style={s.priceBreakupState}>
                     <Text style={s.priceBreakupErrorText}>Price breakdown is temporarily unavailable.</Text>
                     <TouchableOpacity
-                      onPress={() => setPriceBreakupRetry((attempt) => attempt + 1)}
+                      onPress={retryPriceBreakup}
                       activeOpacity={0.75}
                       accessibilityRole="button"
                     >
@@ -914,19 +834,7 @@ const PgProductDetailsScreen = ({ navigation, route }) => {
                       value={`₹${fmt(priceBreakup.gstAmount)}`}
                     />
                     {breakupWaiver > 0 && (
-                      <TouchableOpacity
-                        style={s.specRow}
-                        onPress={() => setShowGstModal(true)}
-                        activeOpacity={0.7}
-                        accessibilityRole="button"
-                        accessibilityHint="Shows GST waiver details"
-                      >
-                        <View style={s.waiverLabelRow}>
-                          <Text style={s.waiverText}>OXYGOLD.AI GST Waiver</Text>
-                          <Ionicons name="information-circle-outline" size={13} color={C.green} />
-                        </View>
-                        <Text style={s.waiverText}>-₹{fmt(breakupWaiver)}</Text>
-                      </TouchableOpacity>
+                      <SpecRow label="Discount" value={`-?${fmt(breakupWaiver)}`} accent />
                     )}
                     {Number(priceBreakup.makingAmount) > 0 && (
                       <SpecRow
@@ -939,37 +847,24 @@ const PgProductDetailsScreen = ({ navigation, route }) => {
                       value={`₹${fmt(breakupTotal)}`}
                       accent
                       last
+                      total
                     />
                   </View>
                 ) : null}
               </View>
             )}
 
-            {/* ── Similar Products — horizontal scroll (Flipkart-style),
-                so it's not capped at showing just 2 when there are more. ── */}
-            {similarProducts.length > 0 && (
-              <View style={[s.card, s.similarSection]}>
-                <SectionHeader title="Similar Products" />
-                <ScrollView
-                  horizontal
-                  showsHorizontalScrollIndicator={false}
-                  contentContainerStyle={s.similarScrollContent}
-                >
-                  {similarProducts.map((sp) => (
-                    <SimilarProductCard
-                      key={sp.id}
-                      product={sp}
-                      onPress={(p) =>
-                        navigation.push("PgProductDetails", {
-                          productId: p.id,
-                          product: p,
-                        })
-                      }
-                    />
-                  ))}
-                </ScrollView>
-              </View>
-            )}
+            <SimilarProducts
+              products={similarProducts}
+              onPress={openSimilarProduct}
+              onAddToCart={handleSimilarAddToCart}
+              addingId={similarAddingId}
+              cartVariantIds={similarCartIds}
+              cartQtyMap={similarQtyMap}
+              onChangeQty={changeSimilarQty}
+              qtyBusyVariant={similarBusyVariant}
+              homeStyle
+            />
 
             {/* ── AI Model Preview Button — hidden per request ── */}
             {SHOW_AI_MODEL_PREVIEW && hasImages && currentImageUrl && (
@@ -979,7 +874,7 @@ const PgProductDetailsScreen = ({ navigation, route }) => {
                   Generate an AI model preview of this product
                 </Text>
                 
-                <TouchableOpacity
+                <TouchableOpacity accessibilityRole="button"
                   style={[
                     s.previewBtn,
                     generatingPreview && s.previewBtnLoading,
@@ -1022,7 +917,7 @@ const PgProductDetailsScreen = ({ navigation, route }) => {
                 <Ionicons
                   name={cartMsg.type === "error" ? "close-circle" : "checkmark-circle"}
                   size={14}
-                  color={cartMsg.type === "error" ? "#8B3A34" : "#1F8A4C"}
+                  color={cartMsg.type === "error" ? pgTheme.colors.danger : pgTheme.colors.success}
                   style={{ marginRight: 6 }}
                 />
                 <Text
@@ -1036,7 +931,7 @@ const PgProductDetailsScreen = ({ navigation, route }) => {
                   {cartMsg.text}
                 </Text>
                 {cartMsg.type !== "error" && (
-                  <TouchableOpacity
+                  <TouchableOpacity accessibilityRole="button"
                     onPress={() => navigation.navigate("PgCart")}
                     hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                   >
@@ -1061,21 +956,27 @@ const PgProductDetailsScreen = ({ navigation, route }) => {
             </View>
           ) : (
             <View style={s.footerActions}>
+              {/* Buy Now on the left, Add to Cart on the right. */}
               <PgActionButton
                 size="lg"
-                label={cartQuantity > 0 ? `In Cart (${cartQuantity})` : "Add to Cart"}
-                onPress={cartQuantity > 0 ? () => navigation.navigate("PgCart") : handleAddToCart}
-                disabled={!selectedVariant || buyNowLoading}
-                loading={cartLoading}
-              />
-
-              <PgActionButton
-                size="lg"
-                variant="cta"
+                faceStyle={s.actionFace}
+                tone="checkout"
+                icon="bag-handle"
                 label="Buy Now"
                 onPress={handleBuyNow}
                 disabled={!selectedVariant || cartLoading}
                 loading={buyNowLoading}
+              />
+
+              <PgActionButton
+                size="lg"
+                faceStyle={s.actionFace}
+                variant="outline"
+                icon={cartQuantity > 0 ? "checkmark-circle-outline" : "cart-outline"}
+                label={cartQuantity > 0 ? `In Cart (${cartQuantity})` : "Add to Cart"}
+                onPress={cartQuantity > 0 ? () => navigation.navigate("PgCart") : handleAddToCart}
+                disabled={!selectedVariant || buyNowLoading}
+                loading={cartLoading}
               />
             </View>
           )}
@@ -1091,35 +992,31 @@ const PgProductDetailsScreen = ({ navigation, route }) => {
       >
         <View style={s.modal}>
           {/* Close */}
-          <TouchableOpacity
+          <TouchableOpacity accessibilityRole="button" accessibilityLabel="Close"
             style={s.modalClose}
             onPress={() => setShowModal(false)}
             activeOpacity={0.8}
           >
-            <Ionicons name="close" size={22} color="#fff" />
+            <Ionicons name="close" size={22} color={pgTheme.colors.onPrimary} />
           </TouchableOpacity>
 
           {/* Image with pinch-zoom via ScrollView */}
           <ScrollView
             maximumZoomScale={4}
             minimumZoomScale={1}
-            contentContainerStyle={s.modalImgWrap}
+            contentContainerStyle={[s.modalImgWrap, { minHeight: height }]}
             showsVerticalScrollIndicator={false}
             showsHorizontalScrollIndicator={false}
             centerContent
           >
-            <Image
-              source={{ uri: currentImageUrl }}
-              style={s.modalImg}
-              resizeMode="contain"
-            />
+            <ProductImage uri={currentImageUrl} style={{ width, height: height * 0.72 }} />
           </ScrollView>
 
           {/* Bottom: view label + nav */}
           <View style={s.modalBar}>
             {hasMultiple ? (
               <>
-                <TouchableOpacity
+                <TouchableOpacity accessibilityRole="button"
                   style={s.modalNavBtn}
                   onPress={() =>
                     switchView(
@@ -1141,7 +1038,7 @@ const PgProductDetailsScreen = ({ navigation, route }) => {
                   </Text>
                 </View>
 
-                <TouchableOpacity
+                <TouchableOpacity accessibilityRole="button"
                   style={s.modalNavBtn}
                   onPress={() =>
                     switchView((selectedViewIdx + 1) % availableViews.length)
@@ -1168,28 +1065,24 @@ const PgProductDetailsScreen = ({ navigation, route }) => {
         onRequestClose={() => setShowPreviewModal(false)}
       >
         <View style={s.modal}>
-          <TouchableOpacity
+          <TouchableOpacity accessibilityRole="button" accessibilityLabel="Close"
             style={s.modalClose}
             onPress={() => setShowPreviewModal(false)}
             activeOpacity={0.8}
           >
-            <Ionicons name="close" size={22} color="#fff" />
+            <Ionicons name="close" size={22} color={pgTheme.colors.onPrimary} />
           </TouchableOpacity>
 
           <ScrollView
             maximumZoomScale={4}
             minimumZoomScale={1}
-            contentContainerStyle={s.modalImgWrap}
+            contentContainerStyle={[s.modalImgWrap, { minHeight: height }]}
             showsVerticalScrollIndicator={false}
             showsHorizontalScrollIndicator={false}
             centerContent
           >
             {previewImageUrl ? (
-              <Image
-                source={{ uri: previewImageUrl }}
-                style={s.modalImg}
-                resizeMode="contain"
-              />
+              <ProductImage uri={previewImageUrl} style={{ width, height: height * 0.72 }} />
             ) : (
               <ActivityIndicator size="large" color={C.gold} />
             )}
@@ -1213,56 +1106,38 @@ const PgProductDetailsScreen = ({ navigation, route }) => {
         onSuccess={() => setShowGuestSheet(false)}
       />
 
-      <GstWaiverModal
-        visible={showGstModal}
-        onClose={() => setShowGstModal(false)}
-        isSilver={isSilverProduct}
-        gstPercentage={priceBreakup?.gstPercentage}
-        gstAmount={priceBreakup?.gstAmount}
-        waiverAmount={Number(priceBreakup?.discountAmount) || 0}
-      />
     </PgLayout>
   );
 };
 
 // ─── Styles ───────────────────────────────────────────────────────────────────
 const s = StyleSheet.create({
-  root: { flex: 1, backgroundColor: C.bg },
-  scroll: { paddingBottom: 40 },
+  root: { flex: 1, backgroundColor: pgTheme.colors.background },
+  scroll: { paddingTop: pgTheme.space.sm, paddingBottom: pgTheme.space.xl },
 
-  // ── Hero — full-bleed, edge-to-edge like a marketplace product page
-  // (no card border/box), instead of a small inset image on a white card. ──
   hero: {
-    width: "100%",
-    aspectRatio: 0.95,
-    backgroundColor: "#FFFFFF",
-    overflow: "hidden",
+    alignSelf: "center",
+    aspectRatio: 1.12,
+    backgroundColor: pgTheme.colors.bg,
+    borderRadius: pgTheme.radius.lg,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: pgTheme.colors.cardBorder,
     alignItems: "center",
     justifyContent: "center",
+    shadowColor: pgTheme.colors.shadow,
+    shadowOpacity: 0.11,
+    shadowRadius: 5,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 2,
   },
   heroImageWrap: {
     position: "absolute",
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
+    top: pgTheme.space.sm,
+    left: pgTheme.space.sm,
+    right: pgTheme.space.sm,
+    bottom: pgTheme.space.sm,
   },
 
-  // Offer badge — only shown when the API returns a real discount
-  badgeOffer: {
-    position: "absolute",
-    top: 14,
-    right: 14,
-    backgroundColor: C.redDark,
-    borderRadius: 8,
-    paddingHorizontal: 9,
-    paddingVertical: 6,
-    zIndex: 4,
-  },
-  badgeOfferText: { fontSize: 11, fontWeight: "600", color: "#fff" },
-
-  // Arrows — circular translucent-white buttons so they stay visible over
-  // any image content now that the hero is full-bleed.
   arrow: {
     position: "absolute",
     top: "50%",
@@ -1270,36 +1145,34 @@ const s = StyleSheet.create({
     width: 36,
     height: 36,
     borderRadius: 18,
-    backgroundColor: "rgba(255,255,255,0.88)",
+    backgroundColor: pgTheme.colors.translucentCard,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: pgTheme.colors.border,
     alignItems: "center",
     justifyContent: "center",
     zIndex: 5,
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.15,
-    shadowRadius: 3,
-    elevation: 3,
   },
   arrowLeft: { left: 12 },
   arrowRight: { right: 12 },
 
-  // Share — same circular translucent-white treatment as the arrows.
   shareOnImage: {
     position: "absolute",
-    bottom: 14,
-    right: 14,
+    top: pgTheme.space.sm,
+    right: pgTheme.space.sm,
     width: 36,
     height: 36,
     borderRadius: 18,
-    backgroundColor: "rgba(255,255,255,0.88)",
+    backgroundColor: pgTheme.colors.translucentCard,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: pgTheme.colors.border,
     alignItems: "center",
     justifyContent: "center",
     zIndex: 5,
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.15,
+    shadowColor: pgTheme.colors.shadow,
+    shadowOpacity: 0.13,
     shadowRadius: 3,
-    elevation: 3,
+    shadowOffset: { width: 0, height: 1 },
+    elevation: 2,
   },
 
   // Dots
@@ -1308,13 +1181,13 @@ const s = StyleSheet.create({
     justifyContent: "center",
     alignItems: "center",
     gap: 5,
-    marginTop: 14,
+    marginTop: pgTheme.space.sm,
   },
   dot: {
     width: 5,
     height: 5,
     borderRadius: 3,
-    backgroundColor: "#E0E0E0",
+    backgroundColor: pgTheme.colors.border,
   },
   dotActive: { width: 16, backgroundColor: C.gold },
 
@@ -1331,7 +1204,7 @@ const s = StyleSheet.create({
     zIndex: 2,
   },
   coinWeight: {
-    fontSize: 32,
+    fontSize: pgTheme.type.heroLarge.fontSize,
     fontWeight: "600",
     color: C.gold,
     lineHeight: 36,
@@ -1339,97 +1212,103 @@ const s = StyleSheet.create({
   coinLine: {
     width: 44,
     height: 1,
-    backgroundColor: "rgba(80,49,137,0.3)",
-    marginVertical: 4,
+    backgroundColor: pgTheme.colors.goldEdge,
+    marginVertical: pgTheme.space.xs,
   },
-  coinSub: { fontSize: 10, fontWeight: "500", color: C.gold },
+  coinSub: { fontSize: pgTheme.type.caption.fontSize, fontWeight: "500", color: C.gold },
 
   // ── Body ─────────────────────────────────────────────────────────────────
-  body: { paddingHorizontal: 16, paddingTop: 14 },
+  body: { width: "100%", maxWidth: 592, alignSelf: "center", paddingHorizontal: pgTheme.layout.gutter, paddingTop: pgTheme.space.lg },
   name: {
-    fontSize: 20,
-    fontWeight: "600",
+    fontSize: pgTheme.type.priceLarge.fontSize,
+    fontWeight: "700",
     color: C.navy,
-    lineHeight: 24,
+    lineHeight: 25,
     letterSpacing: -0.3,
-    marginBottom: 4,
+    marginBottom: pgTheme.space.xs,
   },
-  desc: { fontSize: 13, color: C.navyLight, lineHeight: 20, marginBottom: 14 },
+  desc: { fontSize: pgTheme.type.body.fontSize, color: C.navyLight, lineHeight: 21 },
+  productMetadata: { fontSize: pgTheme.type.small.fontSize, color: C.navyLight, marginTop: pgTheme.space.xs },
+  descriptionCard: { marginBottom: pgTheme.space.md },
 
   // ── Title + Price row ──────────────────────────────────────────────────────
   titleRow: {
-    marginBottom: 10,
+    marginBottom: pgTheme.space.md,
   },
-  priceBlock: { alignItems: "flex-start", marginTop: 8, marginBottom: 8 },
+  priceBlock: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "baseline",
+    gap: pgTheme.space.sm,
+    marginTop: pgTheme.space.xs,
+  },
   priceValue: {
-    fontSize: 24,
+    fontSize: pgTheme.type.display.fontSize,
     fontWeight: "700",
-    color: C.green,
+    color: pgTheme.colors.text,
+    fontVariant: ["tabular-nums"],
     letterSpacing: -0.5,
   },
   priceStrikeRow: {
     flexDirection: "row",
+    flexWrap: "wrap",
     alignItems: "center",
-    gap: 8,
-    marginTop: 4,
+    gap: pgTheme.space.sm,
   },
   priceStrike: {
-    fontSize: 13,
-    color: C.red,
+    fontSize: pgTheme.type.body.fontSize,
+    color: pgTheme.colors.textMuted,
     textDecorationLine: "line-through",
     fontWeight: "500",
   },
   discPill: {
-    backgroundColor: C.goldLight,
-    borderRadius: 6,
-    paddingHorizontal: 6,
+    backgroundColor: pgTheme.colors.discountBg,
+    borderRadius: pgTheme.radius.pill,
+    paddingHorizontal: pgTheme.space.sm,
     paddingVertical: 2,
   },
-  discPillText: { fontSize: 10, fontWeight: "600", color: C.navy },
+  discPillText: { fontSize: pgTheme.type.caption.fontSize, fontWeight: "600", color: pgTheme.colors.discountInk },
 
   // ── Trust icons strip ──────────────────────────────────────────────────────
   trustGrid: {
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: C.card,
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: C.border,
-    paddingVertical: 14,
-    marginBottom: 12,
+    backgroundColor: pgTheme.colors.bgSubtle,
+    borderRadius: pgTheme.radius.md,
+    paddingVertical: pgTheme.space.md,
+    marginBottom: pgTheme.space.md,
   },
-  trustGridItem: { flex: 1, alignItems: "center", gap: 6, paddingHorizontal: 4 },
+  trustGridItem: { flex: 1, alignItems: "center", gap: 6, paddingHorizontal: pgTheme.space.xs },
   trustGridLabel: {
-    fontSize: 11,
+    fontSize: pgTheme.type.caption.fontSize,
     fontWeight: "500",
     color: C.navyMid,
     textAlign: "center",
-    lineHeight: 13,
+    lineHeight: 16,
   },
   trustGridDivider: { width: 1, height: 30, backgroundColor: C.divider },
 
   // ── Delivery note + variant selector ──────────────────────────────────────
-  deliveryVariantWrap: { marginBottom: 12 },
+  deliveryVariantWrap: { marginBottom: pgTheme.space.md },
   freeDeliveryNoteRow: {
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
   },
-  freeDeliveryNote: { fontSize: 12, fontWeight: "500", color: C.navyLight },
+  freeDeliveryNote: { fontSize: pgTheme.type.small.fontSize, fontWeight: "600", color: C.green },
 
   // Variant selector
   variantInPrice: {
-    marginTop: 14,
-    paddingTop: 14,
+    marginTop: pgTheme.space.lg,
+    paddingTop: pgTheme.space.md,
     borderTopWidth: 1,
     borderTopColor: C.divider,
   },
   variantInPriceLabel: {
-    fontSize: 10,
-    fontWeight: "500",
+    fontSize: pgTheme.type.body.fontSize,
+    fontWeight: "600",
     color: C.navyMid,
-    letterSpacing: 0.8,
-    marginBottom: 8,
+    marginBottom: pgTheme.space.sm,
   },
 
   // Total charges row
@@ -1443,183 +1322,141 @@ const s = StyleSheet.create({
     borderTopColor: C.divider,
   },
   totalChargesLabel: {
-    fontSize: 13,
+    fontSize: pgTheme.type.body.fontSize,
     fontWeight: "600",
     color: C.navy,
   },
   totalChargesValue: {
-    fontSize: 18,
+    fontSize: pgTheme.type.heading.fontSize,
     fontWeight: "700",
-    color: C.green,
+    color: C.navy,
     letterSpacing: -0.3,
   },
 
   // ── Card ─────────────────────────────────────────────────────────────────
   card: {
     backgroundColor: C.card,
-    borderRadius: 16,
-    padding: 14,
+    borderRadius: pgTheme.radius.lg,
+    padding: pgTheme.space.md,
     borderWidth: 1,
     borderColor: C.border,
-    marginBottom: 10,
+    marginBottom: pgTheme.space.sm,
   },
+  disclosureCard: { padding: 0, marginBottom: pgTheme.space.md },
 
   // ── Section Header ────────────────────────────────────────────────────────
   secHead: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 8,
-    marginBottom: 12,
+    gap: pgTheme.space.sm,
+    marginBottom: pgTheme.space.sm,
   },
   secTitle: {
-    fontSize: 14,
-    fontWeight: "500",
+    fontSize: pgTheme.type.label.fontSize,
+    fontWeight: "700",
     color: C.navy,
   },
 
   // ── Similar Products — horizontal scroll, Flipkart-style ──
-  similarSection: { borderWidth: 0 },
-  similarScrollContent: { paddingRight: 8, paddingVertical: 4 },
-
   // ── Compact Similar Product card — image + name + price only ──
-  similarCard: { width: 140, marginRight: 14 },
-  similarImgWrap: {
-    width: "100%",
-    aspectRatio: 1,
-    borderRadius: 12,
-    backgroundColor: "#F7F7F9",
-    overflow: "hidden",
-    marginBottom: 6,
-  },
-  similarImg: { width: "100%", height: "100%" },
-  similarImgFallback: {
-    width: "100%",
-    height: "100%",
-    justifyContent: "center",
-    alignItems: "center",
-    backgroundColor: "rgba(80,49,137,0.06)",
-  },
-  similarName: {
-    fontSize: 12,
-    fontWeight: "500",
-    color: C.navy,
-    lineHeight: 16,
-    marginBottom: 2,
-  },
-  similarWeight: {
-    fontSize: 11,
-    fontWeight: "500",
-    color: C.navyLight,
-    marginBottom: 2,
-  },
-  similarPrice: { fontSize: 13, fontWeight: "700", color: C.green },
-  similarPriceNA: { fontSize: 11, color: C.navyLight, fontStyle: "italic" },
-
   // ── Specifications Dropdown ───────────────────────────────────────────────
   specDropdownBtn: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
+    minHeight: pgTheme.layout.touchTarget,
+    padding: pgTheme.space.md,
+    gap: pgTheme.space.sm,
   },
   specDropdownTitle: {
-    fontSize: 14,
-    fontWeight: "500",
+    fontSize: pgTheme.type.label.fontSize,
+    fontWeight: "700",
+    flexShrink: 1,
     color: C.navy,
   },
   specViewMoreWrap: { flexDirection: "row", alignItems: "center", gap: 3 },
-  specViewMoreText: { fontSize: 13, fontWeight: "500", color: C.navyMid },
+  specViewMoreText: { fontSize: pgTheme.type.body.fontSize, fontWeight: "500", color: C.navyMid },
   specDropdownContent: {
-    marginTop: 12,
-    paddingTop: 12,
+    padding: pgTheme.space.md,
     borderTopWidth: 1,
     borderTopColor: C.divider,
   },
-  priceBreakupRetry: { fontSize: 12, fontWeight: "600", color: C.gold },
+  priceBreakupRetry: { fontSize: pgTheme.type.small.fontSize, fontWeight: "600", color: C.gold },
   priceBreakupState: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 8,
-    marginTop: 12,
-    paddingTop: 12,
+    gap: pgTheme.space.sm,
+    padding: pgTheme.space.md,
     borderTopWidth: 1,
     borderTopColor: C.divider,
   },
-  priceBreakupStateText: { flex: 1, fontSize: 12, color: C.navyLight },
-  priceBreakupErrorText: { flex: 1, fontSize: 12, color: C.navyLight },
+  priceBreakupStateText: { flex: 1, fontSize: pgTheme.type.small.fontSize, color: C.navyLight },
+  priceBreakupErrorText: { flex: 1, fontSize: pgTheme.type.small.fontSize, color: C.navyLight },
 
   // ── Variant Chips ─────────────────────────────────────────────────────────
-  chipScroll: { paddingRight: 4, paddingTop: 2, paddingBottom: 4 },
+  chipScroll: { paddingRight: pgTheme.space.xs, paddingTop: 2, paddingBottom: pgTheme.space.xs },
   chip: {
     borderWidth: 1,
     borderColor: C.border,
-    borderRadius: 12,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    marginRight: 8,
+    borderRadius: pgTheme.radius.md,
+    paddingHorizontal: pgTheme.space.md,
+    paddingVertical: pgTheme.space.sm,
+    marginRight: pgTheme.space.sm,
     alignItems: "center",
     minWidth: 70,
     backgroundColor: C.bg,
     overflow: "hidden",
   },
-  chipActive: { borderColor: C.gold },
+  chipActive: { borderColor: pgTheme.colors.primaryBorder, backgroundColor: pgTheme.colors.primaryTint },
   chipOos: { opacity: 0.45 },
-  chipActiveBg: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: C.goldDim,
-  },
-  chipWeight: { fontSize: 15, fontWeight: "600", color: C.navy },
+  chipWeight: { fontSize: pgTheme.type.price.fontSize, fontWeight: "600", color: C.navy },
   chipWeightActive: { color: C.navy },
-  chipPurity: { fontSize: 10, color: C.navyLight, marginTop: 1 },
+  chipPurity: { fontSize: pgTheme.type.caption.fontSize, color: C.navyLight, marginTop: 1 },
   chipPurityActive: { color: C.gold },
   chipPrice: {
-    fontSize: 11,
+    fontSize: pgTheme.type.caption.fontSize,
     fontWeight: "600",
     color: C.navyMid,
     marginTop: 3,
   },
-  chipPriceActive: { color: C.green },
-  chipOosText: { fontSize: 9, color: C.red, marginTop: 3, fontWeight: "600" },
-  chipDot: {
-    width: 4,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: C.gold,
-    marginTop: 5,
-  },
+  chipPriceActive: { color: C.navy },
+  chipOosText: { fontSize: pgTheme.type.caption.fontSize, color: C.red, marginTop: 3, fontWeight: "600" },
 
   // ── Spec Rows ─────────────────────────────────────────────────────────────
-  waiverLabelRow: { flexDirection: "row", alignItems: "center", gap: 4 },
-  waiverText: { fontSize: 13, fontWeight: "600", color: C.green },
   specRow: {
     flexDirection: "row",
     justifyContent: "space-between",
+    alignItems: "baseline",
+    gap: pgTheme.space.sm,
     paddingVertical: 9,
     borderBottomWidth: 1,
     borderBottomColor: C.divider,
   },
   specLast: { borderBottomWidth: 0, paddingBottom: 0 },
-  specLabel: { fontSize: 13, color: C.navyLight },
+  specLabel: { fontSize: pgTheme.type.body.fontSize, color: C.navyLight, flexShrink: 1 },
   specVal: {
-    fontSize: 13,
+    fontSize: pgTheme.type.body.fontSize,
     fontWeight: "600",
     color: C.navy,
     flex: 1,
     textAlign: "right",
   },
   specAccent: { color: C.gold },
+  breakupTotalRow: { paddingVertical: pgTheme.space.sm },
+  breakupTotalValue: { fontSize: pgTheme.type.heading.fontSize, fontWeight: "700", fontVariant: ["tabular-nums"] },
 
   // ── Cart Message ──────────────────────────────────────────────────────────
-  cartMsg: { flexDirection: "row", alignItems: "center", borderRadius: 12, padding: 12, marginBottom: 8, borderWidth: 1 },
-  cartMsgOk: { backgroundColor: "#EAF8F1", borderColor: "#EAF8F1" },
-  cartMsgErr: { backgroundColor: "#FDECEA", borderColor: "#FDECEA" },
-  cartMsgText: { flex: 1, fontSize: 13, fontWeight: "500" },
+  cartMsg: { flexDirection: "row", alignItems: "center", borderRadius: pgTheme.radius.md, padding: pgTheme.space.md, marginBottom: pgTheme.space.sm, borderWidth: 1 },
+  cartMsgOk: { backgroundColor: pgTheme.colors.successTint, borderColor: pgTheme.colors.successTint },
+  cartMsgErr: { backgroundColor: pgTheme.colors.dangerTint, borderColor: pgTheme.colors.dangerTint },
+  cartMsgText: { flex: 1, fontSize: pgTheme.type.body.fontSize, fontWeight: "500" },
   cartMsgOkText: { color: C.green },
   cartMsgErrText: { color: C.red },
-  viewCartLink: { fontSize: 13, fontWeight: "600", color: C.gold, marginLeft: 8 },
+  viewCartLink: { fontSize: pgTheme.type.body.fontSize, fontWeight: "600", color: C.gold, marginLeft: pgTheme.space.sm },
 
   // ── AI Model Preview ──────────────────────────────────────────────────────
   previewDesc: {
-    fontSize: 12,
+    fontSize: pgTheme.type.small.fontSize,
     color: C.navyLight,
     marginBottom: 14,
     lineHeight: 18,
@@ -1632,15 +1469,15 @@ const s = StyleSheet.create({
     backgroundColor: C.goldLight,
     borderWidth: 1,
     borderColor: C.border,
-    borderRadius: 12,
+    borderRadius: pgTheme.radius.md,
     paddingVertical: 14,
-    paddingHorizontal: 16,
+    paddingHorizontal: pgTheme.space.lg,
   },
   previewBtnLoading: {
     opacity: 0.6,
   },
   previewBtnText: {
-    fontSize: 14,
+    fontSize: pgTheme.type.label.fontSize,
     fontWeight: "500",
     color: C.navy,
   },
@@ -1652,47 +1489,56 @@ const s = StyleSheet.create({
     marginTop: 10,
   },
   previewNote: {
-    fontSize: 10,
+    fontSize: pgTheme.type.caption.fontSize,
     color: C.navyLight,
   },
 
   // ── Footer ────────────────────────────────────────────────────────────────
   footer: {
-    backgroundColor: "#fff",
+    backgroundColor: pgTheme.colors.footerBg,
     borderTopWidth: 1,
     borderTopColor: C.border,
-    paddingBottom: 24,
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: -2 },
-    shadowOpacity: 0.05,
+    paddingBottom: pgTheme.space.md,
+    shadowColor: pgTheme.colors.shadow,
+    shadowOpacity: 0.10,
     shadowRadius: 5,
-    elevation: 4,
+    shadowOffset: { width: 0, height: -2 },
+    elevation: 3,
   },
   footerPriceRow: {
     flexDirection: "row",
     alignItems: "baseline",
-    gap: 6,
-    paddingHorizontal: 16,
-    paddingTop: 12,
+    gap: pgTheme.space.sm,
+    paddingHorizontal: pgTheme.layout.gutter,
+    paddingTop: pgTheme.space.sm,
   },
   footerLabel: {
-    fontSize: 11,
+    fontSize: pgTheme.type.caption.fontSize,
     fontWeight: "500",
     color: C.navyLight,
     letterSpacing: 0.3,
   },
   footerPrice: {
-    fontSize: 20,
+    fontSize: pgTheme.type.priceLarge.fontSize,
     fontWeight: "700",
-    color: C.green,
+    color: C.navy,
     letterSpacing: -0.5,
   },
 
   footerActions: {
     flexDirection: "row",
-    paddingHorizontal: 16,
-    paddingTop: 10,
-    gap: 10,
+    paddingHorizontal: pgTheme.layout.gutter,
+    paddingTop: pgTheme.space.sm,
+    gap: pgTheme.space.sm,
+  },
+  actionFace: {
+    minHeight: pgTheme.layout.cardActionHeight,
+    borderRadius: pgTheme.radius.md,
+    shadowColor: pgTheme.colors.shadow,
+    shadowOpacity: 0.13,
+    shadowRadius: 3,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 2,
   },
 
   outOfStockBtn: {
@@ -1700,15 +1546,15 @@ const s = StyleSheet.create({
     backgroundColor: C.border,
     borderRadius: 14,
     height: 50,
-    marginHorizontal: 16,
+    marginHorizontal: pgTheme.space.lg,
     marginTop: 10,
     justifyContent: "center",
     alignItems: "center",
   },
   cartBtnText: {
-    fontSize: 14,
+    fontSize: pgTheme.type.label.fontSize,
     fontWeight: "600",
-    color: "#fff",
+    color: pgTheme.colors.onPrimary,
     letterSpacing: 0.2,
   },
   cartBtnTextDis: { color: C.navyLight },
@@ -1733,13 +1579,13 @@ const s = StyleSheet.create({
     marginBottom: 18,
   },
   emptyTitle: {
-    fontSize: 18,
+    fontSize: pgTheme.type.heading.fontSize,
     fontWeight: "500",
     color: C.navy,
     marginBottom: 6,
   },
   emptySub: {
-    fontSize: 13,
+    fontSize: pgTheme.type.body.fontSize,
     color: C.navyLight,
     textAlign: "center",
     marginBottom: 26,
@@ -1747,17 +1593,17 @@ const s = StyleSheet.create({
   emptyBtn: {
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: C.gold,
+    backgroundColor: pgTheme.colors.buyNowBg,
     borderRadius: 14,
     paddingHorizontal: 28,
     paddingVertical: 13,
   },
-  emptyBtnText: { fontSize: 14, fontWeight: "500", color: "#333333" },
+  emptyBtnText: { fontSize: pgTheme.type.label.fontSize, fontWeight: "500", color: pgTheme.colors.buyNowInk},
 
   // ── Fullscreen Modal ──────────────────────────────────────────────────────
   modal: {
     flex: 1,
-    backgroundColor: "rgba(0,0,0,0.96)",
+    backgroundColor: pgTheme.colors.imageBackdrop,
     justifyContent: "center",
     alignItems: "center",
   },
@@ -1769,19 +1615,17 @@ const s = StyleSheet.create({
     width: 44,
     height: 44,
     borderRadius: 22,
-    backgroundColor: "rgba(255,255,255,0.14)",
+    backgroundColor: pgTheme.colors.onDarkWash,
     borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.22)",
+    borderColor: pgTheme.colors.onDarkBorder,
     justifyContent: "center",
     alignItems: "center",
   },
-  modalCloseText: { fontSize: 22, color: "#fff", fontWeight: "300" },
+  modalCloseText: { fontSize: pgTheme.type.priceLarge.fontSize, color: pgTheme.colors.onPrimary, fontWeight: "300" },
   modalImgWrap: {
-    minHeight: SH,
     justifyContent: "center",
     alignItems: "center",
   },
-  modalImg: { width: SW, height: SH * 0.72 },
   modalBar: {
     position: "absolute",
     bottom: 38,
@@ -1793,22 +1637,22 @@ const s = StyleSheet.create({
     paddingHorizontal: 18,
   },
   modalNavBtn: {
-    backgroundColor: "rgba(255,255,255,0.12)",
-    borderRadius: 12,
+    backgroundColor: pgTheme.colors.onDarkWash,
+    borderRadius: pgTheme.radius.md,
     paddingHorizontal: 20,
     paddingVertical: 11,
     borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.20)",
+    borderColor: pgTheme.colors.onDarkBorder,
   },
-  modalNavText: { fontSize: 14, fontWeight: "600", color: "#fff" },
+  modalNavText: { fontSize: pgTheme.type.label.fontSize, fontWeight: "600", color: pgTheme.colors.onPrimary },
   modalViewLabel: {
-    fontSize: 13,
+    fontSize: pgTheme.type.body.fontSize,
     fontWeight: "600",
-    color: "rgba(255,255,255,0.85)",
+    color: pgTheme.colors.translucentCard,
   },
   modalCounter: {
-    fontSize: 11,
-    color: "rgba(255,255,255,0.55)",
+    fontSize: pgTheme.type.caption.fontSize,
+    color: pgTheme.colors.onDarkText,
     marginTop: 2,
     textAlign: "center",
   },

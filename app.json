@@ -42,18 +42,19 @@
       ],
       "expo-font",
       "expo-video",
-      "expo-web-browser",
       [
         "expo-location",
         {
           "locationAlwaysAndWhenInUsePermission": "OXYGOLD.AI uses your location to auto-fill your delivery address accurately."
         }
-      ]
+      ],
+      "expo-secure-store"
     ],
+    "owner": "chinna1423",
     "extra": {
       "eas": {
         "projectId": "c30702a3-cc5d-4bc2-858d-8c6473db42b8"
       }
     }
+    }
   }
-}

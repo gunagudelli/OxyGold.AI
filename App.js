@@ -13,6 +13,8 @@ import {
 import { SessionProvider } from "./src/contexts/SessionContext";
 import AppNavigator from "./src/navigation/AppNavigator";
 import ErrorBoundary from "./src/components/ErrorBoundary";
+import PgLoader from "./src/physicalGold/components/PgLoader";
+import { colors } from "./src/physicalGold/theme";
 
 // Wire Redux store into apiClient at module load time — before any component renders.
 // This ensures getToken() works from the very first API call.
@@ -27,6 +29,16 @@ const AppWithHydration = () => {
     // Register the global session-expired handler.
     // When refresh token fails anywhere in the app, this resets the stack to Login.
     const handleSessionExpired = () => {
+      // Mid-payment: don't yank the customer off the payment screen — it
+      // shows a "Pending" state (verification failed with SESSION_EXPIRED)
+      // instead of losing track of a payment that may have gone through.
+      if (navRef.current?.getCurrentRoute?.()?.name === "PgPaymentHandler") {
+        Alert.alert(
+          "Session Expired",
+          "Your session expired while we were confirming your payment. Please don't pay again — log in and check My Orders for the latest status.",
+        );
+        return;
+      }
       navRef.current?.reset({ index: 0, routes: [{ name: "PgHome" }] });
       Alert.alert(
         "Session Expired",
@@ -55,7 +67,7 @@ const AppWithHydration = () => {
     })();
   }, []);
 
-  if (!ready) return null;
+  if (!ready) return <PgLoader label="Opening OXYGOLD.AI…" dark />;
 
   return (
     <SessionProvider navigationRef={navRef}>
@@ -69,7 +81,7 @@ export default function App() {
     <ErrorBoundary>
       <Provider store={store}>
         <SafeAreaProvider>
-          <StatusBar style="light" backgroundColor="#080810" />
+          <StatusBar style="light" backgroundColor={colors.chromeDeep} />
           <AppWithHydration />
         </SafeAreaProvider>
       </Provider>

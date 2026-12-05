@@ -1,3 +1,4 @@
+import * as pgTheme from "../theme";
 import React, { useState, useEffect, useCallback } from "react";
 import {
   View,
@@ -30,6 +31,7 @@ import PgLoader from "../components/PgLoader";
 import FadeSlideIn from "../components/FadeSlideIn";
 import GuestLoginSheet from "../components/GuestLoginSheet";
 import { getUserOrders, getUserAddresses } from "../api/physicalGoldApi";
+import { logger } from '../../utils/logger';
 
 // Wallet is hidden for now — flip to true to bring back the Wallet tile on
 // the profile summary (the PgWallet screen and API are untouched).
@@ -37,22 +39,22 @@ const SHOW_WALLET = false;
 
 // ─── Design Tokens — premium, restrained. One accent, used sparingly. ────────
 const T = {
-  ink: "#333333",
-  subtle: "#757575",
-  faint: "#ACACB2",
-  bg: "#FFFFFF",
-  surface: "#FFFFFF",
-  divider: "#EEEEF3",
-  gold: "#503189",
-  goldTint: "rgba(80,49,137,0.08)",
-  goldBorder: "rgba(80,49,137,0.24)",
-  danger: "#E53935",
+  ink: pgTheme.colors.text,
+  subtle: pgTheme.colors.textMuted,
+  faint: pgTheme.colors.textDisabled,
+  bg: pgTheme.colors.bg,
+  surface: pgTheme.colors.bg,
+  divider: pgTheme.colors.divider,
+  gold: pgTheme.colors.primary,
+  goldTint: pgTheme.colors.goldWash,
+  goldBorder: pgTheme.colors.goldEdge,
+  danger: pgTheme.colors.danger,
 };
 
 // ─── SectionHead — title + optional subtitle above a group of rows ──────────
 const SectionHead = ({ title, subtitle }) => (
   <View style={styles.sectionHead}>
-    <Text style={styles.sectionTitle}>{title}</Text>
+    <Text accessibilityRole="header" style={styles.sectionTitle}>{title}</Text>
     {subtitle ? <Text style={styles.sectionSubtitle}>{subtitle}</Text> : null}
   </View>
 );
@@ -66,6 +68,34 @@ const SectionHead = ({ title, subtitle }) => (
 const InfoRow = React.memo(
   ({ label, required, value, placeholder, editing, editable = true, fieldKey, onFieldChange, last, verified, ...inputProps }) => {
     const [focused, setFocused] = useState(false);
+    // Edit mode: clean stacked field — label on top, full-width input below.
+    if (editing) {
+      return (
+        <View style={styles.field}>
+          <Text style={styles.fieldLabel}>
+            {label}
+            {required && <Text style={styles.fieldLabelRequired}> *</Text>}
+          </Text>
+          {editable ? (
+            <TextInput
+              style={[styles.fieldInput, focused && styles.fieldInputFocused]}
+              value={value}
+              onChangeText={(text) => onFieldChange(fieldKey, text)}
+              onFocus={() => setFocused(true)}
+              onBlur={() => setFocused(false)}
+              placeholder={placeholder}
+              placeholderTextColor={T.faint}
+              {...inputProps}
+            />
+          ) : (
+            <View style={[styles.fieldInput, styles.fieldInputDisabled]}>
+              <Text style={styles.fieldDisabledText}>{value || "—"}</Text>
+              <Ionicons name="lock-closed-outline" size={14} color={T.faint} />
+            </View>
+          )}
+        </View>
+      );
+    }
     return (
     <View style={[styles.infoRow, !last && styles.infoRowDivider]}>
       <View style={styles.infoRowLeft}>
@@ -88,7 +118,7 @@ const InfoRow = React.memo(
         />
       ) : (
         <View style={styles.infoValueRow}>
-          <Text style={[styles.infoValue, !value && styles.infoValueEmpty]} numberOfLines={1}>
+          <Text style={[styles.infoValue, !value && styles.infoValueEmpty]}>
             {value || "Not provided"}
           </Text>
           {verified && value && (
@@ -142,7 +172,6 @@ const PgProfileScreen = ({ navigation, route }) => {
       setLoading(false);
       return;
     }
-    const startTime = Date.now();
     try {
       setLoading(true);
 
@@ -163,7 +192,15 @@ const PgProfileScreen = ({ navigation, route }) => {
         mobileNumber: profileData.mobileNumber || profileData.phone || userPhone || "",
         alterMobileNumber:
           profileData.alterMobileNumber || profileData.alternativeNumber || "",
-        whatsappNumber: profileData.whatsappNumber || profileData.whatsAppNumber || "",
+        // WhatsApp is required; most people use their primary mobile, so it's
+        // pre-filled with that when empty (still editable).
+        whatsappNumber:
+          profileData.whatsappNumber ||
+          profileData.whatsAppNumber ||
+          profileData.mobileNumber ||
+          profileData.phone ||
+          userPhone ||
+          "",
         gender: profileData.gender || "",
         panNumber: profileData.panNumber || profileData.pan || "",
       };
@@ -171,14 +208,19 @@ const PgProfileScreen = ({ navigation, route }) => {
 
       setFormData(formFields);
 
-      // Check if important fields are missing
+      // Required: first name, last name, gender, WhatsApp number and email
+      // (mobile is the login number). PAN is optional. WhatsApp is read from
+      // what the server has saved, not the pre-filled form value.
       const hasFirstName = !!formFields.firstName;
       const hasLastName = !!formFields.lastName;
       const hasEmail = !!formFields.email;
+      const hasGender = !!formFields.gender;
+      const hasWhatsapp = !!(profileData.whatsappNumber || profileData.whatsAppNumber);
 
-      // Show message if any important field is missing
-      if (!hasFirstName || !hasLastName || !hasEmail) {
+      // Show message if any required field is missing
+      if (!hasFirstName || !hasLastName || !hasEmail || !hasGender || !hasWhatsapp) {
         setTimeout(() => {
+          if (!navigation.isFocused()) return;
           Alert.alert(
             "Complete Your Profile",
             "Please fill your profile details",
@@ -222,6 +264,7 @@ const PgProfileScreen = ({ navigation, route }) => {
 
         // Show message for new user to fill profile
         setTimeout(() => {
+          if (!navigation.isFocused()) return;
           Alert.alert(
             "Complete Your Profile",
             "Please fill your profile details",
@@ -237,8 +280,7 @@ const PgProfileScreen = ({ navigation, route }) => {
       }
       // For other errors, silently handle and show empty profile
     } finally {
-      const remaining = Math.max(0, 2000 - (Date.now() - startTime));
-      setTimeout(() => setLoading(false), remaining);
+      setLoading(false);
     }
   };
 
@@ -251,6 +293,17 @@ const PgProfileScreen = ({ navigation, route }) => {
     }
     if (!nameRegex.test(formData.firstName)) {
       Alert.alert("Invalid Name", "First name should contain only letters");
+      return;
+    }
+    // Last name is required by the backend's profile check, and may only
+    // contain letters and spaces.
+    const lastName = (formData.lastName || "").trim();
+    if (!lastName) {
+      Alert.alert("Last Name Required", "Please enter your last name");
+      return;
+    }
+    if (!nameRegex.test(lastName)) {
+      Alert.alert("Invalid Last Name", "Last name can only contain letters and spaces");
       return;
     }
 
@@ -290,15 +343,17 @@ const PgProfileScreen = ({ navigation, route }) => {
     }
 
 
-    if (formData.whatsappNumber) {
-      if (!/^\d{10}$/.test(formData.whatsappNumber)) {
-        Alert.alert("Invalid Number", "WhatsApp number must be exactly 10 digits");
-        return;
-      }
-      if (!/^[6-9]/.test(formData.whatsappNumber)) {
-        Alert.alert("Invalid Number", "WhatsApp number must start with 6, 7, 8, or 9");
-        return;
-      }
+    if (!formData.whatsappNumber?.trim()) {
+      Alert.alert("WhatsApp Number Required", "Please enter your WhatsApp number");
+      return;
+    }
+    if (!/^\d{10}$/.test(formData.whatsappNumber)) {
+      Alert.alert("Invalid Number", "WhatsApp number must be exactly 10 digits");
+      return;
+    }
+    if (!/^[6-9]/.test(formData.whatsappNumber)) {
+      Alert.alert("Invalid Number", "WhatsApp number must start with 6, 7, 8, or 9");
+      return;
     }
 
     // Gender is required by the backend's saveUserProfile endpoint.
@@ -319,8 +374,8 @@ const PgProfileScreen = ({ navigation, route }) => {
     try {
       const payload = {
         userId: Number(userId),
-        firstName: formData.firstName,
-        lastName: formData.lastName,
+        firstName: formData.firstName.trim(),
+        lastName,
         email: formData.email,
         alternativeNumber: formData.alterMobileNumber,
         whatsappNumber: formData.whatsappNumber,
@@ -348,9 +403,7 @@ const PgProfileScreen = ({ navigation, route }) => {
         }, 500);
       }
     } catch (e) {
-      console.error('[Profile] SAVE PROFILE ERROR');
-      console.error('[Profile] Error:', e);
-      console.error('[Profile] Error Message:', e?.message);
+      logger.error('[Profile] saveProfile failed:', e);
       Alert.alert("Error", e?.message || "Failed to update profile");
     } finally {
       setSaving(false);
@@ -443,16 +496,17 @@ const PgProfileScreen = ({ navigation, route }) => {
         showBack
         onBack={() => navigation.goBack()}
         hideLogo
+        headerBg={pgTheme.colors.chromeSoft}
       >
         <View style={styles.guestWrap}>
           <View style={styles.guestIconWrap}>
-            <Ionicons name="person-circle-outline" size={64} color="#CF8B17" />
+            <Ionicons name="person-circle-outline" size={64} color={pgTheme.colors.brandGold} />
           </View>
           <Text style={styles.guestTitle}>You're not logged in</Text>
           <Text style={styles.guestSubtitle}>
             Login to view your profile, orders, wallet, and wishlist.
           </Text>
-          <TouchableOpacity
+          <TouchableOpacity accessibilityRole="button"
             style={styles.guestLoginBtn}
             onPress={() => setShowGuestSheet(true)}
             activeOpacity={0.85}
@@ -462,6 +516,7 @@ const PgProfileScreen = ({ navigation, route }) => {
         </View>
 
         <GuestLoginSheet
+          lightActions
           visible={showGuestSheet}
           onClose={() => setShowGuestSheet(false)}
           onSuccess={() => setShowGuestSheet(false)}
@@ -478,6 +533,7 @@ const PgProfileScreen = ({ navigation, route }) => {
         showBack
         onBack={() => navigation.goBack()}
         hideLogo
+        headerBg={pgTheme.colors.chromeSoft}
       >
         <PgLoader label="Loading profile..." />
       </PgLayout>
@@ -493,38 +549,49 @@ const PgProfileScreen = ({ navigation, route }) => {
       showBack
       onBack={() => navigation.goBack()}
       hideLogo
+      headerBg={pgTheme.colors.chromeSoft}
     >
       <View style={{ flex: 1 }}>
       {/* ── Profile Hero — fixed at the top, doesn't scroll away ── */}
-      <FadeSlideIn delay={0}>
+      <FadeSlideIn style={[styles.raisedSurface, styles.heroCard]}>
         <LinearGradient
-          colors={["#4B3888", "#6B52B5"]}
+          colors={[pgTheme.colors.chrome, pgTheme.colors.chromeSoft]}
           start={{ x: 0, y: 0 }}
           end={{ x: 1, y: 1 }}
-          style={styles.heroFixed}
+          style={styles.heroContent}
         >
           <View style={styles.avatar}>
             <Image source={require("../../../assets/profieicon.png")} style={styles.avatarImg} resizeMode="cover" />
           </View>
           <View style={styles.heroInfo}>
-            <Text style={styles.heroName} numberOfLines={1}>{displayName}</Text>
-            <Text style={styles.heroEmail} numberOfLines={1}>
-              {formData.email || userEmail || "user@example.com"}
-            </Text>
+            <Text accessibilityRole="header" style={styles.heroName} numberOfLines={2}>{displayName}</Text>
+            {!!(formData.mobileNumber || userPhone) && (
+              <View style={styles.heroContactRow}>
+                <Ionicons name="call-outline" size={13} color={pgTheme.colors.primaryBorder} />
+                <Text style={styles.heroContact}>{formData.mobileNumber || userPhone}</Text>
+              </View>
+            )}
+            <View style={styles.heroContactRow}>
+              <Ionicons name="mail-outline" size={13} color={pgTheme.colors.primaryBorder} />
+              <Text style={styles.heroContact} numberOfLines={2}>
+                {formData.email || userEmail || "user@example.com"}
+              </Text>
+            </View>
             <View style={styles.idBadge}>
               <Text style={styles.idBadgeText}>ID {userId}</Text>
             </View>
           </View>
-          <TouchableOpacity
+          <TouchableOpacity accessibilityRole="button"
+            accessibilityLabel={editing ? "Cancel profile editing" : "Edit profile"}
             style={styles.heroEditBtn}
             onPress={() => setEditing(!editing)}
             activeOpacity={0.8}
-            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+            hitSlop={{ top: 4, bottom: 4, left: 4, right: 4 }}
           >
             <Ionicons
               name={editing ? "close" : "pencil-outline"}
               size={13}
-              color="#FFFFFF"
+              color={pgTheme.colors.goldInk}
             />
             <Text style={styles.heroEditBtnText}>{editing ? "Cancel" : "Edit"}</Text>
           </TouchableOpacity>
@@ -534,16 +601,15 @@ const PgProfileScreen = ({ navigation, route }) => {
       <ScrollView
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.scroll}
+        keyboardShouldPersistTaps="handled"
       >
         {/* ── One cohesive panel: Summary, Info, Actions ── */}
         <FadeSlideIn delay={60}>
-        <View style={styles.panel}>
-
         {/* ── Account Summary — light gold tint, like Home's sections ── */}
-        <View style={[styles.statsRow, styles.statsRowTinted]}>
+        <View style={styles.statsRow}>
           {SHOW_WALLET && (
-            <TouchableOpacity
-              style={[styles.statCol, styles.statColDivider]}
+            <TouchableOpacity accessibilityRole="button"
+              style={[styles.raisedSurface, styles.statCol]}
               onPress={() => navigation.navigate("PgWallet", { userId })}
               activeOpacity={0.7}
             >
@@ -554,33 +620,38 @@ const PgProfileScreen = ({ navigation, route }) => {
             </TouchableOpacity>
           )}
 
-          <TouchableOpacity
-            style={[styles.statCol, styles.statColDivider]}
+          <TouchableOpacity accessibilityRole="button"
+            style={[styles.raisedSurface, styles.statCol]}
             onPress={() => navigation.navigate("PgOrders", { userId })}
             activeOpacity={0.7}
           >
             <View style={styles.statIconBox}>
               <Ionicons name="receipt-outline" size={16} color={T.gold} />
             </View>
-            <Text style={styles.statValue} numberOfLines={1}>{ordersCount}</Text>
-            <Text style={styles.statLabel} numberOfLines={1}>My Orders</Text>
+            <View style={styles.statCopy}>
+              <Text style={styles.statValue} numberOfLines={1}>{ordersCount}</Text>
+              <Text style={styles.statLabel}>My Orders</Text>
+            </View>
+            <Ionicons name="chevron-forward" size={14} color={T.faint} />
           </TouchableOpacity>
 
-          <TouchableOpacity
-            style={styles.statCol}
+          <TouchableOpacity accessibilityRole="button"
+            style={[styles.raisedSurface, styles.statCol]}
             onPress={() => navigation.navigate("PgAddress", { userId })}
             activeOpacity={0.7}
           >
             <View style={styles.statIconBox}>
               <Ionicons name="location-outline" size={16} color={T.gold} />
             </View>
-            <Text style={styles.statValue} numberOfLines={1}>{addressesCount}</Text>
-            <Text style={styles.statLabel} numberOfLines={1}>Addresses</Text>
+            <View style={styles.statCopy}>
+              <Text style={styles.statValue} numberOfLines={1}>{addressesCount}</Text>
+              <Text style={styles.statLabel}>Addresses</Text>
+            </View>
+            <Ionicons name="chevron-forward" size={14} color={T.faint} />
           </TouchableOpacity>
         </View>
 
-        </View>
-        <View style={styles.panel}>
+        <View style={[styles.raisedSurface, styles.panel]}>
 
         {/* ── Personal Information — plain white ── */}
         <View style={styles.section}>
@@ -596,56 +667,70 @@ const PgProfileScreen = ({ navigation, route }) => {
             value={formData.firstName}
             fieldKey="firstName"
             onFieldChange={handleFieldChange}
+            placeholder="Enter first name"
           />
           <InfoRow
             label="Last Name"
+            required
             editing={editing}
             value={formData.lastName}
             fieldKey="lastName"
             onFieldChange={handleFieldChange}
+            placeholder="Enter last name"
           />
 
-          <View style={[styles.infoRow, styles.infoRowDivider]}>
-            <View style={styles.infoRowLeft}>
-              <Text style={styles.infoLabel}>
+          {editing ? (
+            <View style={styles.field}>
+              <Text style={styles.fieldLabel}>
                 Gender<Text style={styles.fieldLabelRequired}> *</Text>
               </Text>
-            </View>
-            {editing ? (
-              <View style={styles.genderRow}>
-                {["male", "female"].map((g) => (
-                  <TouchableOpacity
-                    key={g}
-                    style={[styles.genderOption, formData.gender === g && styles.genderOptionActive]}
-                    onPress={() => setFormData({ ...formData, gender: g })}
-                    activeOpacity={0.7}
-                  >
-                    <Text
-                      style={[
-                        styles.genderOptionText,
-                        formData.gender === g && styles.genderOptionTextActive,
-                      ]}
+              <View style={styles.genderSeg}>
+                {["male", "female"].map((g) => {
+                  const active = formData.gender === g;
+                  return (
+                    <TouchableOpacity accessibilityRole="button"
+                      key={g}
+                      style={[styles.genderSegBtn, active && styles.genderSegBtnActive]}
+                      onPress={() => setFormData({ ...formData, gender: g })}
+                      activeOpacity={0.8}
                     >
-                      {g === "male" ? "Male" : "Female"}
-                    </Text>
-                  </TouchableOpacity>
-                ))}
+                      <Ionicons
+                        name={g === "male" ? "male-outline" : "female-outline"}
+                        size={16}
+                        color={active ? pgTheme.colors.goldInk : T.subtle}
+                      />
+                      <Text style={[styles.genderSegText, active && styles.genderSegTextActive]}>
+                        {g === "male" ? "Male" : "Female"}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
               </View>
-            ) : (
+            </View>
+          ) : (
+            <View style={[styles.infoRow, styles.infoRowDivider]}>
+              <View style={styles.infoRowLeft}>
+                <Text style={styles.infoLabel}>
+                  Gender<Text style={styles.fieldLabelRequired}> *</Text>
+                </Text>
+              </View>
               <Text style={[styles.infoValue, !formData.gender && styles.infoValueEmpty]}>
                 {formData.gender ? (formData.gender === "male" ? "Male" : "Female") : "Not provided"}
               </Text>
-            )}
-          </View>
+            </View>
+          )}
 
           <InfoRow label="Primary Mobile" editing={editing} editable={false} value={formData.mobileNumber} />
           <InfoRow
             label="WhatsApp Number"
+            required
             editing={editing}
             value={formData.whatsappNumber}
             fieldKey="whatsappNumber"
             onFieldChange={handleFieldChange}
             keyboardType="phone-pad"
+            maxLength={10}
+            placeholder="10-digit WhatsApp number"
           />
           <InfoRow
             label="Email"
@@ -654,6 +739,10 @@ const PgProfileScreen = ({ navigation, route }) => {
             value={formData.email}
             fieldKey="email"
             onFieldChange={handleFieldChange}
+            placeholder="name@example.com"
+            keyboardType="email-address"
+            autoCapitalize="none"
+            autoCorrect={false}
           />
           <InfoRow
             label="PAN Number (Optional)"
@@ -669,7 +758,7 @@ const PgProfileScreen = ({ navigation, route }) => {
 
           {editing && (
             <View style={styles.editActionsRow}>
-              <TouchableOpacity
+              <TouchableOpacity accessibilityRole="button"
                 style={styles.cancelBtn}
                 onPress={() => setEditing(false)}
                 disabled={saving}
@@ -677,14 +766,14 @@ const PgProfileScreen = ({ navigation, route }) => {
               >
                 <Text style={styles.cancelBtnText}>Cancel</Text>
               </TouchableOpacity>
-              <TouchableOpacity
+              <TouchableOpacity accessibilityRole="button"
                 style={[styles.saveBtn, saving && styles.saveBtnDisabled]}
                 onPress={handleSaveProfile}
                 disabled={saving}
                 activeOpacity={0.85}
               >
                 {saving ? (
-                  <ActivityIndicator size="small" color="#fff" />
+                  <ActivityIndicator size="small" color={pgTheme.colors.goldInk} />
                 ) : (
                   <Text style={styles.saveBtnText}>Save Changes</Text>
                 )}
@@ -694,10 +783,8 @@ const PgProfileScreen = ({ navigation, route }) => {
         </View>
 
         </View>
-        <View style={styles.panel}>
-
         {/* ── Quick Actions ── */}
-        <View style={[styles.section, { marginBottom: 0 }]}>
+        <View style={styles.quickActions}>
           <SectionHead title="Quick Actions" />
           {[
             {
@@ -740,28 +827,27 @@ const PgProfileScreen = ({ navigation, route }) => {
               label: "Cookie Policy",
               onPress: () => navigation.navigate("PgCookiePolicy"),
             },
-          ].map((item, idx, arr) => (
-            <TouchableOpacity
+          ].map((item) => (
+            <TouchableOpacity accessibilityRole="button"
               key={item.label}
-              style={[styles.linkRow, idx < arr.length - 1 && styles.infoRowDivider]}
+              style={[styles.raisedSurface, styles.linkRow]}
               onPress={item.onPress}
               activeOpacity={0.7}
             >
               <View style={styles.linkIconBox}>
                 <Ionicons name={item.icon} size={15} color={T.gold} />
               </View>
-              <Text style={styles.linkRowText} numberOfLines={1}>{item.label}</Text>
+              <Text style={styles.linkRowText}>{item.label}</Text>
               <Ionicons name="chevron-forward" size={16} color={T.faint} />
             </TouchableOpacity>
           ))}
         </View>
 
-        </View>
         </FadeSlideIn>
 
         {/* ── Logout — clean outlined pill, outside the panel ── */}
         <FadeSlideIn delay={80}>
-        <TouchableOpacity
+        <TouchableOpacity accessibilityRole="button"
           style={[styles.logoutBtn, logoutLoading && styles.logoutBtnDisabled]}
           onPress={handleLogoutPress}
           disabled={logoutLoading}
@@ -776,7 +862,7 @@ const PgProfileScreen = ({ navigation, route }) => {
             </>
           )}
         </TouchableOpacity>
-        <TouchableOpacity
+        <TouchableOpacity accessibilityRole="button"
           style={styles.deleteAccountBtn}
           onPress={handleDeleteAccountPress}
           activeOpacity={0.7}
@@ -794,38 +880,34 @@ const PgProfileScreen = ({ navigation, route }) => {
 
 // ─── Styles ───────────────────────────────────────────────────────────────────
 const styles = StyleSheet.create({
-  scroll: { paddingHorizontal: 16, paddingTop: 4, paddingBottom: 48, backgroundColor: "#F4F3F8" },
+  scroll: { paddingHorizontal: pgTheme.layout.gutter, paddingTop: pgTheme.space.md, paddingBottom: pgTheme.space.xl, backgroundColor: pgTheme.colors.background },
 
-  // ── The one cohesive surface — Summary through Quick Actions live here ──
-  panel: {
+  raisedSurface: {
     backgroundColor: T.surface,
-    borderRadius: 16,
-    padding: 16,
-    marginTop: 12,
-    borderWidth: 1,
-    borderColor: "#ECE8F3",
-    shadowColor: "#2E1E62",
+    borderRadius: pgTheme.radius.lg,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: pgTheme.colors.border,
+    shadowColor: pgTheme.colors.shadow,
+    shadowOpacity: 0.11,
+    shadowRadius: 5,
     shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.05,
-    shadowRadius: 8,
-    elevation: 1,
+    elevation: 2,
+  },
+  panel: {
+    padding: pgTheme.space.lg,
+    marginTop: pgTheme.space.md,
   },
 
   // ── Hairline between sections inside the panel ──
   hairline: { height: 1, backgroundColor: T.divider, marginVertical: 18 },
 
-  // ── Profile hero — fixed at the top (outside the ScrollView), full-bleed
-  // banner flush with the header. Solid brown block, matching the header/
-  // footer, not a fading gradient. ──
-  heroFixed: {
+  heroCard: { marginHorizontal: pgTheme.layout.gutter, marginTop: pgTheme.space.md, borderWidth: 0 },
+  heroContent: {
     flexDirection: "row",
     alignItems: "flex-start",
-    gap: 12,
-    borderBottomLeftRadius: 20,
-    borderBottomRightRadius: 20,
-    padding: 18,
-    paddingHorizontal: 16 + 18,
-    paddingBottom: 22,
+    gap: pgTheme.space.sm,
+    borderRadius: pgTheme.radius.lg,
+    padding: pgTheme.space.md,
   },
 
   // ── Guest state — not logged in ──
@@ -833,98 +915,98 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: "center",
     justifyContent: "center",
-    paddingHorizontal: 32,
+    paddingHorizontal: pgTheme.space.xxl,
   },
-  guestIconWrap: { marginBottom: 16 },
-  guestTitle: { fontSize: 18, fontWeight: "600", color: T.ink, marginBottom: 6 },
+  guestIconWrap: { marginBottom: pgTheme.space.lg },
+  guestTitle: { fontSize: pgTheme.type.heading.fontSize, fontWeight: "600", color: T.ink, marginBottom: 6 },
   guestSubtitle: {
-    fontSize: 13,
+    fontSize: pgTheme.type.body.fontSize,
     color: T.subtle,
     textAlign: "center",
     lineHeight: 19,
     marginBottom: 22,
   },
   guestLoginBtn: {
-    backgroundColor: "#503189",
-    borderRadius: 12,
-    paddingHorizontal: 32,
+    backgroundColor: pgTheme.colors.offerBg,
+    borderRadius: pgTheme.radius.md,
+    paddingHorizontal: pgTheme.space.xxl,
     paddingVertical: 13,
   },
-  guestLoginBtnText: { color: "#fff", fontSize: 15, fontWeight: "600" },
+  guestLoginBtnText: { color: pgTheme.colors.goldInk, fontSize: pgTheme.type.price.fontSize, fontWeight: "600" },
   avatar: {
-    width: 54,
-    height: 54,
-    borderRadius: 27,
+    width: 56,
+    height: 56,
+    borderRadius: 28,
     overflow: "hidden",
     justifyContent: "center",
     alignItems: "center",
     borderWidth: 2,
-    borderColor: "rgba(255,255,255,0.35)",
+    borderColor: pgTheme.colors.onDarkText,
   },
-  avatarImg: { width: "100%", height: "100%" },
+  avatarImg: { width: 52, height: 52 },
   heroInfo: { flex: 1, minWidth: 0 },
   heroName: {
-    fontSize: 16,
-    fontWeight: "600",
-    color: "#FFFFFF",
+    fontSize: pgTheme.type.heading.fontSize,
+    fontWeight: "700",
+    color: pgTheme.colors.onPrimary,
     marginBottom: 2,
     letterSpacing: -0.2,
   },
-  heroEmail: { fontSize: 12, fontWeight: "400", color: "#DCD3F0" },
+  heroContactRow: { flexDirection: "row", alignItems: "center", gap: pgTheme.space.xs, marginTop: 2 },
+  heroContact: { flexShrink: 1, fontSize: pgTheme.type.small.fontSize, color: pgTheme.colors.primaryBorder },
   idBadge: {
     alignSelf: "flex-start",
-    backgroundColor: "rgba(255,255,255,0.16)",
-    borderRadius: 20,
+    backgroundColor: pgTheme.colors.onDarkBorder,
+    borderRadius: pgTheme.radius.md,
     paddingHorizontal: 9,
     paddingVertical: 3,
     marginTop: 6,
   },
-  idBadgeText: { fontSize: 11, fontWeight: "600", color: "#FFFFFF", letterSpacing: 0.2 },
+  idBadgeText: { fontSize: pgTheme.type.caption.fontSize, fontWeight: "600", color: pgTheme.colors.onPrimary, letterSpacing: 0.2 },
   heroEditBtn: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 4,
-    borderRadius: 20,
-    borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.4)",
-    paddingHorizontal: 11,
-    paddingVertical: 7,
+    gap: pgTheme.space.xs,
+    borderRadius: pgTheme.radius.md,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: pgTheme.colors.primaryBorder,
+    backgroundColor: pgTheme.colors.champagne,
+    minHeight: 36,
+    paddingHorizontal: pgTheme.space.sm,
+    paddingVertical: pgTheme.space.xs,
   },
-  heroEditBtnText: { fontSize: 12, fontWeight: "500", color: "#FFFFFF" },
+  heroEditBtnText: { fontSize: pgTheme.type.small.fontSize, fontWeight: "500", color: pgTheme.colors.goldInk },
 
-  // ── Account summary — three plain columns, small icon chips ──
-  statsRow: { flexDirection: "row" },
-  statsRowTinted: { paddingVertical: 2 },
+  statsRow: { flexDirection: "row", flexWrap: "wrap", gap: pgTheme.space.sm },
   statCol: {
-    flex: 1,
+    flexGrow: 1,
+    flexBasis: 130,
+    minHeight: 60,
+    flexDirection: "row",
     alignItems: "center",
-    justifyContent: "center",
-    gap: 6,
-    paddingVertical: 2,
+    gap: pgTheme.space.xs,
+    padding: pgTheme.space.sm,
   },
-  statColDivider: { borderRightWidth: 1, borderRightColor: T.divider },
+  statCopy: { flex: 1, minWidth: 0 },
   statIconBox: {
     width: 34,
     height: 34,
     borderRadius: 17,
-    backgroundColor: "#F4F0FA",
+    backgroundColor: pgTheme.colors.primaryTint,
     justifyContent: "center",
     alignItems: "center",
-    marginBottom: 2,
   },
-  // ── Same lavender / burgundy / plum family used on Home, each on a light
-  // grey-tinted box — so the three stats read as distinct, not one flat green ──
-  statIconBoxWallet:    { backgroundColor: "rgba(150,140,210,0.16)" },
-  statIconBoxOrders:    { backgroundColor: "rgba(140,47,59,0.14)" },
-  statIconBoxAddresses: { backgroundColor: "rgba(106,44,110,0.14)" },
-  statLabel: { fontSize: 11.5, fontWeight: "500", color: T.subtle },
-  statValue: { fontSize: 18, fontWeight: "700", color: T.ink, marginTop: -2 },
+  statIconBoxWallet:    { backgroundColor: pgTheme.colors.offerBg },
+  statIconBoxOrders:    { backgroundColor: pgTheme.colors.primaryTint },
+  statIconBoxAddresses: { backgroundColor: pgTheme.colors.bgSubtle },
+  statLabel: { fontSize: pgTheme.type.caption.fontSize, fontWeight: "500", color: T.subtle },
+  statValue: { fontSize: pgTheme.type.heading.fontSize, fontWeight: "700", color: T.ink, fontVariant: ["tabular-nums"] },
 
   // ── Section — no extra card, lives inside the shared panel ──
-  section: { marginBottom: 4 },
-  sectionHead: { marginBottom: 14 },
-  sectionTitle: { fontSize: 15, fontWeight: "700", color: T.ink },
-  sectionSubtitle: { fontSize: 11, fontWeight: "400", color: T.subtle, marginTop: 2 },
+  section: { marginBottom: pgTheme.space.xs },
+  sectionHead: { marginBottom: pgTheme.space.sm },
+  sectionTitle: { fontSize: pgTheme.type.title.fontSize, fontWeight: "700", color: T.ink },
+  sectionSubtitle: { fontSize: pgTheme.type.caption.fontSize, fontWeight: "400", color: T.subtle, marginTop: 2 },
 
   // ── Info list — one row per field ──
   infoRow: {
@@ -932,46 +1014,84 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "space-between",
     gap: 14,
-    paddingVertical: 13,
+    paddingVertical: pgTheme.space.md,
   },
-  infoRowDivider: { borderBottomWidth: 1, borderBottomColor: T.divider },
-  infoRowLeft: { flexDirection: "row", alignItems: "center", gap: 10, flexShrink: 0 },
+  infoRowDivider: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: T.divider },
+  infoRowLeft: { flexDirection: "row", alignItems: "center", gap: 10, maxWidth: "50%" },
   infoLabel: {
-    fontSize: 13,
+    fontSize: pgTheme.type.body.fontSize,
     fontWeight: "400",
     color: T.subtle,
-    flexShrink: 0,
+    flexShrink: 1,
   },
   fieldLabelRequired: { color: T.danger },
   infoValueRow: { flex: 1, flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: 6 },
   infoValue: {
     flexShrink: 1,
-    fontSize: 13,
+    fontSize: pgTheme.type.body.fontSize,
     fontWeight: "500",
     color: T.ink,
     textAlign: "right",
   },
   infoValueEmpty: { fontWeight: "400", color: T.faint, fontStyle: "italic" },
   verifiedBadge: { flexDirection: "row", alignItems: "center", gap: 3, flexShrink: 0 },
-  verifiedBadgeText: { fontSize: 10, fontWeight: "600", color: T.gold },
+  verifiedBadgeText: { fontSize: pgTheme.type.caption.fontSize, fontWeight: "600", color: T.gold },
   infoInput: {
     flex: 1,
-    fontSize: 13,
+    fontSize: pgTheme.type.body.fontSize,
     fontWeight: "500",
     color: T.ink,
-    paddingVertical: 8,
+    paddingVertical: pgTheme.space.sm,
     paddingHorizontal: 10,
     borderWidth: 1,
     borderColor: T.divider,
-    borderRadius: 8,
-    backgroundColor: "#F7F7F9",
+    borderRadius: pgTheme.radius.sm,
+    backgroundColor: pgTheme.colors.bgSubtle,
   },
   infoInputFocused: {
     borderColor: T.gold,
     borderWidth: 1.5,
-    backgroundColor: "#FFFFFF",
+    backgroundColor: pgTheme.colors.bg,
   },
-  genderRow: { flexDirection: "row", gap: 8 },
+  genderRow: { flexDirection: "row", gap: pgTheme.space.sm },
+  // Edit form — stacked fields
+  field: { marginBottom: 14 },
+  fieldLabel: { fontSize: pgTheme.type.small.fontSize, fontWeight: "600", color: T.subtle, marginBottom: 6 },
+  fieldInput: {
+    height: 46,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: pgTheme.colors.border,
+    backgroundColor: pgTheme.colors.bgSubtle,
+    paddingHorizontal: pgTheme.space.md,
+    fontSize: pgTheme.type.label.fontSize,
+    fontWeight: "500",
+    color: T.ink,
+  },
+  fieldInputFocused: { borderColor: pgTheme.colors.primary, backgroundColor: pgTheme.colors.bg },
+  fieldInputDisabled: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    backgroundColor: pgTheme.colors.bgSubtle,
+  },
+  fieldDisabledText: { fontSize: pgTheme.type.label.fontSize, fontWeight: "500", color: T.subtle },
+  genderSeg: { flexDirection: "row", gap: 10 },
+  genderSegBtn: {
+    flex: 1,
+    height: 46,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: pgTheme.colors.border,
+    backgroundColor: pgTheme.colors.bgSubtle,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+  },
+  genderSegBtnActive: { backgroundColor: pgTheme.colors.primaryTint, borderColor: pgTheme.colors.primaryBorder },
+  genderSegText: { fontSize: pgTheme.type.label.fontSize, fontWeight: "600", color: T.subtle },
+  genderSegTextActive: { color: pgTheme.colors.goldInk },
   genderOption: {
     backgroundColor: T.bg,
     borderRadius: 10,
@@ -986,50 +1106,55 @@ const styles = StyleSheet.create({
     backgroundColor: T.goldTint,
     borderColor: T.goldBorder,
   },
-  genderOptionText: { fontSize: 12, fontWeight: "500", color: T.subtle },
+  genderOptionText: { fontSize: pgTheme.type.small.fontSize, fontWeight: "500", color: T.subtle },
   genderOptionTextActive: { color: T.gold, fontWeight: "600" },
 
   // Edit mode actions — Cancel (outlined) + Save (filled), side by side
   editActionsRow: { flexDirection: "row", gap: 10, marginTop: 18 },
   cancelBtn: {
     flex: 1,
-    borderRadius: 12,
+    borderRadius: pgTheme.radius.md,
     height: 44,
     borderWidth: 1,
-    borderColor: T.divider,
+    borderColor: pgTheme.colors.goldAccent,
     backgroundColor: T.surface,
     alignItems: "center",
     justifyContent: "center",
   },
-  cancelBtnText: { fontSize: 13, fontWeight: "500", color: T.subtle },
+  cancelBtnText: { fontSize: pgTheme.type.body.fontSize, fontWeight: "500", color: pgTheme.colors.goldInk },
   saveBtn: {
     flex: 1,
-    backgroundColor: T.gold,
-    borderRadius: 12,
+    backgroundColor: pgTheme.colors.offerBg,
+    borderRadius: pgTheme.radius.md,
     height: 44,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
   },
-  saveBtnDisabled: { backgroundColor: T.faint },
-  saveBtnText: { fontSize: 13, fontWeight: "500", color: "#fff" },
+  saveBtnDisabled: { opacity: 0.65 },
+  saveBtnText: { fontSize: pgTheme.type.body.fontSize, fontWeight: "500", color: pgTheme.colors.goldInk },
 
-  // ── Quick Actions — plain list rows, small rounded icon container ──
+  quickActions: { marginTop: pgTheme.space.lg },
   linkRow: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 12,
-    paddingVertical: 13,
+    gap: pgTheme.space.md,
+    minHeight: pgTheme.layout.touchTarget,
+    paddingHorizontal: pgTheme.space.md,
+    paddingVertical: pgTheme.space.sm,
+    marginBottom: pgTheme.space.sm,
+    borderRadius: pgTheme.radius.md,
+    elevation: 1,
   },
   linkIconBox: {
     width: 32,
     height: 32,
-    borderRadius: 16,
-    backgroundColor: "#F4F0FA",
+    borderRadius: pgTheme.radius.lg,
+    backgroundColor: pgTheme.colors.primaryTint,
     justifyContent: "center",
     alignItems: "center",
   },
-  linkRowText: { flex: 1, fontSize: 13, fontWeight: "500", color: T.ink },
+  linkRowText: { flex: 1, fontSize: pgTheme.type.body.fontSize, fontWeight: "500", color: T.ink },
 
   // ── Logout — clean outlined secondary button, not visually dominant ──
   logoutBtn: {
@@ -1039,23 +1164,24 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     borderRadius: 14,
     borderWidth: 1,
-    borderColor: "#F5C2C0",
-    backgroundColor: "#FFF5F5",
-    paddingVertical: 14,
-    marginTop: 16,
-    marginBottom: 8,
+    borderColor: pgTheme.colors.dangerBorder,
+    backgroundColor: pgTheme.colors.dangerTint,
+    minHeight: pgTheme.layout.touchTarget,
+    paddingVertical: pgTheme.space.sm,
+    marginTop: pgTheme.space.sm,
+    marginBottom: pgTheme.space.sm,
   },
   logoutBtnDisabled: { opacity: 0.6 },
-  logoutBtnText: { fontSize: 14, fontWeight: "600", color: T.danger },
+  logoutBtnText: { fontSize: pgTheme.type.label.fontSize, fontWeight: "600", color: T.danger },
   deleteAccountBtn: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
     gap: 5,
     paddingVertical: 10,
-    marginBottom: 8,
+    marginBottom: pgTheme.space.sm,
   },
-  deleteAccountText: { fontSize: 12, fontWeight: "500", color: T.subtle, textDecorationLine: "underline" },
+  deleteAccountText: { fontSize: pgTheme.type.small.fontSize, fontWeight: "500", color: T.subtle, textDecorationLine: "underline" },
 });
 
 export default PgProfileScreen;

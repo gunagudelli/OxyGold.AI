@@ -1,68 +1,125 @@
-import React from 'react';
+import React from "react";
+import { Alert, ScrollView, StyleSheet, Text, View } from "react-native";
+import { useSelector } from "react-redux";
+import { selectAccessToken, selectUserId } from "../../store/authSlice";
 import {
-  View,
-  Text,
-  StyleSheet,
-  ScrollView,
-  TouchableOpacity,
-  Alert,
-  ActivityIndicator,
-} from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
-import { useSelector } from 'react-redux';
-import { selectAccessToken } from '../../store/authSlice';
-import PgLayout from '../components/PgLayout';
-import FadeSlideIn from '../components/FadeSlideIn';
-import { downloadInvoicePDF, openInvoicePDF, shareInvoicePDF } from '../../utils/downloadInvoice';
+  downloadInvoicePDF, openInvoicePDF, shareInvoicePDF, invoiceErrorMessage, canAccessOrderInvoice,
+} from "../../utils/downloadInvoice";
+import { colors, space, type } from "../theme";
+import PgLayout from "../components/PgLayout";
+import OrderTracking from "../components/OrderTracking";
+import {
+  OrderAction, OrderField, OrderProductImage, OrderSection, OrderStatusBadge, orderAmount,
+  orderDateLabel, orderDisplayNumber, orderItems, statusKey, statusLabel,
+} from "../components/OrderPresentation";
+import { premiumSurface } from "../components/premiumSurface";
 
-const C = {
-  bg: '#FFFFFF',
-  surface: '#FFFFFF',
-  border: '#E0E0E0',
-  gold: '#503189',
-  goldDim: 'rgba(80,49,137,0.10)',
-  goldDimBorder: 'rgba(80,49,137,0.22)',
-  textPri: '#333333',
-  textSec: '#757575',
-  textTer: '#9E9E9E',
-  success: '#1F8A4C',
-  successBg: '#EAF8F1',
-};
+function OrderProduct({ item, invoice }) {
+  const variant = typeof item.variant === "string" ? item.variant : item.variant?.variantName;
+  return (
+    <View style={styles.lineItem}>
+      <View style={styles.productRow}>
+        {!invoice && <OrderProductImage item={item} />}
+        <View style={styles.productCopy}>
+          <Text style={styles.productName}>{item.productName || "Order item"}</Text>
+          {!!variant && <Text style={styles.muted}>{variant}</Text>}
+        </View>
+      </View>
+      <OrderField label="Quantity" value={item.quantity} />
+      <OrderField label="Weight" value={item.weight != null ? `${item.weight} g` : undefined} />
+      <OrderField label="Purity" value={item.purity} />
+      <OrderField label="Unit price" value={orderAmount(item.price)} />
+      <OrderField label="Taxable amount" value={orderAmount(item.taxableAmount)} />
+      <OrderField label="GST" value={orderAmount(item.gstAmount)} />
+      {!invoice && (
+        <>
+          <OrderField label="Making charge" value={orderAmount(item.makingAmount)} />
+          <OrderField label="Handling fee" value={orderAmount(item.handlingAmount)} />
+          <OrderField label="Discount" value={orderAmount(item.discountAmount)} />
+        </>
+      )}
+      <OrderField label="Line total" value={orderAmount(item.finalItemTotal ?? item.itemTotal)} />
+    </View>
+  );
+}
 
-const Row = ({ label, value, bold }) => (
-  <View style={styles.row}>
-    <Text style={styles.rowLabel}>{label}</Text>
-    <Text style={[styles.rowValue, bold && styles.rowValueBold]}>{value}</Text>
-  </View>
-);
+function DeliveryAddress({ order }) {
+  const delivery = order.delivery;
+  const address = typeof delivery === "string" ? delivery : delivery?.address ?? order.address;
+  const lines = [
+    delivery?.flatNo ?? order.flatNo,
+    address,
+    delivery?.landMark ?? order.landMark,
+    [delivery?.city ?? order.city, delivery?.state ?? order.state, delivery?.pinCode ?? order.pinCode]
+      .filter(Boolean).join(", "),
+  ].filter((line) => typeof line === "string" ? line.trim() : typeof line === "number");
+  return (
+    <OrderSection title="Delivery address">
+      <Text selectable={lines.length > 0} style={lines.length > 0 ? styles.address : styles.muted}>
+        {lines.length > 0 ? lines.join("\n") : "Delivery address unavailable"}
+      </Text>
+    </OrderSection>
+  );
+}
 
-const PgInvoiceDetailsScreen = ({ navigation, route }) => {
+function PricingSection({ order, invoice }) {
+  const paymentStatus = statusKey(order.paymentStatus);
+  const confirmedPayment = paymentStatus === "SUCCESS" || paymentStatus === "PAID";
+  const paidAmount = orderAmount(order.paidAmount ?? order.totalPaidAmount);
+  const total = orderAmount(order.totalAmount);
+  const emphasizedAmount = paidAmount ?? total;
+  return (
+    <OrderSection title={invoice ? "Taxes & totals" : "Price breakdown"}>
+      <OrderField label="Total before GST" value={orderAmount(order.totalAmountWithoutGst)} />
+      <OrderField label="Making charges" value={orderAmount(order.totalMakingCharges)} />
+      <OrderField label="Handling fees" value={orderAmount(order.totalHandlingCharges)} />
+      <OrderField label="Delivery fees" value={orderAmount(order.deliveryFee)} />
+      <OrderField label="Total discount" value={orderAmount(order.totalDiscountAmount)} />
+      <OrderField label="Coupon" value={order.couponCode} />
+      <OrderField label="Coupon discount" value={orderAmount(order.couponDiscountAmount)} />
+      <OrderField label="CGST" value={orderAmount(order.cgstAmount)} />
+      <OrderField label="SGST" value={orderAmount(order.sgstAmount)} />
+      <OrderField label="IGST" value={orderAmount(order.igstAmount)} />
+      <OrderField label="Total GST" value={orderAmount(order.totalGstAmount)} />
+      {paidAmount != null && <OrderField label="Order total" value={total} />}
+      {emphasizedAmount != null ? (
+        <View style={styles.total}>
+          <Text style={styles.totalLabel}>{paidAmount != null || confirmedPayment ? "Amount paid" : "Order total"}</Text>
+          <Text selectable style={styles.totalAmount}>{emphasizedAmount}</Text>
+        </View>
+      ) : null}
+    </OrderSection>
+  );
+}
+
+function OrderDocument({ navigation, route, invoice = false }) {
   const accessToken = useSelector(selectAccessToken);
-  const { order } = route?.params || {};
+  const reduxUserId = useSelector(selectUserId);
+  const { order, userId = reduxUserId } = route?.params || {};
   const [downloading, setDownloading] = React.useState(false);
   const [sharing, setSharing] = React.useState(false);
+  const invoiceBusyRef = React.useRef(false);
 
-  if (!order) {
-    navigation.goBack();
-    return null;
-  }
+  React.useEffect(() => {
+    if (order) return;
+    if (navigation.canGoBack()) navigation.goBack();
+    else navigation.navigate("PgOrders");
+  }, [order, navigation]);
 
-  const orderNumber = order.orderNumber || order.orderId || '';
-  const displayOrderId = orderNumber.toString().slice(-6);
-  const orderDate = new Date(
-    order.paymentExpiry || order.createdAt || order.orderDate
-  ).toLocaleDateString('en-IN', {
-    day: '2-digit',
-    month: 'short',
-    year: 'numeric',
-  });
+  if (!order) return null;
+
+  const orderNumber = order.orderNumber || order.orderId || "";
+  const showInvoiceActions = Boolean(orderNumber) && canAccessOrderInvoice(order.orderStatus);
+  const items = orderItems(order);
 
   const handleDownloadPDF = async () => {
+    if (!showInvoiceActions || invoiceBusyRef.current) return;
     if (!accessToken) {
       Alert.alert('Error', 'Session expired. Please login again.');
       return;
     }
 
+    invoiceBusyRef.current = true;
     setDownloading(true);
     try {
       const fileUri = await downloadInvoicePDF(orderNumber, accessToken);
@@ -80,330 +137,146 @@ const PgInvoiceDetailsScreen = ({ navigation, route }) => {
         { text: 'Close' },
       ]);
     } catch (error) {
-      Alert.alert('Download Failed', error.message);
+      const message = invoiceErrorMessage(error, order.orderStatus);
+      if (message) Alert.alert('Download Failed', message);
     } finally {
+      invoiceBusyRef.current = false;
       setDownloading(false);
     }
   };
 
   const handleSharePDF = async () => {
+    if (!showInvoiceActions || invoiceBusyRef.current) return;
     if (!accessToken) {
       Alert.alert('Error', 'Session expired. Please login again.');
       return;
     }
 
+    invoiceBusyRef.current = true;
     setSharing(true);
     try {
       const fileUri = await downloadInvoicePDF(orderNumber, accessToken);
       await shareInvoicePDF(fileUri);
     } catch (error) {
-      Alert.alert('Share Failed', error.message);
+      const message = invoiceErrorMessage(error, order.orderStatus);
+      if (message) Alert.alert('Share Failed', message);
     } finally {
+      invoiceBusyRef.current = false;
       setSharing(false);
     }
   };
 
   return (
-    <PgLayout
-      title={`Invoice #${displayOrderId}`}
-      showBack
-      onBack={() => navigation.goBack()}
-      hideLogo
-    >
-      <ScrollView style={styles.container} showsVerticalScrollIndicator={false}>
-        <FadeSlideIn>
-        {/* Header Card */}
-        <View style={styles.headerCard}>
-          <View style={styles.headerRow}>
-            <View>
-              <Text style={styles.invoiceTitle}>INVOICE</Text>
-              <Text style={styles.invoiceNumber}>#{displayOrderId}</Text>
+    <PgLayout title={invoice ? "Invoice" : "Order Details"} showBack onBack={() => navigation.goBack()} hideLogo>
+      <View style={styles.root}>
+        <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scroll}>
+          <View style={styles.document}>
+            <View style={styles.headerRow}>
+              <Text accessibilityRole="header" style={styles.headerTitle}>{invoice ? "Invoice summary" : "Order summary"}</Text>
+              <OrderStatusBadge status={order.orderStatus} />
             </View>
-            <View style={styles.statusBadge}>
-              <Ionicons name="checkmark-circle" size={16} color={C.success} />
-              <Text style={styles.statusText}>{order.orderStatus}</Text>
-            </View>
+            {invoice && <OrderField label="Invoice number" value={order.invoiceNumber || "Unavailable"} />}
+            <OrderField label="Order number" value={orderDisplayNumber(order)} />
+            <OrderField label="Order date" value={orderDateLabel(order.createdAt) || orderDateLabel(order.orderDate)} />
+            {invoice && <OrderField label="Invoice date" value={orderDateLabel(order.invoiceDate)} />}
+            {!invoice && <OrderField label="Items" value={order.totalItems} />}
+
+            {invoice && (
+              <OrderSection title="Customer details">
+                <OrderField label="Name" value={order.userName} />
+                <OrderField label="Email" value={order.userEmail} />
+                <OrderField label="Phone" value={order.phoneNumber} />
+                {!order.userName && !order.userEmail && !order.phoneNumber && (
+                  <Text style={styles.muted}>Customer details unavailable</Text>
+                )}
+              </OrderSection>
+            )}
+
+            <OrderSection title={invoice ? "Invoice items" : "Products"}>
+              {items.length > 0 ? items.map((item, index) => (
+                <React.Fragment key={item.orderItemId ?? index}>
+                  {index > 0 && <View style={styles.itemDivider} />}
+                  <OrderProduct item={item} invoice={invoice} />
+                </React.Fragment>
+              )) : <Text style={styles.muted}>Product details unavailable</Text>}
+            </OrderSection>
+
+            {!invoice && <DeliveryAddress order={order} />}
+            <OrderSection title="Payment information">
+              <OrderField label="Status" value={statusLabel(order.paymentStatus) || "Unavailable"} />
+              <OrderField label="Method" value={order.paymentModeDisplay || order.paymentMode || order.paymentMethod} />
+              <OrderField label="Transaction ID" value={order.txnId} />
+            </OrderSection>
+            <PricingSection order={order} invoice={invoice} />
+
+            {invoice ? (
+              <DeliveryAddress order={order} />
+            ) : (
+              <OrderSection title="Delivery tracking">
+                <OrderField label="Delivery status" value={statusLabel(order.deliveryStatus)} />
+                <OrderField label="Tracking number" value={order.trackingNumber} />
+                <OrderTracking orderId={order.orderId || order.id} userId={userId} />
+              </OrderSection>
+            )}
           </View>
-          <Text style={styles.dateText}>Date: {orderDate}</Text>
-        </View>
+        </ScrollView>
 
-        {/* Customer Details */}
-        <View style={styles.card}>
-          <Text style={styles.cardTitle}>CUSTOMER DETAILS</Text>
-          <Row label="Name" value={order.userName || '—'} />
-          <Row label="Email" value={order.userEmail || '—'} />
-          <Row label="Phone" value={order.phoneNumber || '—'} />
-        </View>
-
-        {/* Order Items */}
-        <View style={styles.card}>
-          <Text style={styles.cardTitle}>ORDER ITEMS</Text>
-          {order.items?.map((item, index) => (
-            <View key={index} style={styles.itemCard}>
-              <View style={styles.itemHeader}>
-                <Text style={styles.itemName}>{item.productName}</Text>
-                <Text style={styles.itemPrice}>
-                  ₹{Number(item.price || 0).toLocaleString('en-IN')}
-                </Text>
-              </View>
-              <View style={styles.itemDetails}>
-                <Text style={styles.itemDetail}>Qty: {item.quantity || 1}</Text>
-                <Text style={styles.itemDetail}>
-                  Weight: {item.weight || '—'}g
-                </Text>
-                <Text style={styles.itemDetail}>
-                  Purity: {item.purity || '—'}
-                </Text>
-              </View>
-            </View>
-          ))}
-        </View>
-
-        {/* Payment Summary */}
-        <View style={styles.card}>
-          <Text style={styles.cardTitle}>PAYMENT SUMMARY</Text>
-          <Row label="Subtotal" value={`₹${Number(order.totalAmount || 0).toLocaleString('en-IN')}`} />
-          <Row label="Payment Mode" value={order.paymentMode || '—'} />
-          <Row label="Payment Status" value={order.paymentStatus || '—'} />
-          <View style={styles.divider} />
-          <Row 
-            label="Total Amount" 
-            value={`₹${Number(order.totalAmount || 0).toLocaleString('en-IN')}`}
-            bold
-          />
-        </View>
-
-        {/* Delivery Details */}
-        {order.delivery && (
-          <View style={styles.card}>
-            <Text style={styles.cardTitle}>DELIVERY ADDRESS</Text>
-            <Text style={styles.addressText}>
-              {order.delivery.address || '—'}
-            </Text>
+        {showInvoiceActions && (
+          <View style={styles.actionBar}>
+            {invoice ? (
+              <>
+                <OrderAction
+                  label="Download Invoice" icon="download-outline" style={styles.action}
+                  onPress={handleDownloadPDF} loading={downloading} disabled={sharing}
+                />
+                <OrderAction
+                  label="Share Invoice" icon="share-outline" style={styles.action}
+                  onPress={handleSharePDF} loading={sharing} disabled={downloading}
+                />
+              </>
+            ) : (
+              <OrderAction
+                label="View Invoice" icon="document-text-outline" style={styles.action}
+                onPress={() => navigation.navigate("PgInvoiceDetails", { order })}
+              />
+            )}
           </View>
         )}
-
-        {/* Action Buttons */}
-        <View style={styles.actionRow}>
-          <TouchableOpacity
-            style={[styles.actionBtn, downloading && styles.actionBtnDisabled]}
-            onPress={handleDownloadPDF}
-            disabled={downloading}
-          >
-            {downloading ? (
-              <ActivityIndicator size="small" color="#fff" />
-            ) : (
-              <Ionicons name="download-outline" size={20} color="#fff" />
-            )}
-            <Text style={styles.actionBtnText}>
-              {downloading ? 'Downloading...' : 'Download'}
-            </Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={[styles.actionBtn, sharing && styles.actionBtnDisabled]}
-            onPress={handleSharePDF}
-            disabled={sharing}
-          >
-            {sharing ? (
-              <ActivityIndicator size="small" color="#fff" />
-            ) : (
-              <Ionicons name="share-outline" size={20} color="#fff" />
-            )}
-            <Text style={styles.actionBtnText}>
-              {sharing ? 'Sharing...' : 'Share'}
-            </Text>
-          </TouchableOpacity>
-        </View>
-
-        <View style={{ height: 40 }} />
-        </FadeSlideIn>
-      </ScrollView>
+      </View>
     </PgLayout>
   );
-};
+}
+
+export function PgOrderDetailsScreen(props) {
+  return <OrderDocument {...props} />;
+}
+
+export default function PgInvoiceDetailsScreen(props) {
+  return <OrderDocument {...props} invoice />;
+}
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: C.bg,
+  root: { flex: 1, backgroundColor: colors.bgSubtle },
+  scroll: { padding: space.lg, paddingBottom: space.xl },
+  document: { ...premiumSurface, padding: space.lg },
+  headerRow: { flexDirection: "row", alignItems: "flex-start", gap: space.sm, marginBottom: space.sm },
+  headerTitle: { ...type.heading, fontWeight: "700", flex: 1 },
+  lineItem: { paddingVertical: space.xs },
+  itemDivider: { height: StyleSheet.hairlineWidth, backgroundColor: colors.divider, marginVertical: space.sm },
+  productRow: { flexDirection: "row", alignItems: "center", gap: space.md, marginBottom: space.xs },
+  productCopy: { flex: 1, gap: space.xs },
+  productName: { ...type.bodyStrong, fontWeight: "700", lineHeight: 20 },
+  muted: { ...type.body, color: colors.textSecondary, lineHeight: 20 },
+  address: { ...type.body, lineHeight: 23, paddingTop: space.xs },
+  total: {
+    flexDirection: "row", flexWrap: "wrap", alignItems: "baseline", justifyContent: "space-between", gap: space.sm,
+    paddingTop: space.md, marginTop: space.sm, borderTopWidth: 1, borderTopColor: colors.primaryBorder,
   },
-
-  headerCard: {
-    backgroundColor: C.surface,
-    margin: 16,
-    marginBottom: 12,
-    padding: 20,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: C.border,
+  totalLabel: { ...type.bodyStrong, color: colors.goldInk },
+  totalAmount: { ...type.priceLarge, fontWeight: "700", fontVariant: ["tabular-nums"] },
+  actionBar: {
+    flexDirection: "row", gap: space.sm, paddingHorizontal: space.lg,
+    backgroundColor: colors.bg, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.cardBorder,
   },
-
-  headerRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'flex-start',
-    marginBottom: 12,
-  },
-
-  invoiceTitle: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: C.textTer,
-    letterSpacing: 1,
-  },
-
-  invoiceNumber: {
-    fontSize: 24,
-    fontWeight: '700',
-    color: C.textPri,
-    marginTop: 4,
-  },
-
-  statusBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    backgroundColor: C.successBg,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 20,
-  },
-
-  statusText: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: C.success,
-  },
-
-  dateText: {
-    fontSize: 13,
-    color: C.textSec,
-  },
-
-  card: {
-    backgroundColor: C.surface,
-    marginHorizontal: 16,
-    marginBottom: 12,
-    padding: 16,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: C.border,
-  },
-
-  cardTitle: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: C.textTer,
-    letterSpacing: 1,
-    marginBottom: 12,
-  },
-
-  row: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingVertical: 8,
-    borderBottomWidth: 1,
-    borderBottomColor: '#EEEEF3',
-  },
-
-  rowLabel: {
-    fontSize: 13,
-    color: C.textSec,
-  },
-
-  rowValue: {
-    fontSize: 13,
-    fontWeight: '500',
-    color: C.textPri,
-    textAlign: 'right',
-    flex: 1,
-    marginLeft: 16,
-  },
-
-  rowValueBold: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: C.textPri,
-  },
-
-  divider: {
-    height: 1,
-    backgroundColor: C.border,
-    marginVertical: 8,
-  },
-
-  itemCard: {
-    backgroundColor: '#EEEEF3',
-    padding: 12,
-    borderRadius: 8,
-    marginBottom: 8,
-  },
-
-  itemHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 8,
-  },
-
-  itemName: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: C.textPri,
-    flex: 1,
-  },
-
-  itemPrice: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: '#503189',
-  },
-
-  itemDetails: {
-    flexDirection: 'row',
-    gap: 12,
-  },
-
-  itemDetail: {
-    fontSize: 11,
-    color: C.textSec,
-  },
-
-  addressText: {
-    fontSize: 13,
-    color: C.textPri,
-    lineHeight: 20,
-  },
-
-  actionRow: {
-    flexDirection: 'row',
-    gap: 12,
-    marginHorizontal: 16,
-    marginTop: 8,
-  },
-
-  actionBtn: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    backgroundColor: C.gold,
-    paddingVertical: 14,
-    borderRadius: 12,
-  },
-
-  actionBtnDisabled: {
-    opacity: 0.6,
-  },
-
-  actionBtnText: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: '#fff',
-  },
+  action: { flex: 1 },
 });
-
-export default PgInvoiceDetailsScreen;

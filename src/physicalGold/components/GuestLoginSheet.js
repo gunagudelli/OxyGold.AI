@@ -1,3 +1,4 @@
+import * as pgTheme from "../theme";
 import React, { useRef, useState } from "react";
 import {
   View,
@@ -19,11 +20,11 @@ import { persistTokens } from "../../services/apiClient";
 import { API_AUTH, API_ROLE } from "../../constants/api";
 
 const C = {
-  emerald: "#503189",
-  charcoal: "#333333",
-  muted: "#757575",
-  border: "#E0E0E0",
-  error: "#E53935",
+  emerald: pgTheme.colors.primary,
+  charcoal: pgTheme.colors.text,
+  muted: pgTheme.colors.textMuted,
+  border: pgTheme.colors.border,
+  error: pgTheme.colors.danger,
 };
 
 // ─── Half-screen login sheet ────────────────────────────────────────────────
@@ -32,7 +33,7 @@ const C = {
 // Same phone+OTP flow as LoginScreen, but on success it calls onSuccess()
 // instead of navigating anywhere, so the caller can resume the action that
 // triggered the login in the first place.
-const GuestLoginSheet = ({ visible, onClose, onSuccess }) => {
+const GuestLoginSheet = ({ visible, onClose, onSuccess, lightActions }) => {
   const dispatch = useDispatch();
   const [step, setStep] = useState("phone"); // 'phone' | 'otp'
   const [phone, setPhone] = useState("");
@@ -100,8 +101,12 @@ const GuestLoginSheet = ({ visible, onClose, onSuccess }) => {
       try {
         data = await sendOtpAs("Login");
       } catch (loginError) {
+        // The server answers an unregistered number with messages like
+        // "You are unable to login Please Register" — treat any of these as
+        // "no account yet" and continue as a sign-up (same API the web
+        // Register page uses: userType "Register").
         const accountMissing = loginError?.status === 404 ||
-          /user (is )?(not found|not registered)|user (does not|doesn't) exist|no account|account does not exist/i.test(loginError?.message || "");
+          /user (is )?(not found|not registered)|user (does not|doesn't) exist|no account|account does not exist|please register|unable to login|not registered/i.test(loginError?.message || "");
         if (!accountMissing) throw loginError;
         mode = "Register";
         data = await sendOtpAs("Register");
@@ -195,7 +200,7 @@ const GuestLoginSheet = ({ visible, onClose, onSuccess }) => {
         behavior={Platform.OS === "ios" ? "padding" : "height"}
         keyboardVerticalOffset={0}
       >
-        <TouchableOpacity style={s.overlayTap} activeOpacity={1} onPress={handleClose} />
+        <TouchableOpacity accessibilityRole="button" style={s.overlayTap} activeOpacity={1} onPress={handleClose} />
           <View style={s.sheet}>
           <View style={s.grabber} />
 
@@ -211,7 +216,7 @@ const GuestLoginSheet = ({ visible, onClose, onSuccess }) => {
           >
           <View style={s.headerRow}>
             <Text style={s.title}>{step === "phone" ? "Login to continue" : "Enter OTP"}</Text>
-            <TouchableOpacity onPress={handleClose} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+            <TouchableOpacity accessibilityRole="button" accessibilityLabel="Close" onPress={handleClose} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
               <Ionicons name="close" size={22} color={C.muted} />
             </TouchableOpacity>
           </View>
@@ -227,7 +232,7 @@ const GuestLoginSheet = ({ visible, onClose, onSuccess }) => {
               <View style={s.otpRow}>
                 <View style={[s.inputRow, { flex: 1 }]}>
                   <Text style={s.prefix}>+91</Text>
-                  <TextInput
+                  <TextInput accessibilityLabel="10-digit mobile number"
                     style={s.input}
                     placeholder="10-digit mobile number"
                     keyboardType="number-pad"
@@ -240,16 +245,16 @@ const GuestLoginSheet = ({ visible, onClose, onSuccess }) => {
                     placeholderTextColor={C.muted}
                   />
                 </View>
-                <TouchableOpacity
-                  style={[s.ctaInline, loading && { opacity: 0.7 }]}
+                <TouchableOpacity accessibilityRole="button"
+                  style={[s.ctaInline, lightActions && s.lightCta, loading && { opacity: 0.7 }]}
                   onPress={handleSendOtp}
                   disabled={loading}
                   activeOpacity={0.85}
                 >
                   {loading ? (
-                    <ActivityIndicator color="#fff" />
+                    <ActivityIndicator color={lightActions ? pgTheme.colors.goldInk : pgTheme.colors.buyNowInk} />
                   ) : (
-                    <Text style={s.ctaInlineText}>Send OTP</Text>
+                    <Text style={[s.ctaInlineText, lightActions && s.lightCtaInk]}>Send OTP</Text>
                   )}
                 </TouchableOpacity>
               </View>
@@ -263,7 +268,7 @@ const GuestLoginSheet = ({ visible, onClose, onSuccess }) => {
                   stacking (field, then error, then a full-width button) and
                   risking the button getting pushed out of view. */}
               <View style={s.otpRow}>
-                <TextInput
+                <TextInput accessibilityLabel="6-digit OTP"
                   style={s.otpInput}
                   placeholder="6-digit OTP"
                   keyboardType="number-pad"
@@ -278,23 +283,23 @@ const GuestLoginSheet = ({ visible, onClose, onSuccess }) => {
                   returnKeyType="done"
                   onSubmitEditing={handleVerifyOtp}
                 />
-                <TouchableOpacity
-                  style={[s.ctaInline, loading && { opacity: 0.7 }]}
+                <TouchableOpacity accessibilityRole="button"
+                  style={[s.ctaInline, lightActions && s.lightCta, loading && { opacity: 0.7 }]}
                   onPress={handleVerifyOtp}
                   disabled={loading}
                   activeOpacity={0.85}
                 >
                   {loading ? (
-                    <ActivityIndicator color="#fff" />
+                    <ActivityIndicator color={lightActions ? pgTheme.colors.goldInk : pgTheme.colors.buyNowInk} />
                   ) : (
-                    <Text style={s.ctaInlineText}>Verify</Text>
+                    <Text style={[s.ctaInlineText, lightActions && s.lightCtaInk]}>Verify</Text>
                   )}
                 </TouchableOpacity>
               </View>
 
               {!!error && <Text style={s.errorText}>{error}</Text>}
 
-              <TouchableOpacity onPress={() => setStep("phone")} style={s.changeNumberBtn}>
+              <TouchableOpacity accessibilityRole="button" onPress={() => setStep("phone")} style={s.changeNumberBtn}>
                 <Text style={s.changeNumberText}>Change number</Text>
               </TouchableOpacity>
             </>
@@ -309,83 +314,85 @@ const GuestLoginSheet = ({ visible, onClose, onSuccess }) => {
 export default GuestLoginSheet;
 
 const s = StyleSheet.create({
-  overlay: { flex: 1, backgroundColor: "rgba(0,0,0,0.45)", justifyContent: "flex-end" },
+  overlay: { flex: 1, backgroundColor: pgTheme.colors.overlay, justifyContent: "flex-end" },
   overlayTap: { ...StyleSheet.absoluteFillObject },
   sheet: {
-    backgroundColor: "#FFFFFF",
+    backgroundColor: pgTheme.colors.bg,
     borderTopLeftRadius: 22,
     borderTopRightRadius: 22,
     paddingHorizontal: 20,
     paddingTop: 10,
-    paddingBottom: 24,
+    paddingBottom: pgTheme.space.xl,
     maxHeight: "88%",
   },
   sheetScroll: { flexShrink: 1 },
-  sheetScrollContent: { flexGrow: 1, paddingBottom: 8 },
+  sheetScrollContent: { flexGrow: 1, paddingBottom: pgTheme.space.sm },
   grabber: {
     width: 40,
     height: 4,
     borderRadius: 2,
-    backgroundColor: "#E0E0E0",
+    backgroundColor: pgTheme.colors.border,
     alignSelf: "center",
-    marginBottom: 16,
+    marginBottom: pgTheme.space.lg,
   },
   headerRow: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
   },
-  title: { fontSize: 18, fontWeight: "600", color: C.charcoal },
-  subtitle: { fontSize: 13, color: C.muted, marginTop: 6, marginBottom: 20, lineHeight: 18 },
+  title: { fontSize: pgTheme.type.heading.fontSize, fontWeight: "600", color: C.charcoal },
+  subtitle: { fontSize: pgTheme.type.body.fontSize, color: C.muted, marginTop: 6, marginBottom: 20, lineHeight: 18 },
   inputRow: {
     flexDirection: "row",
     alignItems: "center",
     borderWidth: 1,
     borderColor: C.border,
-    borderRadius: 12,
+    borderRadius: pgTheme.radius.md,
     overflow: "hidden",
   },
   prefix: {
     paddingHorizontal: 14,
     paddingVertical: 14,
-    fontSize: 15,
+    fontSize: pgTheme.type.price.fontSize,
     fontWeight: "500",
     color: C.charcoal,
-    backgroundColor: "#F7F7F9",
+    backgroundColor: pgTheme.colors.bgSubtle,
   },
-  input: { flex: 1, paddingHorizontal: 12, paddingVertical: 14, fontSize: 15, color: C.charcoal },
+  input: { flex: 1, paddingHorizontal: pgTheme.space.md, paddingVertical: 14, fontSize: pgTheme.type.price.fontSize, color: C.charcoal },
   otpRow: { flexDirection: "row", gap: 10 },
   otpInput: {
     flex: 1,
     borderWidth: 1,
     borderColor: C.border,
-    borderRadius: 12,
+    borderRadius: pgTheme.radius.md,
     paddingHorizontal: 14,
     paddingVertical: 14,
-    fontSize: 18,
+    fontSize: pgTheme.type.heading.fontSize,
     letterSpacing: 4,
     color: C.charcoal,
     textAlign: "center",
   },
   ctaInline: {
     backgroundColor: C.emerald,
-    borderRadius: 12,
+    borderRadius: pgTheme.radius.md,
     height: 50,
     paddingHorizontal: 20,
     alignItems: "center",
     justifyContent: "center",
   },
-  ctaInlineText: { color: "#fff", fontSize: 14, fontWeight: "600" },
-  errorText: { color: C.error, fontSize: 12, marginTop: 10 },
+  ctaInlineText: { color: pgTheme.colors.onPrimary, fontSize: pgTheme.type.label.fontSize, fontWeight: "600" },
+  lightCta: { backgroundColor: pgTheme.colors.offerBg },
+  lightCtaInk: { color: pgTheme.colors.goldInk },
+  errorText: { color: C.error, fontSize: pgTheme.type.small.fontSize, marginTop: 10 },
   cta: {
-    backgroundColor: C.emerald,
-    borderRadius: 12,
+    backgroundColor: pgTheme.colors.buyNowBg,
+    borderRadius: pgTheme.radius.md,
     height: 50,
     alignItems: "center",
     justifyContent: "center",
     marginTop: 20,
   },
-  ctaText: { color: "#fff", fontSize: 15, fontWeight: "600" },
+  ctaText: { color: pgTheme.colors.buyNowInk, fontSize: pgTheme.type.price.fontSize, fontWeight: "600" },
   changeNumberBtn: { alignSelf: "center", marginTop: 14 },
-  changeNumberText: { color: C.emerald, fontSize: 13, fontWeight: "500" },
+  changeNumberText: { color: C.emerald, fontSize: pgTheme.type.body.fontSize, fontWeight: "500" },
 });

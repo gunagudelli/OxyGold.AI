@@ -1,3 +1,4 @@
+import * as pgTheme from "../theme";
 import React, { useState } from "react";
 import { View, Text, TouchableOpacity, StyleSheet } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
@@ -11,11 +12,11 @@ const PgGuestPrompt = ({ icon = "person-circle-outline", title, subtitle }) => {
   return (
     <View style={s.wrap}>
       <View style={s.iconCircle}>
-        <Ionicons name={icon} size={44} color="#503189" />
+        <Ionicons name={icon} size={44} color={pgTheme.colors.primary} />
       </View>
       <Text style={s.title}>{title}</Text>
       {!!subtitle && <Text style={s.subtitle}>{subtitle}</Text>}
-      <TouchableOpacity style={s.btn} onPress={() => setShowSheet(true)} activeOpacity={0.85}>
+      <TouchableOpacity accessibilityRole="button" style={s.btn} onPress={() => setShowSheet(true)} activeOpacity={0.85}>
         <Text style={s.btnText}>Login</Text>
       </TouchableOpacity>
       <GuestLoginSheet
@@ -28,20 +29,20 @@ const PgGuestPrompt = ({ icon = "person-circle-outline", title, subtitle }) => {
 };
 
 const s = StyleSheet.create({
-  wrap: { flex: 1, alignItems: "center", justifyContent: "center", paddingHorizontal: 32 },
+  wrap: { flex: 1, alignItems: "center", justifyContent: "center", paddingHorizontal: pgTheme.space.xxl },
   iconCircle: {
     width: 84,
     height: 84,
     borderRadius: 42,
-    backgroundColor: "#F4F0FA",
+    backgroundColor: pgTheme.colors.primaryTint,
     alignItems: "center",
     justifyContent: "center",
-    marginBottom: 16,
+    marginBottom: pgTheme.space.lg,
   },
-  title: { fontSize: 18, fontWeight: "600", color: "#333333", marginBottom: 6, textAlign: "center" },
-  subtitle: { fontSize: 13, color: "#757575", textAlign: "center", lineHeight: 19, marginBottom: 22 },
-  btn: { backgroundColor: "#503189", borderRadius: 24, paddingHorizontal: 48, paddingVertical: 12 },
-  btnText: { color: "#fff", fontSize: 15, fontWeight: "600" },
+  title: { fontSize: pgTheme.type.heading.fontSize, fontWeight: "600", color: pgTheme.colors.text, marginBottom: 6, textAlign: "center" },
+  subtitle: { fontSize: pgTheme.type.body.fontSize, color: pgTheme.colors.textMuted, textAlign: "center", lineHeight: 19, marginBottom: 22 },
+  btn: { backgroundColor: pgTheme.colors.buyNowBg, borderRadius: 24, paddingHorizontal: 48, paddingVertical: pgTheme.space.md },
+  btnText: { color: pgTheme.colors.buyNowInk, fontSize: pgTheme.type.price.fontSize, fontWeight: "600" },
 });
 
 export default PgGuestPrompt;
