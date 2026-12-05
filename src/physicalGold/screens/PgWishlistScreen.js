@@ -106,7 +106,7 @@ const WishlistCard = React.memo(({ raw, onRemove, onAddToCart, onViewDetails, on
 
   return (
     <ProductCardFrame
-      imageTileStyle={s.productTile}
+      homeStyle
       name={item.name}
       weight={variant?.weight || item.weight}
       purity={variant?.purity || item.purity}
@@ -121,8 +121,8 @@ const WishlistCard = React.memo(({ raw, onRemove, onAddToCart, onViewDetails, on
       saving={removing}
     >
       <CardAddControl
+        homeStyle
         name={item.name}
-        stepperStyle={s.productStepper}
         outOfStock={outOfStock}
         disabled={removing}
         loading={addingCart}
@@ -267,20 +267,22 @@ const PgWishlistScreen = ({ navigation }) => {
     return (
       <PgLayout title="My Wishlist" showBack onBack={() => navigation.goBack()}>
         <View style={s.center}>
-          <View style={s.emptyCircle}>
-            <Ionicons name="heart-outline" size={34} color={C.gold} />
+          <View style={s.emptyCard}>
+            <View style={s.emptyCircle}>
+              <Ionicons name="heart-outline" size={34} color={C.gold} />
+            </View>
+            <Text style={s.emptyTitle}>Your Wishlist is Empty</Text>
+            <Text style={s.emptySubtitle}>
+              Save products you love to find them easily later
+            </Text>
+            <TouchableOpacity accessibilityRole="button"
+              style={s.browseBtn}
+              onPress={() => navigation.navigate("PgHome")}
+              activeOpacity={0.8}
+            >
+              <Text style={s.browseBtnText}>Browse Products</Text>
+            </TouchableOpacity>
           </View>
-          <Text style={s.emptyTitle}>Your Wishlist is Empty</Text>
-          <Text style={s.emptySubtitle}>
-            Save products you love to find them easily later
-          </Text>
-          <TouchableOpacity accessibilityRole="button"
-            style={s.browseBtn}
-            onPress={() => navigation.navigate("PgHome")}
-            activeOpacity={0.8}
-          >
-            <Text style={s.browseBtnText}>Browse Products</Text>
-          </TouchableOpacity>
         </View>
       </PgLayout>
     );
@@ -362,11 +364,24 @@ const s = StyleSheet.create({
   },
   countText: { fontSize: pgTheme.type.caption.fontSize, fontWeight: "600", color: pgTheme.colors.goldInk },
 
-  row: { flexDirection: "row", alignItems: "stretch", gap: pgTheme.space.md, marginBottom: pgTheme.space.md },
+  row: { flexDirection: "row", alignItems: "stretch", gap: pgTheme.space.md, marginBottom: pgTheme.space.lg },
   col: { flex: 1, minWidth: 0 },
-  productTile: { aspectRatio: 1.2 },
-  productStepper: { width: 112, maxWidth: "100%", alignSelf: "flex-start" },
 
+  emptyCard: {
+    width: "100%",
+    maxWidth: 360,
+    alignItems: "center",
+    padding: pgTheme.space.xl,
+    backgroundColor: C.card,
+    borderRadius: pgTheme.radius.lg,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: pgTheme.colors.cardBorder,
+    shadowColor: pgTheme.colors.shadow,
+    shadowOpacity: 0.11,
+    shadowRadius: 5,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 2,
+  },
   emptyCircle: {
     width: 64,
     height: 64,

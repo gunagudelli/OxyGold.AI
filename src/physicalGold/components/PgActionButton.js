@@ -16,7 +16,7 @@ const COMPACT_HIT_SLOP = { top: COMPACT_SLOP, bottom: COMPACT_SLOP, left: 0, rig
  *   tone="checkout" → solid orange, white text (any size)
  *   tone="addCart"  → solid gold (colors.addToCart), white text (any size)
  */
-function PgActionButton({ label, onPress, disabled, loading, size = "sm", variant, icon, style, compact, tone }) {
+function PgActionButton({ label, onPress, disabled, loading, size = "sm", variant, icon, style, faceStyle, compact, tone }) {
   const large = size === "lg";
   const outline = variant === "outline";
   const success = variant === "success";
@@ -53,6 +53,7 @@ function PgActionButton({ label, onPress, disabled, loading, size = "sm", varian
         tone === "addCart" && styles.toneAddCart,
         success && styles.success,
         isDisabledLook && styles.disabled,
+        faceStyle,
       ]}>
         {loading ? <ActivityIndicator size="small" color={ink} /> : (
           <View style={styles.content}>

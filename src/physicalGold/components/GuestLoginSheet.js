@@ -33,7 +33,7 @@ const C = {
 // Same phone+OTP flow as LoginScreen, but on success it calls onSuccess()
 // instead of navigating anywhere, so the caller can resume the action that
 // triggered the login in the first place.
-const GuestLoginSheet = ({ visible, onClose, onSuccess }) => {
+const GuestLoginSheet = ({ visible, onClose, onSuccess, lightActions }) => {
   const dispatch = useDispatch();
   const [step, setStep] = useState("phone"); // 'phone' | 'otp'
   const [phone, setPhone] = useState("");
@@ -246,15 +246,15 @@ const GuestLoginSheet = ({ visible, onClose, onSuccess }) => {
                   />
                 </View>
                 <TouchableOpacity accessibilityRole="button"
-                  style={[s.ctaInline, loading && { opacity: 0.7 }]}
+                  style={[s.ctaInline, lightActions && s.lightCta, loading && { opacity: 0.7 }]}
                   onPress={handleSendOtp}
                   disabled={loading}
                   activeOpacity={0.85}
                 >
                   {loading ? (
-                    <ActivityIndicator color={pgTheme.colors.buyNowInk} />
+                    <ActivityIndicator color={lightActions ? pgTheme.colors.goldInk : pgTheme.colors.buyNowInk} />
                   ) : (
-                    <Text style={s.ctaInlineText}>Send OTP</Text>
+                    <Text style={[s.ctaInlineText, lightActions && s.lightCtaInk]}>Send OTP</Text>
                   )}
                 </TouchableOpacity>
               </View>
@@ -284,15 +284,15 @@ const GuestLoginSheet = ({ visible, onClose, onSuccess }) => {
                   onSubmitEditing={handleVerifyOtp}
                 />
                 <TouchableOpacity accessibilityRole="button"
-                  style={[s.ctaInline, loading && { opacity: 0.7 }]}
+                  style={[s.ctaInline, lightActions && s.lightCta, loading && { opacity: 0.7 }]}
                   onPress={handleVerifyOtp}
                   disabled={loading}
                   activeOpacity={0.85}
                 >
                   {loading ? (
-                    <ActivityIndicator color={pgTheme.colors.buyNowInk} />
+                    <ActivityIndicator color={lightActions ? pgTheme.colors.goldInk : pgTheme.colors.buyNowInk} />
                   ) : (
-                    <Text style={s.ctaInlineText}>Verify</Text>
+                    <Text style={[s.ctaInlineText, lightActions && s.lightCtaInk]}>Verify</Text>
                   )}
                 </TouchableOpacity>
               </View>
@@ -381,6 +381,8 @@ const s = StyleSheet.create({
     justifyContent: "center",
   },
   ctaInlineText: { color: pgTheme.colors.onPrimary, fontSize: pgTheme.type.label.fontSize, fontWeight: "600" },
+  lightCta: { backgroundColor: pgTheme.colors.offerBg },
+  lightCtaInk: { color: pgTheme.colors.goldInk },
   errorText: { color: C.error, fontSize: pgTheme.type.small.fontSize, marginTop: 10 },
   cta: {
     backgroundColor: pgTheme.colors.buyNowBg,

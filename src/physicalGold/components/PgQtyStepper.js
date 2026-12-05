@@ -11,16 +11,17 @@ const PILL_VERTICAL_INSET = (layout.touchTarget - PILL_HEIGHT) / 2;
 const BUTTON_WIDTH = layout.touchTarget - space.sm;
 // Each button can extend its hit area into half of the quantity cell.
 const BUTTON_HIT_SLOP = { top: 0, bottom: 0, left: space.sm, right: space.sm };
+const RAISED_HIT_SLOP = { ...BUTTON_HIT_SLOP, top: space.xs, bottom: space.xs };
 
-function PgQtyStepper({ qty, onIncrement, onDecrement, loading, disableIncrement, style, compact }) {
+function PgQtyStepper({ qty, onIncrement, onDecrement, loading, disableIncrement, style, compact, raised }) {
   const incrementDisabled = Boolean(loading || disableIncrement);
-  const hitSlop = compact ? COMPACT_HIT_SLOP : BUTTON_HIT_SLOP;
+  const hitSlop = raised ? RAISED_HIT_SLOP : compact ? COMPACT_HIT_SLOP : BUTTON_HIT_SLOP;
   const ink = compact ? colors.goldText : colors.primary;
   return (
-    <View style={[styles.wrap, compact && styles.compactWrap, style]}>
-      <View pointerEvents="none" style={[styles.face, compact && styles.compactFace]} />
+    <View style={[styles.wrap, compact && styles.compactWrap, raised && styles.raisedWrap, style]}>
+      <View pointerEvents="none" style={[styles.face, compact && styles.compactFace, raised && styles.raisedFace]} />
       <Pressable
-        style={[styles.target, compact && styles.compactTarget]}
+        style={[styles.target, compact && styles.compactTarget, raised && styles.raisedTarget]}
         hitSlop={hitSlop}
         onPress={onDecrement}
         disabled={loading}
@@ -38,7 +39,7 @@ function PgQtyStepper({ qty, onIncrement, onDecrement, loading, disableIncrement
       </View>
 
       <Pressable
-        style={[styles.target, compact && styles.compactTarget]}
+        style={[styles.target, compact && styles.compactTarget, raised && styles.raisedTarget]}
         hitSlop={hitSlop}
         onPress={onIncrement}
         disabled={incrementDisabled}
@@ -63,6 +64,18 @@ const styles = StyleSheet.create({
     borderWidth: 1, borderColor: colors.ctaBorder, backgroundColor: colors.bg,
   },
   target: { width: BUTTON_WIDTH, minHeight: layout.touchTarget, alignItems: "center", justifyContent: "center" },
+  raisedWrap: {
+    minHeight: 40,
+    borderRadius: 10,
+    backgroundColor: colors.bg,
+    shadowColor: colors.shadow,
+    shadowOpacity: 0.10,
+    shadowRadius: 3,
+    shadowOffset: { width: 0, height: 1 },
+    elevation: 2,
+  },
+  raisedFace: { top: 0, bottom: 0, left: 0, right: 0, borderRadius: 10 },
+  raisedTarget: { minHeight: 40 },
   qtyBox: { flexGrow: 1, minWidth: space.lg, alignItems: "center", justifyContent: "center" },
   qty: { fontSize: type.label.fontSize, fontWeight: "700", color: colors.primary },
 

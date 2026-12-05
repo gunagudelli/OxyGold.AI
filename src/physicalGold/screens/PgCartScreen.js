@@ -23,10 +23,10 @@ import { setCartCount } from "../../store/cartSlice";
 import { apiPost, apiDelete } from "../../services/apiClient";
 import { PHYSICAL_GOLD_BASE_URL } from "../../constants/api";
 import PgLayout from "../components/PgLayout";
+import PgActionButton from "../components/PgActionButton";
 import PgLoader from "../components/PgLoader";
 import PgGuestPrompt from "../components/PgGuestPrompt";
 import FadeSlideIn from "../components/FadeSlideIn";
-import GstWaiverModal from "../components/GstWaiverModal";
 import BillDetailsCard from "../components/BillDetailsCard";
 import { makingChargesPercent } from "../utils/makingCharges";
 import PgQtyStepper from "../components/PgQtyStepper";
@@ -103,58 +103,61 @@ const CartItemRow = ({ item, busy, imageUrl, onIncrement, onDecrement, onImagePr
   const mrpTotal = getCartItemMrpTotal(item);
 
   return (
-    <View style={[styles.itemCard, busy && { opacity: 0.65 }]}>
+    <View style={[styles.surface, styles.itemCard, busy && { opacity: 0.65 }]}>
       {busy && (
         <View style={styles.busyOverlay}>
           <ActivityIndicator size="small" color={C.gold} />
         </View>
       )}
 
-      <TouchableOpacity
-        accessibilityRole="button"
-        style={styles.imageBox}
-        onPress={imageUrl ? onImagePress : null}
-        activeOpacity={imageUrl ? 0.8 : 1}
-      >
-        {imageUrl ? (
-          <ProductImage uri={imageUrl} style={styles.productImage} />
-        ) : (
-          <View style={styles.imageFallback}>
-            {item.weight ? (
-              <>
-                <Text style={styles.fallbackWeight}>{item.weight}g</Text>
-                <View style={styles.fallbackDivider} />
-                <Text style={styles.fallbackPurity}>{formatPurity(item.purity) || "—"}</Text>
-              </>
-            ) : (
-              <Ionicons name="diamond-outline" size={20} color={pgTheme.colors.goldSoft} />
-            )}
-          </View>
-        )}
-      </TouchableOpacity>
+      <View style={styles.itemContent}>
+        <TouchableOpacity
+          accessibilityRole="button"
+          style={styles.imageBox}
+          onPress={imageUrl ? onImagePress : null}
+          activeOpacity={imageUrl ? 0.8 : 1}
+        >
+          {imageUrl ? (
+            <ProductImage uri={imageUrl} style={styles.productImage} />
+          ) : (
+            <View style={styles.imageFallback}>
+              {item.weight ? (
+                <>
+                  <Text style={styles.fallbackWeight}>{item.weight}g</Text>
+                  <View style={styles.fallbackDivider} />
+                  <Text style={styles.fallbackPurity}>{formatPurity(item.purity) || "—"}</Text>
+                </>
+              ) : (
+                <Ionicons name="diamond-outline" size={20} color={pgTheme.colors.goldSoft} />
+              )}
+            </View>
+          )}
+        </TouchableOpacity>
 
-      <View style={styles.detailsCol}>
-        <Text style={styles.itemName} numberOfLines={2}>{title}</Text>
-        {details ? <Text style={styles.itemSubtitle}>{details}</Text> : null}
+        <View style={styles.detailsCol}>
+          <Text style={styles.itemName} numberOfLines={3}>{title}</Text>
+          {details ? <Text style={styles.itemSubtitle}>{details}</Text> : null}
+        </View>
+      </View>
 
-        <View style={styles.qtyTotalRow}>
-          <PgQtyStepper
-            qty={item.quantity ?? 1}
-            loading={busy}
-            onIncrement={onIncrement}
-            onDecrement={onDecrement}
-          />
-          <View style={styles.lineTotal}>
-            <Text style={styles.lineTotalValue}>₹{lineTotal.toLocaleString("en-IN")}</Text>
-            {!!item.mrp && mrpTotal > lineTotal && (
-              <View style={styles.offerRow}>
-                <Text style={styles.offerStrike}>₹{mrpTotal.toLocaleString("en-IN")}</Text>
-                <Text style={styles.offerPct}>
-                  {Math.round(((mrpTotal - lineTotal) / mrpTotal) * 100)}% OFF
-                </Text>
-              </View>
-            )}
-          </View>
+      <View style={styles.qtyTotalRow}>
+        <PgQtyStepper
+          raised
+          qty={item.quantity ?? 1}
+          loading={busy}
+          onIncrement={onIncrement}
+          onDecrement={onDecrement}
+        />
+        <View style={styles.lineTotal}>
+          <Text style={styles.lineTotalValue}>₹{lineTotal.toLocaleString("en-IN")}</Text>
+          {!!item.mrp && mrpTotal > lineTotal && (
+            <View style={styles.offerRow}>
+              <Text style={styles.offerStrike}>₹{mrpTotal.toLocaleString("en-IN")}</Text>
+              <Text style={styles.offerPct}>
+                {Math.round(((mrpTotal - lineTotal) / mrpTotal) * 100)}% OFF
+              </Text>
+            </View>
+          )}
         </View>
       </View>
     </View>
@@ -183,13 +186,6 @@ const PgCartScreen = ({ navigation }) => {
   const [totalHandlingCharges, setTotalHandlingCharges] = useState(null);
   const [totalPayableAmount, setTotalPayableAmount] = useState(0);
   const [totalDiscountAmount, setTotalDiscountAmount] = useState(0);
-  const [totalDiscountPercentage, setTotalDiscountPercentage] = useState(0);
-
-  // "100% GST Paid by OxyGold.ai" popup — same as the web cart: shown once
-  // automatically when the cart has a discount, and again on tapping the
-  // Discount row.
-  const [showGstModal, setShowGstModal] = useState(false);
-  const gstModalShownRef = useRef(false);
 
   // Distance-based delivery — mirrors the web cart: fetched by passing the
   // customer's default address (the first one with lat/long) as addressId
@@ -218,7 +214,6 @@ const PgCartScreen = ({ navigation }) => {
     setTotalHandlingCharges(data?.totalHandlingCharges ?? null);
     setTotalPayableAmount(data?.totalPayableAmount || 0);
     setTotalDiscountAmount(Number(data?.totalDiscountAmount ?? data?.discountAmount ?? 0) || 0);
-    setTotalDiscountPercentage(Number(data?.totalDiscountPercentage ?? data?.discountPercentage ?? 0) || 0);
     setDeliveryFee(data?.deliveryFee || 0);
     setDeliveryDistanceKm(data?.deliveryDistanceKm ?? null);
     setRatePerKm(data?.ratePerKm ?? null);
@@ -278,19 +273,6 @@ const PgCartScreen = ({ navigation }) => {
       setItemLoading((p) => ({ ...p, [cartId]: false }));
     }
   };
-
-  useEffect(() => {
-    if (totalDiscountAmount <= 0 || cartItems.length === 0) {
-      setShowGstModal(false);
-      return;
-    }
-    if (gstModalShownRef.current) return;
-    const timer = setTimeout(() => {
-      setShowGstModal(true);
-      gstModalShownRef.current = true;
-    }, 600);
-    return () => clearTimeout(timer);
-  }, [totalDiscountAmount, cartItems.length]);
 
   const setBusy = (cartId, v) => setItemLoading((p) => ({ ...p, [cartId]: v }));
 
@@ -375,21 +357,21 @@ const PgCartScreen = ({ navigation }) => {
     return (
       <PgLayout title="My Cart" showBack onBack={() => navigation.goBack()} hideCart>
         <View style={styles.emptyState}>
-          <View style={styles.emptyIconBox}>
-            <Ionicons name={loadError ? "cloud-offline-outline" : "cart-outline"} size={32} color={C.gold} />
+          <View style={[styles.surface, styles.emptyCard]}>
+            <View style={styles.emptyIconBox}>
+              <Ionicons name={loadError ? "cloud-offline-outline" : "cart-outline"} size={32} color={C.gold} />
+            </View>
+            <Text style={styles.emptyTitle}>{loadError ? "Couldn't load your cart" : "Your Cart is Empty"}</Text>
+            <Text style={styles.emptySubtitle}>
+              {loadError ? "Check your connection and try again." : "Add gold products to get started"}
+            </Text>
+            <PgActionButton
+              compact variant="outline"
+              label={loadError ? "Try again" : "Browse Store"}
+              faceStyle={styles.browseFace}
+              onPress={loadError ? () => setLoadAttempt((attempt) => attempt + 1) : () => navigation.navigate("PgHome")}
+            />
           </View>
-          <Text style={styles.emptyTitle}>{loadError ? "Couldn't load your cart" : "Your Cart is Empty"}</Text>
-          <Text style={styles.emptySubtitle}>
-            {loadError ? "Check your connection and try again." : "Add gold products to get started"}
-          </Text>
-          <TouchableOpacity
-            style={styles.browseBtn}
-            accessibilityRole="button"
-            onPress={loadError ? () => setLoadAttempt((attempt) => attempt + 1) : () => navigation.navigate("PgHome")}
-            activeOpacity={0.85}
-          >
-            <Text style={styles.browseBtnText}>{loadError ? "Try again" : "Browse Store"}</Text>
-          </TouchableOpacity>
         </View>
       </PgLayout>
     );
@@ -403,61 +385,50 @@ const PgCartScreen = ({ navigation }) => {
   );
   // Cart displays the total before the handling charges applied at Checkout.
   const cartDisplayTotal = Math.max(0, Math.round((Number(grand) - Number(totalHandlingCharges ?? 0)) * 100) / 100);
-  const isSilverCart = cartItems.some(
-    (item) => /silver/i.test(String(item?.productName || "")) || /silver/i.test(String(item?.purity || "")),
-  );
 
   return (
     <PgLayout title="My Cart" showBack onBack={() => navigation.goBack()} hideCart>
       <View style={styles.root}>
-        <ScrollView
-          showsVerticalScrollIndicator={false}
-          contentContainerStyle={styles.scroll}
-        >
-        <FadeSlideIn>
-          {/* ── Items list (heading inside the card) ── */}
-          <View style={styles.listCard}>
-            <SectionHeader title={`${cartItems.length} ITEM${cartItems.length > 1 ? "S" : ""} IN CART`} />
-            <FlatList
+        <FadeSlideIn style={styles.itemList}>
+          <FlatList
               data={cartItems}
               keyExtractor={keyExtractor}
-              scrollEnabled={false}
-              renderItem={({ item, index }) => (
-                <View>
-                  <CartItemRow
-                    item={item}
-                    busy={!!itemLoading[item.cartId]}
-                    imageUrl={itemImages[item.productId] || null}
-                    onIncrement={() => handleIncrement(item)}
-                    onDecrement={() => handleDecrement(item)}
-                    onImagePress={() => { setSelectedImage(itemImages[item.productId]); setShowImageModal(true); }}
-                  />
-                  {index < cartItems.length - 1 && <View style={styles.itemDivider} />}
-                </View>
+              showsVerticalScrollIndicator={false}
+              contentContainerStyle={styles.scroll}
+              ListHeaderComponent={<SectionHeader title={`${cartItems.length} ITEM${cartItems.length > 1 ? "S" : ""} IN CART`} />}
+              ItemSeparatorComponent={() => <View style={styles.itemGap} />}
+              renderItem={({ item }) => (
+                <CartItemRow
+                  item={item}
+                  busy={!!itemLoading[item.cartId]}
+                  imageUrl={itemImages[item.productId] || null}
+                  onIncrement={() => handleIncrement(item)}
+                  onDecrement={() => handleDecrement(item)}
+                  onImagePress={() => { setSelectedImage(itemImages[item.productId]); setShowImageModal(true); }}
+                />
               )}
               {...FLATLIST_OPTIMIZATIONS.cartList}
-            />
-          </View>
+          />
         </FadeSlideIn>
-        </ScrollView>
 
         {/* ── Footer ── */}
         <View style={styles.footer}>
           {billExpanded && (
             <ScrollView style={[styles.billScroll, { maxHeight: height * 0.48 }]}>
               <BillDetailsCard
-                style={styles.billCard}
+                style={[styles.surface, styles.billCard]}
                 itemCount={cartItems.length}
                 subtotal={subtotal}
                 making={making}
                 makingPercent={makingChargesPercent(cartItems, making, getCartItemTotal)}
+                handling={totalHandlingCharges}
+                handlingAtCheckout
                 gst={gst}
                 discount={totalDiscountAmount}
                 deliveryFee={deliveryFee}
                 deliveryDistanceKm={deliveryDistanceKm}
                 ratePerKm={ratePerKm}
                 total={cartDisplayTotal}
-                onDiscountPress={() => setShowGstModal(true)}
               />
               <View style={styles.secureNoteRow}>
                 <Ionicons name="shield-checkmark-outline" size={13} color={C.navyLight} />
@@ -505,17 +476,6 @@ const PgCartScreen = ({ navigation }) => {
           </View>
         </View>
 
-        <GstWaiverModal
-          visible={showGstModal}
-          onClose={() => setShowGstModal(false)}
-          isSilver={isSilverCart}
-          gstPercentage={totalDiscountPercentage}
-          gstAmount={gst}
-          waiverAmount={totalDiscountAmount}
-          makingCharges={totalMakingCharges}
-          basePrice={subtotal}
-        />
-
         {/* ── Image Modal ── */}
         <Modal visible={showImageModal} transparent animationType="fade" onRequestClose={() => setShowImageModal(false)}>
           <View style={styles.modalOverlay}>
@@ -542,42 +502,47 @@ const PgCartScreen = ({ navigation }) => {
 const styles = StyleSheet.create({
   // Light grey page with white cards — same look as My Orders / Checkout.
   root: { flex: 1, backgroundColor: pgTheme.colors.background },
-  scroll: { paddingTop: pgTheme.space.md, paddingBottom: pgTheme.space.xl },
+  itemList: { flex: 1 },
+  scroll: { paddingTop: pgTheme.space.lg, paddingBottom: pgTheme.space.xl, paddingHorizontal: pgTheme.layout.gutter },
 
-  sectionHeader: { paddingHorizontal: pgTheme.space.md, paddingTop: pgTheme.space.md, paddingBottom: pgTheme.space.xs },
-  sectionTitle: { fontSize: pgTheme.type.price.fontSize, fontWeight: "500", color: C.navy },
+  sectionHeader: { paddingBottom: pgTheme.space.md },
+  sectionTitle: { fontSize: pgTheme.type.heading.fontSize, fontWeight: "700", color: C.navy },
 
-  // ── Items — flat full-width section (no boxed card) ──
-  listCard: {
-    marginHorizontal: pgTheme.layout.gutter,
-    marginBottom: pgTheme.space.md,
+  surface: {
     backgroundColor: pgTheme.colors.bg,
     borderRadius: pgTheme.radius.lg,
-    borderWidth: 1,
+    borderWidth: StyleSheet.hairlineWidth,
     borderColor: pgTheme.colors.divider,
+    shadowColor: pgTheme.colors.shadow,
+    shadowOpacity: 0.11,
+    shadowRadius: 5,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 2,
   },
-  itemDivider: { height: StyleSheet.hairlineWidth, backgroundColor: C.divider, marginHorizontal: pgTheme.space.md },
+  itemGap: { height: pgTheme.space.md },
 
   // ── Item row: Image left + Details right ──
   itemCard: {
+    padding: pgTheme.space.md,
+    gap: pgTheme.space.md,
+  },
+  itemContent: {
     flexDirection: "row",
-    alignItems: "flex-start",
-    gap: pgTheme.space.sm,
-    paddingHorizontal: pgTheme.space.md,
-    paddingVertical: pgTheme.space.sm,
-    position: "relative",
+    alignItems: "center",
+    gap: pgTheme.space.md,
   },
 
   busyOverlay: {
     ...StyleSheet.absoluteFillObject,
     backgroundColor: pgTheme.colors.translucentCard,
+    borderRadius: pgTheme.radius.lg,
     justifyContent: "center",
     alignItems: "center",
     zIndex: 10,
   },
 
   imageBox: {
-    width: 64,
+    width: 82,
     aspectRatio: 1,
     borderRadius: pgTheme.radius.md,
     backgroundColor: pgTheme.colors.bgSubtle,
@@ -587,7 +552,13 @@ const styles = StyleSheet.create({
     flexShrink: 0,
     position: "relative",
   },
-  productImage: { width: "100%", height: "100%" },
+  productImage: {
+    position: "absolute",
+    top: pgTheme.space.xs,
+    right: pgTheme.space.xs,
+    bottom: pgTheme.space.xs,
+    left: pgTheme.space.xs,
+  },
   imageFallback: {
     width: 62,
     height: 62,
@@ -603,9 +574,9 @@ const styles = StyleSheet.create({
   fallbackPurity: { fontSize: pgTheme.type.caption.fontSize, fontWeight: "600", color: pgTheme.colors.goldEdge, letterSpacing: 0.4 },
 
   // Details — right side, fills remaining width
-  detailsCol: { flex: 1, minWidth: 0, gap: 2 },
+  detailsCol: { flex: 1, minWidth: 0, gap: pgTheme.space.xs },
 
-  itemName: { fontSize: pgTheme.type.body.fontSize, fontWeight: "600", color: C.navy },
+  itemName: { fontSize: pgTheme.type.body.fontSize, lineHeight: 19, fontWeight: "700", color: C.navy },
   itemSubtitle: { fontSize: pgTheme.type.caption.fontSize, color: C.navyLight },
 
   // Qty stepper + line total — plain row, no boxed background
@@ -615,6 +586,9 @@ const styles = StyleSheet.create({
     alignItems: "center",
     columnGap: pgTheme.space.sm,
     rowGap: pgTheme.space.xs,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: C.divider,
+    paddingTop: pgTheme.space.sm,
   },
   qtyStepper: { flexDirection: "row", alignItems: "center", gap: 10 },
   stepBtn: {
@@ -628,7 +602,7 @@ const styles = StyleSheet.create({
   qtyValue: { fontSize: pgTheme.type.label.fontSize, fontWeight: "500", color: C.navy, minWidth: 18, textAlign: "center" },
 
   lineTotal: { flexBasis: 72, flexGrow: 1, maxWidth: "100%", alignItems: "flex-end" },
-  lineTotalValue: { fontSize: pgTheme.type.price.fontSize, fontWeight: "600", color: C.navy, textAlign: "right" },
+  lineTotalValue: { fontSize: pgTheme.type.title.fontSize, fontWeight: "700", fontVariant: ["tabular-nums"], color: C.navy, textAlign: "right" },
   offerRow: { flexDirection: "row", flexWrap: "wrap", justifyContent: "flex-end", alignItems: "center", gap: 5, marginTop: 2 },
   offerStrike: {
     fontSize: pgTheme.type.caption.fontSize,
@@ -640,7 +614,7 @@ const styles = StyleSheet.create({
 
   // ── Summary card ──
   billScroll: { flexGrow: 0, marginBottom: pgTheme.space.xs },
-  billCard: { marginHorizontal: pgTheme.layout.gutter },
+  billCard: { marginHorizontal: pgTheme.layout.gutter, marginTop: pgTheme.space.xs },
   // Flat summary section; rows spaced rather than ruled.
   summaryCard: {
     backgroundColor: C.card,
@@ -704,6 +678,11 @@ const styles = StyleSheet.create({
     borderTopLeftRadius: pgTheme.radius.lg,
     borderTopRightRadius: pgTheme.radius.lg,
     paddingVertical: pgTheme.space.sm,
+    shadowColor: pgTheme.colors.shadow,
+    shadowOpacity: 0.10,
+    shadowRadius: 5,
+    shadowOffset: { width: 0, height: -2 },
+    elevation: 3,
   },
   footerSummary: {
     flexDirection: "row",
@@ -746,21 +725,24 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     alignItems: "center",
     padding: pgTheme.space.xs,
+    shadowColor: pgTheme.colors.shadow,
+    shadowOpacity: 0.13,
+    shadowRadius: 3,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 2,
   },
   checkoutBtnText: { flexShrink: 1, fontSize: pgTheme.type.price.fontSize, fontWeight: "700", color: pgTheme.colors.onCheckoutCta, textAlign: "center" },
 
   // ── Empty state ──
-  emptyState: { flex: 1, alignItems: "center", justifyContent: "center", paddingVertical: 80, paddingHorizontal: pgTheme.space.xl },
+  emptyState: { flex: 1, alignItems: "center", justifyContent: "center", padding: pgTheme.space.xl },
+  emptyCard: { width: "100%", maxWidth: 360, alignItems: "center", padding: pgTheme.space.xl },
   emptyIconBox: {
     width: 80, height: 80, borderRadius: 40, backgroundColor: C.goldLight,
     justifyContent: "center", alignItems: "center", marginBottom: pgTheme.space.lg,
   },
-  emptyTitle: { fontSize: pgTheme.type.title.fontSize, fontWeight: "600", color: C.navy, marginBottom: 6 },
+  emptyTitle: { fontSize: pgTheme.type.heading.fontSize, fontWeight: "700", color: C.navy, marginBottom: 6, textAlign: "center" },
   emptySubtitle: { fontSize: pgTheme.type.body.fontSize, color: C.navyLight, marginBottom: pgTheme.space.xl, textAlign: "center" },
-  browseBtn: {
-    backgroundColor: pgTheme.colors.buyNowBg, borderRadius: 13, paddingHorizontal: 28, paddingVertical: 14,
-  },
-  browseBtnText: { fontSize: pgTheme.type.label.fontSize, fontWeight: "600", color: pgTheme.colors.buyNowInk, letterSpacing: 0.1 },
+  browseFace: { borderWidth: StyleSheet.hairlineWidth, paddingHorizontal: pgTheme.space.md },
 
   // ── Image Modal ──
   modalOverlay: { flex: 1, backgroundColor: pgTheme.colors.imageBackdrop, justifyContent: "center", alignItems: "center" },

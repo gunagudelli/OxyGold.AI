@@ -1,5 +1,5 @@
 import * as pgTheme from "../theme";
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef, useCallback } from "react";
 import {
   View,
   Text,
@@ -12,15 +12,19 @@ import {
   Modal,
   FlatList,
   KeyboardAvoidingView,
+  Keyboard,
   Platform,
+  useWindowDimensions,
 } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Location from "expo-location";
 import { useSelector } from "react-redux";
 import { Ionicons } from "@expo/vector-icons";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { selectUserId } from "../../store/authSlice";
 import { PHYSICAL_GOLD_BASE_URL } from "../../constants/api";
 import PgLayout from "../components/PgLayout";
+import PgActionButton from "../components/PgActionButton";
 import PgLoader from "../components/PgLoader";
 import FadeSlideIn from "../components/FadeSlideIn";
 import {
@@ -43,6 +47,11 @@ const INDIAN_STATES = [
   "Uttar Pradesh", "Uttarakhand", "West Bengal",
   "Andaman and Nicobar Islands", "Chandigarh", "Dadra and Nagar Haveli and Daman and Diu",
   "Delhi", "Jammu and Kashmir", "Ladakh", "Lakshadweep", "Puducherry"
+];
+const ADDRESS_TYPES = [
+  { label: "Home", icon: "home-outline" },
+  { label: "Work", icon: "briefcase-outline" },
+  { label: "Other", icon: "location-outline" },
 ];
 
 const C = {
@@ -119,6 +128,9 @@ const AddressCard = ({ address, onEdit, onDelete, deleting }) => (
 const PgAddressScreen = ({ navigation, route }) => {
   const userId = useSelector(selectUserId);
   const returnTo = route?.params?.returnTo;
+  const insets = useSafeAreaInsets();
+  const { width, fontScale } = useWindowDimensions();
+  const stackFields = width < 350 || fontScale > 1.25;
 
   const [addresses, setAddresses] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -143,6 +155,49 @@ const PgAddressScreen = ({ navigation, route }) => {
   const [pincodeLoading, setPincodeLoading] = useState(false);
   const [geocoding, setGeocoding] = useState(false);
   const [fetchingLocation, setFetchingLocation] = useState(false);
+
+  // Keyboard handling for the address sheet. The app is edge-to-edge on
+  // Android, so adjustResize no longer shrinks the window (and a Modal is its
+  // own window anyway) — the sheet has to lift itself above the keyboard.
+  const [keyboardOpen, setKeyboardOpen] = useState(false);
+  const modalScrollRef = useRef(null);
+
+  const scrollFocusedFieldIntoView = useCallback(() => {
+    const scroll = modalScrollRef.current;
+    const focused = TextInput.State.currentlyFocusedInput?.();
+    const content = scroll?.getInnerViewRef?.();
+    if (!scroll || !focused || !content) return;
+    focused.measureLayout(
+      content,
+      (_x, y) => scroll.scrollTo({ y: Math.max(0, y - 72), animated: true }),
+      () => {}
+    );
+  }, []);
+
+  // Moving between fields while the keyboard is already up doesn't fire a
+  // keyboard event, so scroll the newly focused field into view here.
+  const keyboardOpenRef = useRef(false);
+  keyboardOpenRef.current = keyboardOpen;
+  const handleFieldFocus = useCallback(() => {
+    if (keyboardOpenRef.current) setTimeout(scrollFocusedFieldIntoView, 50);
+  }, [scrollFocusedFieldIntoView]);
+
+  useEffect(() => {
+    if (!showModal) return undefined;
+    const showEvt = Platform.OS === "ios" ? "keyboardWillShow" : "keyboardDidShow";
+    const hideEvt = Platform.OS === "ios" ? "keyboardWillHide" : "keyboardDidHide";
+    const showSub = Keyboard.addListener(showEvt, () => {
+      setKeyboardOpen(true);
+      // Wait for the sheet to finish resizing before measuring.
+      setTimeout(scrollFocusedFieldIntoView, Platform.OS === "ios" ? 300 : 120);
+    });
+    const hideSub = Keyboard.addListener(hideEvt, () => setKeyboardOpen(false));
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+      setKeyboardOpen(false);
+    };
+  }, [showModal, scrollFocusedFieldIntoView]);
 
   useEffect(() => {
     performanceMonitor.startMeasure('PgAddressScreen');
@@ -552,51 +607,55 @@ const PgAddressScreen = ({ navigation, route }) => {
             </>
           )}
 
-          <TouchableOpacity accessibilityRole="button" style={styles.addBtn} onPress={handleAddNewAddress} activeOpacity={0.85}>
-            <Ionicons name="add-circle" size={18} color={pgTheme.colors.buyNowInk} />
-            <Text style={styles.addBtnText}>Add New Address</Text>
-          </TouchableOpacity>
+          <PgActionButton
+            compact variant="outline" icon="add-outline" label="Add New Address"
+            onPress={handleAddNewAddress} style={styles.addBtn} faceStyle={styles.addFace}
+          />
         </FadeSlideIn>
       </ScrollView>
 
       {/* Address Modal */}
       <Modal
         visible={showModal}
-        animationType="slide"
+        animationType="fade"
         transparent
         onRequestClose={() => setShowModal(false)}
       >
         <KeyboardAvoidingView
           style={styles.modalOverlay}
-          behavior={Platform.OS === "ios" ? "padding" : "height"}
+          behavior="padding"
         >
-          <View style={styles.modalContent}>
+          <View style={styles.modalContent} accessibilityViewIsModal>
             <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>
+              <View style={styles.modalTitleIcon}>
+                <Ionicons name={editingAddress ? "create-outline" : "location-outline"} size={20} color={C.gold} />
+              </View>
+              <Text accessibilityRole="header" style={styles.modalTitle}>
                 {editingAddress ? "Update Address" : "Add New Address"}
               </Text>
               <TouchableOpacity accessibilityRole="button" accessibilityLabel="Close"
                 onPress={() => setShowModal(false)}
                 style={styles.closeBtn}
               >
-                <Ionicons name="close" size={28} color={C.textPri} />
+                <Ionicons name="close" size={20} color={C.textPri} />
               </TouchableOpacity>
             </View>
 
             <ScrollView
+              ref={modalScrollRef}
               style={styles.modalScroll}
+              contentContainerStyle={styles.modalFields}
               showsVerticalScrollIndicator={false}
               keyboardShouldPersistTaps="handled"
+              keyboardDismissMode="none"
             >
               {/* Use current location — shown first so it can auto-fill the
                   fields below instead of being buried after them. */}
-              <Text style={styles.gpsIntroText}>
-                Use your current location to auto-fill your address
-              </Text>
               <TouchableOpacity accessibilityRole="button"
                 style={styles.gpsBtn}
                 onPress={handleFetchCurrentLocation}
                 disabled={fetchingLocation}
+                accessibilityState={{ disabled: fetchingLocation, busy: fetchingLocation }}
                 activeOpacity={0.75}
               >
                 {fetchingLocation ? (
@@ -604,22 +663,25 @@ const PgAddressScreen = ({ navigation, route }) => {
                 ) : (
                   <Ionicons name="navigate-outline" size={15} color={C.textPri} />
                 )}
-                <Text style={styles.gpsBtnText}>
-                  {fetchingLocation ? "Fetching..." : "Use my current GPS location instead"}
-                </Text>
+                <View style={styles.gpsCopy}>
+                  <Text style={styles.gpsBtnText}>{fetchingLocation ? "Fetching location…" : "Use current location"}</Text>
+                  <Text style={styles.gpsIntroText}>Auto-fill your address</Text>
+                </View>
+                <Ionicons name="chevron-forward" size={16} color={C.gold} />
               </TouchableOpacity>
 
               <View style={styles.orDivider}>
                 <View style={styles.orDividerLine} />
-                <Text style={styles.orDividerText}>OR ENTER MANUALLY</Text>
+                <Text style={styles.orDividerText}>Enter address manually</Text>
                 <View style={styles.orDividerLine} />
               </View>
 
               {/* 1–2. State + PIN Code, side by side */}
-              <View style={styles.fieldRow}>
-                <View style={[styles.fieldContainer, styles.fieldHalf]}>
+              <View style={[styles.fieldRow, stackFields && styles.fieldRowStacked]}>
+                <View style={[styles.fieldContainer, !stackFields && styles.fieldHalf]}>
                   <Text style={styles.fieldLabel}>State *</Text>
                   <TouchableOpacity accessibilityRole="button"
+                    accessibilityLabel={`State, required. ${addressForm.state || "Select state"}`}
                     style={[styles.dropdownBtn, errors.state && styles.fieldError]}
                     onPress={() => setShowStateDropdown(true)}
                   >
@@ -633,10 +695,11 @@ const PgAddressScreen = ({ navigation, route }) => {
                   )}
                 </View>
 
-                <View style={[styles.fieldContainer, styles.fieldHalf]}>
+                <View style={[styles.fieldContainer, !stackFields && styles.fieldHalf]}>
                   <Text style={styles.fieldLabel}>PIN Code *</Text>
                   <View style={styles.pincodeRow}>
                     <TextInput
+                      accessibilityLabel="PIN Code, required"
                       style={[styles.fieldInput, { flex: 1 }, errors.pinCode && styles.fieldError]}
                       placeholder="500001"
                       value={addressForm.pinCode}
@@ -647,11 +710,14 @@ const PgAddressScreen = ({ navigation, route }) => {
                         }
                       }}
                       placeholderTextColor={C.textTer}
+                    onFocus={handleFieldFocus}
                       maxLength={6}
                       keyboardType="numeric"
                     />
                     {pincodeLoading && (
-                      <ActivityIndicator size="small" color={C.gold} style={{ marginLeft: 6 }} />
+                      <View pointerEvents="none" style={styles.pincodeSpinner}>
+                        <ActivityIndicator size="small" color={C.gold} />
+                      </View>
                     )}
                   </View>
                   {errors.pinCode && (
@@ -660,14 +726,14 @@ const PgAddressScreen = ({ navigation, route }) => {
                 </View>
               </View>
               {pincodeLoading && (
-                <Text style={[styles.infoText, { marginTop: -10, marginBottom: pgTheme.space.md }]}>Fetching city and area...</Text>
+                <Text accessibilityLiveRegion="polite" style={styles.infoText}>Fetching city and area...</Text>
               )}
 
               {/* 3–4. City + Area, side by side (both auto-filled from pincode) */}
-              <View style={styles.fieldRow}>
-                <View style={[styles.fieldContainer, styles.fieldHalf]}>
+              <View style={[styles.fieldRow, stackFields && styles.fieldRowStacked]}>
+                <View style={[styles.fieldContainer, !stackFields && styles.fieldHalf]}>
                   <Text style={styles.fieldLabel}>City *</Text>
-                  <TextInput accessibilityLabel="Auto-filled"
+                  <TextInput accessibilityLabel="City, required"
                     style={[styles.fieldInput, addressForm.city && styles.fieldInputAutoFilled, errors.city && styles.fieldError]}
                     placeholder="Auto-filled"
                     value={addressForm.city}
@@ -675,6 +741,7 @@ const PgAddressScreen = ({ navigation, route }) => {
                       setAddressForm({ ...addressForm, city: text })
                     }
                     placeholderTextColor={C.textTer}
+                    onFocus={handleFieldFocus}
                     editable={!!addressForm.city || addressForm.pinCode.length !== 6}
                   />
                   {errors.city && (
@@ -682,9 +749,9 @@ const PgAddressScreen = ({ navigation, route }) => {
                   )}
                 </View>
 
-                <View style={[styles.fieldContainer, styles.fieldHalf]}>
+                <View style={[styles.fieldContainer, !stackFields && styles.fieldHalf]}>
                   <Text style={styles.fieldLabel}>Area *</Text>
-                  <TextInput accessibilityLabel="Auto-filled"
+                  <TextInput accessibilityLabel="Area, required"
                     style={[styles.fieldInput, addressForm.area && styles.fieldInputAutoFilled, errors.area && styles.fieldError]}
                     placeholder="Auto-filled"
                     value={addressForm.area}
@@ -692,6 +759,7 @@ const PgAddressScreen = ({ navigation, route }) => {
                       setAddressForm({ ...addressForm, area: text })
                     }
                     placeholderTextColor={C.textTer}
+                    onFocus={handleFieldFocus}
                     editable={!!addressForm.area || addressForm.pinCode.length !== 6}
                   />
                   {errors.area && (
@@ -701,10 +769,10 @@ const PgAddressScreen = ({ navigation, route }) => {
               </View>
 
               {/* 5–6. Flat/House Number + Landmark, side by side */}
-              <View style={styles.fieldRow}>
-                <View style={[styles.fieldContainer, styles.fieldHalf]}>
+              <View style={[styles.fieldRow, stackFields && styles.fieldRowStacked]}>
+                <View style={[styles.fieldContainer, !stackFields && styles.fieldHalf]}>
                   <Text style={styles.fieldLabel}>Flat / House No. *</Text>
-                  <TextInput accessibilityLabel="e.g., 4B"
+                  <TextInput accessibilityLabel="Flat or house number, required"
                     style={[styles.fieldInput, errors.flatNo && styles.fieldError]}
                     placeholder="e.g., 4B"
                     value={addressForm.flatNo}
@@ -713,15 +781,16 @@ const PgAddressScreen = ({ navigation, route }) => {
                     }
                     onBlur={() => geocodeAddress(addressForm)}
                     placeholderTextColor={C.textTer}
+                    onFocus={handleFieldFocus}
                   />
                   {errors.flatNo && (
                     <Text style={styles.errorText}>{errors.flatNo}</Text>
                   )}
                 </View>
 
-                <View style={[styles.fieldContainer, styles.fieldHalf]}>
+                <View style={[styles.fieldContainer, !stackFields && styles.fieldHalf]}>
                   <Text style={styles.fieldLabel}>Landmark *</Text>
-                  <TextInput accessibilityLabel="e.g., Near City Mall"
+                  <TextInput accessibilityLabel="Landmark, required"
                     style={[styles.fieldInput, errors.landMark && styles.fieldError]}
                     placeholder="e.g., Near City Mall"
                     value={addressForm.landMark}
@@ -730,6 +799,7 @@ const PgAddressScreen = ({ navigation, route }) => {
                     }
                     onBlur={() => geocodeAddress(addressForm)}
                     placeholderTextColor={C.textTer}
+                    onFocus={handleFieldFocus}
                   />
                   {errors.landMark && (
                     <Text style={styles.errorText}>{errors.landMark}</Text>
@@ -740,7 +810,7 @@ const PgAddressScreen = ({ navigation, route }) => {
               {/* 7. Building Name / Street */}
               <View style={styles.fieldContainer}>
                 <Text style={styles.fieldLabel}>Building Name / Street *</Text>
-                <TextInput accessibilityLabel="e.g., Sunshine Apartments, MG Road"
+                <TextInput accessibilityLabel="Building name or street, required"
                   style={[styles.fieldInput, errors.address && styles.fieldError]}
                   placeholder="e.g., Sunshine Apartments, MG Road"
                   value={addressForm.address}
@@ -749,6 +819,7 @@ const PgAddressScreen = ({ navigation, route }) => {
                   }
                   onBlur={() => geocodeAddress(addressForm)}
                   placeholderTextColor={C.textTer}
+                    onFocus={handleFieldFocus}
                 />
                 {errors.address && (
                   <Text style={styles.errorText}>{errors.address}</Text>
@@ -759,7 +830,7 @@ const PgAddressScreen = ({ navigation, route }) => {
               <View style={styles.fieldContainer}>
                 <Text style={styles.fieldLabel}>Address Type</Text>
                 <View style={styles.typeSelector}>
-                  {["Home", "Work", "Other"].map((type) => (
+                  {ADDRESS_TYPES.map(({ label: type, icon }) => (
                     <TouchableOpacity accessibilityRole="button"
                       key={type}
                       style={[
@@ -767,7 +838,9 @@ const PgAddressScreen = ({ navigation, route }) => {
                         addressForm.type === type && styles.typeBtnActive,
                       ]}
                       onPress={() => setAddressForm({ ...addressForm, type })}
+                      accessibilityState={{ selected: addressForm.type === type }}
                     >
+                      <Ionicons name={icon} size={15} color={addressForm.type === type ? C.textPri : C.textSec} />
                       <Text
                         style={[
                           styles.typeBtnText,
@@ -782,7 +855,7 @@ const PgAddressScreen = ({ navigation, route }) => {
               </View>
 
               {/* Location status — coordinates are geocoded from the typed address */}
-              <View style={styles.locationStatusRow}>
+              <View accessibilityLiveRegion="polite" style={styles.locationStatusRow}>
                 {geocoding ? (
                   <>
                     <ActivityIndicator size="small" color={C.gold} />
@@ -805,20 +878,16 @@ const PgAddressScreen = ({ navigation, route }) => {
                 )}
               </View>
 
-              <TouchableOpacity accessibilityRole="button"
-                style={[styles.confirmBtn, saving && styles.confirmBtnDisabled]}
-                onPress={handleSaveAddress}
-                disabled={saving}
-              >
-                {saving ? (
-                  <ActivityIndicator size="small" color={pgTheme.colors.buyNowInk} />
-                ) : (
-                  <Text style={styles.confirmBtnText}>
-                    {editingAddress ? "Update Address" : "Add Address"}
-                  </Text>
-                )}
-              </TouchableOpacity>
             </ScrollView>
+            <View style={[styles.modalFooter, { paddingBottom: keyboardOpen ? pgTheme.space.sm : Math.max(insets.bottom, pgTheme.space.md) }]}>
+              <PgActionButton
+                compact variant="outline" icon="checkmark-outline"
+                label={editingAddress ? "Update Address" : "Save Address"}
+                style={styles.confirmBtn} faceStyle={styles.confirmFace}
+                onPress={handleSaveAddress}
+                loading={saving}
+              />
+            </View>
           </View>
         </KeyboardAvoidingView>
       </Modal>
@@ -831,14 +900,14 @@ const PgAddressScreen = ({ navigation, route }) => {
         onRequestClose={() => setShowStateDropdown(false)}
       >
         <View style={styles.modalOverlay}>
-          <View style={styles.dropdownModal}>
+          <View style={[styles.dropdownModal, { paddingBottom: insets.bottom }]}>
             <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Select State</Text>
+              <Text accessibilityRole="header" style={styles.modalTitle}>Select State</Text>
               <TouchableOpacity accessibilityRole="button" accessibilityLabel="Close"
                 onPress={() => setShowStateDropdown(false)}
                 style={styles.closeBtn}
               >
-                <Ionicons name="close" size={28} color={C.textPri} />
+                <Ionicons name="close" size={20} color={C.textPri} />
               </TouchableOpacity>
             </View>
             <FlatList
@@ -847,6 +916,7 @@ const PgAddressScreen = ({ navigation, route }) => {
               renderItem={({ item }) => (
                 <TouchableOpacity accessibilityRole="button"
                   style={styles.stateItem}
+                  accessibilityState={{ selected: addressForm.state === item }}
                   onPress={() => {
                     setAddressForm({ ...addressForm, state: item });
                     setShowStateDropdown(false);
@@ -873,20 +943,8 @@ const styles = StyleSheet.create({
   sectionHeader: { marginBottom: pgTheme.space.md },
   sectionTitle: { fontSize: pgTheme.type.body.fontSize, fontWeight: "500", color: C.textPri },
 
-  addBtn: {
-    alignSelf: "center",
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 7,
-    backgroundColor: pgTheme.colors.buyNowBg,
-    borderRadius: 22,
-    height: 42,
-    paddingHorizontal: 22,
-    marginTop: 20,
-    marginBottom: 20,
-  },
-  addBtnText: { fontSize: pgTheme.type.label.fontSize, fontWeight: "600", color: pgTheme.colors.buyNowInk, letterSpacing: 0.2 },
+  addBtn: { alignSelf: "center", marginVertical: pgTheme.space.lg },
+  addFace: { borderWidth: StyleSheet.hairlineWidth, paddingHorizontal: pgTheme.space.md },
 
   addressesList: { gap: pgTheme.space.md },
   addressCard: {
@@ -944,56 +1002,78 @@ const styles = StyleSheet.create({
     zIndex: 1000,
   },
   modalContent: {
+    width: "100%",
+    maxWidth: 560,
+    alignSelf: "center",
     backgroundColor: C.surface,
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
-    maxHeight: "90%",
-    paddingTop: pgTheme.space.lg,
+    maxHeight: "94%",
+    shadowColor: pgTheme.colors.shadow,
+    shadowOpacity: 0.16,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: -3 },
+    elevation: 5,
     zIndex: 1001,
   },
   modalHeader: {
     flexDirection: "row",
-    justifyContent: "space-between",
     alignItems: "center",
+    gap: pgTheme.space.sm,
     paddingHorizontal: pgTheme.space.lg,
-    paddingBottom: pgTheme.space.lg,
-    borderBottomWidth: 1,
+    paddingVertical: pgTheme.space.md,
+    borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: C.border,
   },
-  modalTitle: { fontSize: pgTheme.type.heading.fontSize, fontWeight: "600", color: C.textPri },
-  closeBtn: { padding: pgTheme.space.sm, marginRight: -8 },
-  modalScroll: { paddingHorizontal: pgTheme.space.lg, paddingVertical: pgTheme.space.lg, flexShrink: 1 },
+  modalTitle: { flex: 1, fontSize: pgTheme.type.priceLarge.fontSize, fontWeight: "700", color: C.textPri },
+  modalTitleIcon: { width: 36, height: 36, borderRadius: 12, backgroundColor: C.goldDim, alignItems: "center", justifyContent: "center" },
+  closeBtn: { width: 44, height: 44, borderRadius: 22, backgroundColor: pgTheme.colors.bgSubtle, alignItems: "center", justifyContent: "center" },
+  modalScroll: { flexShrink: 1 },
+  modalFields: { paddingHorizontal: pgTheme.space.lg, paddingVertical: pgTheme.space.md },
+  modalFooter: { paddingHorizontal: pgTheme.space.lg, paddingTop: pgTheme.space.sm, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: C.border },
 
-  fieldContainer: { marginBottom: pgTheme.space.lg },
+  fieldContainer: { marginBottom: pgTheme.space.md },
   fieldRow: { flexDirection: "row", gap: pgTheme.space.md },
-  fieldHalf: { flex: 1 },
+  fieldRowStacked: { flexDirection: "column", gap: 0 },
+  fieldHalf: { flex: 1, minWidth: 0 },
   fieldLabel: {
     fontSize: pgTheme.type.body.fontSize,
     fontWeight: "600",
     color: C.textSec,
-    marginBottom: pgTheme.space.sm,
+    marginBottom: pgTheme.space.xs,
   },
   fieldInput: {
     backgroundColor: C.surface,
     borderWidth: 1,
     borderColor: C.border,
     borderRadius: pgTheme.radius.md,
-    paddingHorizontal: 14,
-    paddingVertical: pgTheme.space.md,
+    paddingHorizontal: pgTheme.space.md,
+    paddingVertical: pgTheme.space.sm,
     fontSize: pgTheme.type.label.fontSize,
     color: C.textPri,
-    minHeight: 48,
+    minHeight: 44,
+    shadowColor: pgTheme.colors.shadow,
+    shadowOpacity: 0.06,
+    shadowRadius: 2,
+    shadowOffset: { width: 0, height: 1 },
+    elevation: 1,
   },
   fieldError: { borderColor: C.error },
   textArea: { minHeight: 80, textAlignVertical: "top" },
 
   errorText: { fontSize: pgTheme.type.small.fontSize, color: C.error, marginTop: pgTheme.space.xs },
-  infoText: { fontSize: pgTheme.type.small.fontSize, color: C.textSec, marginTop: pgTheme.space.xs, fontWeight: "500" },
+  infoText: { fontSize: pgTheme.type.small.fontSize, color: C.textSec, marginBottom: pgTheme.space.sm, fontWeight: "500" },
 
   typeSelector: { flexDirection: "row", gap: 10 },
   typeBtn: {
     flex: 1,
-    paddingVertical: 10,
+    minWidth: 0,
+    minHeight: 42,
+    flexDirection: "row",
+    gap: pgTheme.space.xs,
+    justifyContent: "center",
+    flexWrap: "wrap",
+    paddingVertical: pgTheme.space.sm,
     borderRadius: 10,
     borderWidth: 1,
     borderColor: C.border,
@@ -1004,59 +1084,62 @@ const styles = StyleSheet.create({
   typeBtnText: { fontSize: pgTheme.type.body.fontSize, fontWeight: "500", color: C.textSec },
   typeBtnTextActive: { color: C.textPri, fontWeight: "600" },
 
-  locationStatusRow: { flexDirection: "row", alignItems: "center", gap: 6, marginBottom: 10, marginTop: -4 },
-  locationStatusText: { fontSize: pgTheme.type.small.fontSize, color: C.textTer, fontWeight: "500" },
+  locationStatusRow: { flexDirection: "row", alignItems: "center", gap: pgTheme.space.xs },
+  locationStatusText: { flex: 1, fontSize: pgTheme.type.small.fontSize, color: C.textTer, fontWeight: "500" },
 
   gpsIntroText: {
-    fontSize: pgTheme.type.body.fontSize, color: C.textSec, fontWeight: "500",
-    textAlign: "center", marginBottom: 10,
+    fontSize: pgTheme.type.small.fontSize, color: C.textSec, marginTop: 2,
   },
+  gpsCopy: { flex: 1, minWidth: 0 },
   gpsBtn: {
-    flexDirection: "row", alignItems: "center", justifyContent: "center", gap: pgTheme.space.sm,
-    borderWidth: 1.5, borderColor: C.goldDimBorder, backgroundColor: C.goldDim,
-    borderRadius: pgTheme.radius.md, paddingVertical: 13, marginBottom: pgTheme.space.xs,
+    flexDirection: "row", alignItems: "center", gap: pgTheme.space.sm,
+    borderWidth: StyleSheet.hairlineWidth, borderColor: C.goldDimBorder, backgroundColor: C.goldDim,
+    borderRadius: pgTheme.radius.md, padding: pgTheme.space.md,
   },
   gpsBtnText: { fontSize: pgTheme.type.body.fontSize, fontWeight: "600", color: C.gold },
 
   orDivider: {
     flexDirection: "row", alignItems: "center", gap: 10,
-    marginTop: 18, marginBottom: 18,
+    marginVertical: pgTheme.space.md,
   },
   orDividerLine: { flex: 1, height: 1, backgroundColor: C.border },
   orDividerText: { fontSize: pgTheme.type.caption.fontSize, fontWeight: "600", color: C.textTer, letterSpacing: 0.5 },
 
-  confirmBtn: {
-    backgroundColor: pgTheme.colors.buyNowBg,
-    borderRadius: pgTheme.radius.md,
-    height: 46,
-    justifyContent: "center",
-    alignItems: "center",
-    marginBottom: 20,
+  confirmBtn: { alignSelf: "center" },
+  confirmFace: {
+    backgroundColor: pgTheme.colors.offerBg, borderColor: pgTheme.colors.primaryBorder,
+    borderWidth: StyleSheet.hairlineWidth, paddingHorizontal: pgTheme.space.md,
   },
-  confirmBtnDisabled: { backgroundColor: C.border },
-  confirmBtnText: { fontSize: pgTheme.type.label.fontSize, fontWeight: "600", color: pgTheme.colors.buyNowInk, letterSpacing: 0.2 },
 
   dropdownBtn: {
     backgroundColor: C.surface,
     borderWidth: 1,
     borderColor: C.border,
     borderRadius: pgTheme.radius.md,
-    paddingHorizontal: 14,
-    paddingVertical: pgTheme.space.md,
+    paddingHorizontal: pgTheme.space.md,
+    paddingVertical: pgTheme.space.sm,
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
-    minHeight: 48,
+    gap: pgTheme.space.xs,
+    minHeight: 44,
+    shadowColor: pgTheme.colors.shadow,
+    shadowOpacity: 0.06,
+    shadowRadius: 2,
+    shadowOffset: { width: 0, height: 1 },
+    elevation: 1,
   },
-  dropdownBtnText: { fontSize: pgTheme.type.label.fontSize, color: C.textPri, fontWeight: "500" },
+  dropdownBtnText: { flexShrink: 1, fontSize: pgTheme.type.label.fontSize, color: C.textPri, fontWeight: "500" },
   dropdownPlaceholder: { color: C.textTer },
   
   dropdownModal: {
+    width: "100%",
+    maxWidth: 560,
+    alignSelf: "center",
     backgroundColor: C.surface,
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
     maxHeight: "70%",
-    paddingTop: pgTheme.space.lg,
   },
   stateItem: {
     flexDirection: "row",
@@ -1070,6 +1153,7 @@ const styles = StyleSheet.create({
   stateItemText: { fontSize: pgTheme.type.label.fontSize, color: C.textPri, fontWeight: "500" },
   
   pincodeRow: { flexDirection: "row", alignItems: "center" },
+  pincodeSpinner: { position: "absolute", right: pgTheme.space.sm, zIndex: 2 },
   fieldInputAutoFilled: {
     backgroundColor: C.goldDim,
     borderColor: C.goldDimBorder,

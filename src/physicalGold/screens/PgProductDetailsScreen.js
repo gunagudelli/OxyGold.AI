@@ -26,7 +26,6 @@ import PgLayout from "../components/PgLayout";
 import PgLoader from "../components/PgLoader";
 import FadeSlideIn from "../components/FadeSlideIn";
 import GuestLoginSheet from "../components/GuestLoginSheet";
-import GstWaiverModal from "../components/GstWaiverModal";
 import PgActionButton from "../components/PgActionButton";
 import { showCartActionError } from "../utils/cartErrors";
 import { resolveImageUrl } from "../utils/resolveImageUrl";
@@ -39,7 +38,7 @@ import {
 import { performanceMonitor } from "../../utils/performanceMonitor";
 import { useApiCall } from "../../hooks/useApiCall";
 import { withPrice } from "../utils/productPrice";
-import { formatProductName } from "../utils/productCardContent";
+import { formatProductName, formatPurity } from "../utils/productCardContent";
 import { logger } from '../../utils/logger';
 
 
@@ -93,10 +92,10 @@ const SectionHeader = ({ title }) => (
 );
 
 // ─── Spec Row ─────────────────────────────────────────────────────────────────
-const SpecRow = ({ label, value, accent, last }) => (
-  <View style={[s.specRow, last && s.specLast]}>
+const SpecRow = ({ label, value, accent, last, total }) => (
+  <View style={[s.specRow, last && s.specLast, total && s.breakupTotalRow]}>
     <Text style={s.specLabel}>{label}</Text>
-    <Text style={[s.specVal, accent && s.specAccent]}>{value}</Text>
+    <Text style={[s.specVal, accent && s.specAccent, total && s.breakupTotalValue]}>{value}</Text>
   </View>
 );
 
@@ -131,7 +130,6 @@ const PgProductDetailsScreen = ({ navigation, route }) => {
     navigation.push("PgProductDetails", { productId: item.id, product: item });
   }, [navigation]);
   const [showGuestSheet, setShowGuestSheet] = useState(false);
-  const [showGstModal, setShowGstModal] = useState(false);
   const pendingActionRef = useRef(null); // 'cart' | 'buyNow'
 
   // Similar Products cards: same ADD → − qty + behaviour as Home.
@@ -268,28 +266,6 @@ const PgProductDetailsScreen = ({ navigation, route }) => {
     return () => { alive = false; };
   }, [productId]);
 
-  // "100% GST Paid by OxyGold.ai" popup — same rule as web: pops up shortly
-  // after the breakup loads whenever the variant has a real MRP discount
-  // and the backend reports a discount amount (the waived GST).
-  useEffect(() => {
-    const variantMrp = Number(selectedVariant?.mrp) || 0;
-    const variantPrice = Number(selectedVariant?.price) || 0;
-    const discountAmount = Number(priceBreakup?.discountAmount) || 0;
-    if (!priceBreakup || !(variantMrp > variantPrice) || discountAmount <= 0) {
-      setShowGstModal(false);
-      return;
-    }
-    if (showGuestSheet) return;
-    const timer = setTimeout(() => setShowGstModal(true), 600);
-    return () => clearTimeout(timer);
-    // showGuestSheet deliberately left out — closing the login sheet shouldn't
-    // re-trigger the popup.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [priceBreakup, selectedVariant?.id, selectedVariant?.mrp, selectedVariant?.price]);
-
-  // Only one RN Modal can be presented at a time on iOS — if the GST popup is
-  // up (or still fading out) the login sheet silently never appears. Close
-  // the GST popup first and give it time to dismiss before opening login.
   const handleSimilarAddToCart = async (similar, variant) => {
     if (!userId) {
       // Don't replay the main product's pending action after this login.
@@ -309,14 +285,7 @@ const PgProductDetailsScreen = ({ navigation, route }) => {
     }
   };
 
-  const openGuestSheet = () => {
-    if (!showGstModal) {
-      setShowGuestSheet(true);
-      return;
-    }
-    setShowGstModal(false);
-    setTimeout(() => setShowGuestSheet(true), 350);
-  };
+  const openGuestSheet = () => setShowGuestSheet(true);
 
   const switchView = setSelectedViewIdx;
 
@@ -519,9 +488,8 @@ const PgProductDetailsScreen = ({ navigation, route }) => {
   const mrp = selectedVariant?.mrp || price;
   const discount = mrp > price ? Math.round(((mrp - price) / mrp) * 100) : 0;
   const inStock = (selectedVariant?.stockQuantity ?? 0) > 0;
-  // GST waiver in the price breakup. Backend's discountAmount is the waived
-  // GST; if its totalAmount is still the undiscounted sum (price + GST +
-  // making), take the waiver off so Total matches what the user pays.
+  // Some price-breakdown responses return a total before the backend discount.
+  // Preserve the displayed payable amount when the discount has yet to be subtracted.
   const breakupWaiver = Number(priceBreakup?.discountAmount) || 0;
   const breakupGross =
     (Number(priceBreakup?.variantPrice) || 0) +
@@ -531,14 +499,12 @@ const PgProductDetailsScreen = ({ navigation, route }) => {
     breakupWaiver > 0 && Math.abs((Number(priceBreakup?.totalAmount) || 0) - breakupGross) < 1
       ? breakupGross - breakupWaiver
       : Number(priceBreakup?.totalAmount) || 0;
-  const isSilverProduct = [
-    product?.name,
-    route.params?.product?.categoryName,
-    route.params?.categoryName,
-    selectedVariant?.purity,
-  ].some((v) => /silver/i.test(String(v || "")));
 
   const currentView = availableViews[selectedViewIdx];
+  const metadata = [
+    selectedVariant?.weight ? `${selectedVariant.weight} g` : null,
+    formatPurity(selectedVariant?.purity),
+  ].filter(Boolean).join(" · ");
   const currentImageUrl = currentView
     ? productImages[currentView.key]
     : selectedVariant?.imageUrl || "";
@@ -669,10 +635,14 @@ const PgProductDetailsScreen = ({ navigation, route }) => {
                   </View>
                 )}
               </View>
+              {!!metadata && <Text style={s.productMetadata}>{metadata}</Text>}
             </View>
 
             {product.description ? (
-              <Text style={s.desc}>{product.description}</Text>
+              <View style={[s.card, s.descriptionCard]}>
+                <SectionHeader title="Product Description" />
+                <Text style={s.desc}>{product.description}</Text>
+              </View>
             ) : null}
 
             {/* ── Trust Icons Strip ── */}
@@ -864,19 +834,7 @@ const PgProductDetailsScreen = ({ navigation, route }) => {
                       value={`₹${fmt(priceBreakup.gstAmount)}`}
                     />
                     {breakupWaiver > 0 && (
-                      <TouchableOpacity
-                        style={s.specRow}
-                        onPress={() => setShowGstModal(true)}
-                        activeOpacity={0.7}
-                        accessibilityRole="button"
-                        accessibilityHint="Shows GST waiver details"
-                      >
-                        <View style={s.waiverLabelRow}>
-                          <Text style={s.waiverText}>OXYGOLD.AI GST Waiver</Text>
-                          <Ionicons name="information-circle-outline" size={13} color={C.green} />
-                        </View>
-                        <Text style={s.waiverText}>-₹{fmt(breakupWaiver)}</Text>
-                      </TouchableOpacity>
+                      <SpecRow label="Discount" value={`-?${fmt(breakupWaiver)}`} accent />
                     )}
                     {Number(priceBreakup.makingAmount) > 0 && (
                       <SpecRow
@@ -889,6 +847,7 @@ const PgProductDetailsScreen = ({ navigation, route }) => {
                       value={`₹${fmt(breakupTotal)}`}
                       accent
                       last
+                      total
                     />
                   </View>
                 ) : null}
@@ -904,6 +863,7 @@ const PgProductDetailsScreen = ({ navigation, route }) => {
               cartQtyMap={similarQtyMap}
               onChangeQty={changeSimilarQty}
               qtyBusyVariant={similarBusyVariant}
+              homeStyle
             />
 
             {/* ── AI Model Preview Button — hidden per request ── */}
@@ -999,6 +959,7 @@ const PgProductDetailsScreen = ({ navigation, route }) => {
               {/* Buy Now on the left, Add to Cart on the right. */}
               <PgActionButton
                 size="lg"
+                faceStyle={s.actionFace}
                 tone="checkout"
                 icon="bag-handle"
                 label="Buy Now"
@@ -1009,6 +970,7 @@ const PgProductDetailsScreen = ({ navigation, route }) => {
 
               <PgActionButton
                 size="lg"
+                faceStyle={s.actionFace}
                 variant="outline"
                 icon={cartQuantity > 0 ? "checkmark-circle-outline" : "cart-outline"}
                 label={cartQuantity > 0 ? `In Cart (${cartQuantity})` : "Add to Cart"}
@@ -1144,20 +1106,6 @@ const PgProductDetailsScreen = ({ navigation, route }) => {
         onSuccess={() => setShowGuestSheet(false)}
       />
 
-      <GstWaiverModal
-        visible={showGstModal}
-        onClose={() => setShowGstModal(false)}
-        isSilver={isSilverProduct}
-        gstPercentage={priceBreakup?.gstPercentage}
-        gstAmount={priceBreakup?.gstAmount}
-        waiverAmount={Number(priceBreakup?.discountAmount) || 0}
-        // Real making charges from the price breakup (web shows this too) —
-        // without it the popup always claimed "₹0 (FREE)" for silver.
-        makingCharges={Number(priceBreakup?.makingAmount) || 0}
-        basePrice={Number(priceBreakup?.variantPrice) || 0}
-        totalAmount={breakupGross}
-        finalAmount={breakupTotal}
-      />
     </PgLayout>
   );
 };
@@ -1169,20 +1117,25 @@ const s = StyleSheet.create({
 
   hero: {
     alignSelf: "center",
-    aspectRatio: 1.2,
+    aspectRatio: 1.12,
     backgroundColor: pgTheme.colors.bg,
     borderRadius: pgTheme.radius.lg,
-    borderWidth: 1,
+    borderWidth: StyleSheet.hairlineWidth,
     borderColor: pgTheme.colors.cardBorder,
     alignItems: "center",
     justifyContent: "center",
+    shadowColor: pgTheme.colors.shadow,
+    shadowOpacity: 0.11,
+    shadowRadius: 5,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 2,
   },
   heroImageWrap: {
     position: "absolute",
-    top: pgTheme.space.md,
-    left: pgTheme.space.md,
-    right: pgTheme.space.md,
-    bottom: pgTheme.space.md,
+    top: pgTheme.space.sm,
+    left: pgTheme.space.sm,
+    right: pgTheme.space.sm,
+    bottom: pgTheme.space.sm,
   },
 
   arrow: {
@@ -1215,6 +1168,11 @@ const s = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     zIndex: 5,
+    shadowColor: pgTheme.colors.shadow,
+    shadowOpacity: 0.13,
+    shadowRadius: 3,
+    shadowOffset: { width: 0, height: 1 },
+    elevation: 2,
   },
 
   // Dots
@@ -1262,14 +1220,16 @@ const s = StyleSheet.create({
   // ── Body ─────────────────────────────────────────────────────────────────
   body: { width: "100%", maxWidth: 592, alignSelf: "center", paddingHorizontal: pgTheme.layout.gutter, paddingTop: pgTheme.space.lg },
   name: {
-    fontSize: pgTheme.type.display.fontSize,
+    fontSize: pgTheme.type.priceLarge.fontSize,
     fontWeight: "700",
     color: C.navy,
-    lineHeight: 29,
+    lineHeight: 25,
     letterSpacing: -0.3,
     marginBottom: pgTheme.space.xs,
   },
-  desc: { fontSize: pgTheme.type.body.fontSize, color: C.navyLight, lineHeight: 21, marginBottom: pgTheme.space.lg },
+  desc: { fontSize: pgTheme.type.body.fontSize, color: C.navyLight, lineHeight: 21 },
+  productMetadata: { fontSize: pgTheme.type.small.fontSize, color: C.navyLight, marginTop: pgTheme.space.xs },
+  descriptionCard: { marginBottom: pgTheme.space.md },
 
   // ── Title + Price row ──────────────────────────────────────────────────────
   titleRow: {
@@ -1382,18 +1342,18 @@ const s = StyleSheet.create({
     borderColor: C.border,
     marginBottom: pgTheme.space.sm,
   },
-  disclosureCard: { padding: 0 },
+  disclosureCard: { padding: 0, marginBottom: pgTheme.space.md },
 
   // ── Section Header ────────────────────────────────────────────────────────
   secHead: {
     flexDirection: "row",
     alignItems: "center",
     gap: pgTheme.space.sm,
-    marginBottom: pgTheme.space.md,
+    marginBottom: pgTheme.space.sm,
   },
   secTitle: {
     fontSize: pgTheme.type.label.fontSize,
-    fontWeight: "500",
+    fontWeight: "700",
     color: C.navy,
   },
 
@@ -1463,17 +1423,17 @@ const s = StyleSheet.create({
   chipOosText: { fontSize: pgTheme.type.caption.fontSize, color: C.red, marginTop: 3, fontWeight: "600" },
 
   // ── Spec Rows ─────────────────────────────────────────────────────────────
-  waiverLabelRow: { flexDirection: "row", alignItems: "center", gap: pgTheme.space.xs },
-  waiverText: { fontSize: pgTheme.type.body.fontSize, fontWeight: "600", color: C.green },
   specRow: {
     flexDirection: "row",
     justifyContent: "space-between",
+    alignItems: "baseline",
+    gap: pgTheme.space.sm,
     paddingVertical: 9,
     borderBottomWidth: 1,
     borderBottomColor: C.divider,
   },
   specLast: { borderBottomWidth: 0, paddingBottom: 0 },
-  specLabel: { fontSize: pgTheme.type.body.fontSize, color: C.navyLight },
+  specLabel: { fontSize: pgTheme.type.body.fontSize, color: C.navyLight, flexShrink: 1 },
   specVal: {
     fontSize: pgTheme.type.body.fontSize,
     fontWeight: "600",
@@ -1482,6 +1442,8 @@ const s = StyleSheet.create({
     textAlign: "right",
   },
   specAccent: { color: C.gold },
+  breakupTotalRow: { paddingVertical: pgTheme.space.sm },
+  breakupTotalValue: { fontSize: pgTheme.type.heading.fontSize, fontWeight: "700", fontVariant: ["tabular-nums"] },
 
   // ── Cart Message ──────────────────────────────────────────────────────────
   cartMsg: { flexDirection: "row", alignItems: "center", borderRadius: pgTheme.radius.md, padding: pgTheme.space.md, marginBottom: pgTheme.space.sm, borderWidth: 1 },
@@ -1537,6 +1499,11 @@ const s = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: C.border,
     paddingBottom: pgTheme.space.md,
+    shadowColor: pgTheme.colors.shadow,
+    shadowOpacity: 0.10,
+    shadowRadius: 5,
+    shadowOffset: { width: 0, height: -2 },
+    elevation: 3,
   },
   footerPriceRow: {
     flexDirection: "row",
@@ -1563,6 +1530,15 @@ const s = StyleSheet.create({
     paddingHorizontal: pgTheme.layout.gutter,
     paddingTop: pgTheme.space.sm,
     gap: pgTheme.space.sm,
+  },
+  actionFace: {
+    minHeight: pgTheme.layout.cardActionHeight,
+    borderRadius: pgTheme.radius.md,
+    shadowColor: pgTheme.colors.shadow,
+    shadowOpacity: 0.13,
+    shadowRadius: 3,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 2,
   },
 
   outOfStockBtn: {

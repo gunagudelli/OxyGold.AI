@@ -5,7 +5,7 @@ import { colors, space, type } from "../theme";
 
 // Optional cart props give each card the same ADD → − qty + control as Home.
 const SimilarProducts = memo(({
-  products, onPress, onAddToCart, addingId, cartVariantIds, cartQtyMap, onChangeQty, qtyBusyVariant,
+  products, onPress, onAddToCart, addingId, cartVariantIds, cartQtyMap, onChangeQty, qtyBusyVariant, homeStyle,
 }) => {
   const [width, setWidth] = useState(0);
   // Show two full cards plus part of the third, so it is clear the row scrolls
@@ -18,10 +18,11 @@ const SimilarProducts = memo(({
         <Text accessibilityRole="header" style={styles.title}>Similar Products</Text>
         {products.length > 2 && <Text style={styles.hint}>Swipe for more →</Text>}
       </View>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.rail}>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={[styles.rail, homeStyle && styles.raisedRail]}>
         {products.map((product) => (
           <View key={product.id} style={{ width: cardWidth }}>
             <ProductCard
+              homeStyle={homeStyle}
               product={product}
               onPress={onPress}
               onAddToCart={onAddToCart}
@@ -44,6 +45,7 @@ const styles = StyleSheet.create({
   title: { ...type.title, color: colors.text },
   hint: { ...type.caption, color: colors.textMuted },
   rail: { gap: space.sm },
+  raisedRail: { padding: space.xs },
 });
 
 export default SimilarProducts;

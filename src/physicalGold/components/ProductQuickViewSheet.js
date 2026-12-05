@@ -11,7 +11,7 @@ import {
   ActivityIndicator,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
-import { getProductVariants, getProductImages, getVariantPriceBreakup } from "../api/physicalGoldApi";
+import { getProductVariants, getProductImages } from "../api/physicalGoldApi";
 import { resolveImageUrl } from "../utils/resolveImageUrl";
 import { getProductCardCopy } from "../utils/productCardContent";
 
@@ -25,7 +25,6 @@ const C = {
   line: pgTheme.colors.divider,
   gold: pgTheme.colors.brandGold,
   violet: pgTheme.colors.primary,
-  green: pgTheme.colors.success,
   accent: pgTheme.colors.primary,
 };
 const fmt = (n) => Number(n || 0).toLocaleString("en-IN", { maximumFractionDigits: 2 });
@@ -35,14 +34,13 @@ const fmt = (n) => Number(n || 0).toLocaleString("en-IN", { maximumFractionDigit
 // caller that still wants the old Buy Now button.
 const ProductQuickViewSheet = ({
   visible, product, onClose, onBuyNow, buyingNow, onViewFull,
-  onAddToCart, addingCart, cartVariantIds,
+  onAddToCart, addingCart, cartVariantIds, lightActions,
 }) => {
   const [loading, setLoading] = useState(false);
   const [variants, setVariants] = useState([]);
   const [selected, setSelected] = useState(null);
   const [imageUrl, setImageUrl] = useState(null);
   const [description, setDescription] = useState("");
-  const [breakup, setBreakup] = useState(null);
 
   const name = product?.productName || product?.name || "Product";
   const isSilver = [name, product?.categoryName, selected?.purity].some((v) => /silver/i.test(String(v || "")));
@@ -55,7 +53,6 @@ const ProductQuickViewSheet = ({
     setLoading(true);
     setVariants([]);
     setSelected(null);
-    setBreakup(null);
     setDescription(product?.description || "");
     setImageUrl(resolveImageUrl(product?.imageUrl || product?.image) || null);
 
@@ -94,21 +91,9 @@ const ProductQuickViewSheet = ({
     return () => { alive = false; };
   }, [visible, product?.id]);
 
-  // Price breakup for the selected weight — tells us whether GST is waived.
-  useEffect(() => {
-    if (!selected?.id) return;
-    let alive = true;
-    setBreakup(null);
-    getVariantPriceBreakup(selected.id)
-      .then((d) => alive && setBreakup(d || null))
-      .catch(() => {});
-    return () => { alive = false; };
-  }, [selected?.id]);
-
   const price = selected?.price || 0;
   const mrp = selected?.mrp || 0;
   const offPct = mrp > price && price > 0 ? Math.round(((mrp - price) / mrp) * 100) : 0;
-  const gstWaived = Number(breakup?.discountAmount) > 0;
   const outOfStock = selected?.stockQuantity === 0;
 
   return (
@@ -157,12 +142,6 @@ const ProductQuickViewSheet = ({
                   <Text style={s.price}>₹{fmt(price)}</Text>
                   {offPct > 0 && <Text style={s.mrp}>₹{fmt(mrp)}</Text>}
                 </View>
-                {gstWaived && (
-                  <View style={s.gstTag}>
-                    <Ionicons name="checkmark-circle" size={14} color={C.green} />
-                    <Text style={s.gstTagText}>GST FREE · Paid by OXYGOLD.AI</Text>
-                  </View>
-                )}
 
                 {/* Weight options */}
                 {variants.length > 1 && (
@@ -218,15 +197,15 @@ const ProductQuickViewSheet = ({
                 <TouchableOpacity accessibilityRole="button"
                   accessibilityLabel={label}
                   accessibilityState={{ disabled: !selected || outOfStock || !!busy, busy: !!busy }}
-                  style={[s.buyBtn, (!selected || outOfStock || busy) && s.buyBtnDisabled]}
+                  style={[s.buyBtn, lightActions && s.lightBuyBtn, (!selected || outOfStock || busy) && s.buyBtnDisabled]}
                   disabled={!selected || outOfStock || !!busy}
                   onPress={() => (useCart ? onAddToCart(product, variant) : onBuyNow?.(product, variant))}
                   activeOpacity={0.85}
                 >
                   {busy ? (
-                    <ActivityIndicator size="small" color={pgTheme.colors.buyNowInk} />
+                    <ActivityIndicator size="small" color={lightActions ? pgTheme.colors.goldInk : pgTheme.colors.buyNowInk} />
                   ) : (
-                    <Text style={s.buyBtnText}>{label}</Text>
+                    <Text style={[s.buyBtnText, lightActions && s.lightBuyInk]}>{label}</Text>
                   )}
                 </TouchableOpacity>
               );
@@ -287,18 +266,6 @@ const s = StyleSheet.create({
   priceRow: { flexDirection: "row", alignItems: "baseline", gap: pgTheme.space.sm, marginTop: 10 },
   price: { fontSize: pgTheme.type.priceLarge.fontSize, fontWeight: "700", color: C.navy },
   mrp: { fontSize: pgTheme.type.label.fontSize, color: C.grey, textDecorationLine: "line-through" },
-  gstTag: {
-    flexDirection: "row",
-    alignItems: "center",
-    alignSelf: "flex-start",
-    gap: 5,
-    marginTop: pgTheme.space.sm,
-    backgroundColor: pgTheme.colors.successTint,
-    borderRadius: pgTheme.radius.sm,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-  },
-  gstTagText: { fontSize: pgTheme.type.small.fontSize, fontWeight: "600", color: C.green },
   sectionLabel: { marginTop: pgTheme.space.lg, marginBottom: pgTheme.space.sm, fontSize: pgTheme.type.body.fontSize, fontWeight: "600", color: C.navy },
   chips: { flexDirection: "row", flexWrap: "wrap", gap: pgTheme.space.sm },
   chip: {
@@ -344,4 +311,6 @@ const s = StyleSheet.create({
   },
   buyBtnDisabled: { opacity: 0.5 },
   buyBtnText: { fontSize: pgTheme.type.label.fontSize, fontWeight: "600", color: pgTheme.colors.buyNowInk },
+  lightBuyBtn: { backgroundColor: pgTheme.colors.offerBg },
+  lightBuyInk: { color: pgTheme.colors.goldInk },
 });

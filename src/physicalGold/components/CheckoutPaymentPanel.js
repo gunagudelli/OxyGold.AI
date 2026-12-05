@@ -32,7 +32,11 @@ export default function CheckoutPaymentPanel({
               <Text style={[styles.payOptionText, selected && styles.payOptionTextSelected]}>
                 {opt.label}
               </Text>
-              {selected && <View style={styles.payOptionDot} />}
+              <Ionicons
+                name={selected ? "radio-button-on" : "radio-button-off"}
+                size={16}
+                color={selected ? pgTheme.colors.primary : pgTheme.colors.textMuted}
+              />
             </TouchableOpacity>
           );
         })}
@@ -49,7 +53,7 @@ export default function CheckoutPaymentPanel({
 
       <View style={[styles.footerBottomBar, { paddingBottom: pgTheme.space.md + insets.bottom }]}>
         <View style={{ flex: 1 }}>
-          <Text style={styles.footerPriceLabel}>Total Amount</Text>
+          <Text style={styles.footerPriceLabel}>Total payable</Text>
           <Text style={styles.footerPriceValue}>
             ₹{Number(payableAmount || 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
           </Text>
@@ -75,7 +79,10 @@ export default function CheckoutPaymentPanel({
           {checkoutLoading ? (
             <ActivityIndicator size="small" color={pgTheme.colors.onCheckoutCta} />
           ) : (
-            <Text style={styles.checkoutBtnText}>Place Order</Text>
+            <>
+              <Text style={styles.checkoutBtnText}>Place Order</Text>
+              <Ionicons name="arrow-forward" size={16} color={pgTheme.colors.onCheckoutCta} />
+            </>
           )}
         </TouchableOpacity>
       </View>
@@ -90,48 +97,41 @@ const styles = StyleSheet.create({
     borderTopColor: pgTheme.colors.border,
     borderTopLeftRadius: 18,
     borderTopRightRadius: 18,
+    shadowColor: pgTheme.colors.shadow,
+    shadowOpacity: 0.10,
+    shadowRadius: 5,
+    shadowOffset: { width: 0, height: -2 },
+    elevation: 3,
   },
   payHeaderText: {
     fontSize: pgTheme.type.body.fontSize,
-    fontWeight: "600",
+    fontWeight: "700",
     color: pgTheme.colors.text,
     paddingHorizontal: pgTheme.space.lg,
-    paddingTop: 14,
-    paddingBottom: 10,
-    borderBottomWidth: 1,
-    borderBottomColor: pgTheme.colors.bgSubtle,
+    paddingTop: pgTheme.space.md,
   },
   payOptionsRow: {
     flexDirection: "row",
     gap: 10,
     paddingHorizontal: pgTheme.space.lg,
-    paddingTop: pgTheme.space.md,
-    paddingBottom: 10,
+    paddingVertical: pgTheme.space.sm,
   },
   payOption: {
     flex: 1,
     flexDirection: "row",
     alignItems: "center",
-    justifyContent: "center",
-    gap: pgTheme.space.sm,
-    paddingVertical: pgTheme.space.md,
-    borderRadius: 10,
-    borderWidth: 1.5,
+    gap: pgTheme.space.xs,
+    minHeight: pgTheme.layout.cardActionHeight,
+    paddingHorizontal: pgTheme.space.sm,
+    paddingVertical: pgTheme.space.xs,
+    borderRadius: pgTheme.radius.md,
+    borderWidth: 1,
     borderColor: pgTheme.colors.border,
     backgroundColor: pgTheme.colors.bgSubtle,
   },
   payOptionSelected: { borderColor: pgTheme.colors.primary, backgroundColor: pgTheme.colors.primaryTint },
-  payOptionText: { fontSize: pgTheme.type.body.fontSize, fontWeight: "500", color: pgTheme.colors.textNeutral },
+  payOptionText: { flex: 1, fontSize: pgTheme.type.small.fontSize, fontWeight: "500", color: pgTheme.colors.textNeutral },
   payOptionTextSelected: { color: pgTheme.colors.primary, fontWeight: "600" },
-  payOptionDot: {
-    position: "absolute",
-    top: 6,
-    right: 6,
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    backgroundColor: pgTheme.colors.primary,
-  },
   payNote: {
     flexDirection: "row",
     alignItems: "center",
@@ -139,7 +139,7 @@ const styles = StyleSheet.create({
     marginHorizontal: pgTheme.space.lg,
     marginBottom: pgTheme.space.xs,
     paddingHorizontal: 10,
-    paddingVertical: pgTheme.space.sm,
+    paddingVertical: pgTheme.space.xs,
     borderRadius: pgTheme.radius.sm,
     backgroundColor: pgTheme.colors.primaryTint,
   },
@@ -151,23 +151,29 @@ const styles = StyleSheet.create({
     gap: pgTheme.space.md,
     flexWrap: "wrap",
     paddingHorizontal: pgTheme.space.lg,
-    paddingTop: pgTheme.space.md,
+    paddingTop: pgTheme.space.sm,
     marginTop: 6,
     borderTopWidth: 1,
     borderTopColor: pgTheme.colors.divider,
   },
   footerPriceLabel: { fontSize: pgTheme.type.small.fontSize, color: pgTheme.colors.textMuted, marginBottom: 1 },
-  footerPriceValue: { fontSize: pgTheme.type.priceLarge.fontSize, fontWeight: "700", color: pgTheme.colors.text, letterSpacing: -0.3 },
+  footerPriceValue: { fontSize: pgTheme.type.priceLarge.fontSize, fontWeight: "700", fontVariant: ["tabular-nums"], color: pgTheme.colors.text, letterSpacing: -0.3 },
   footerPriceSub: { fontSize: pgTheme.type.caption.fontSize, color: pgTheme.colors.primary, fontWeight: "500", marginTop: 2 },
   checkoutBtn: {
     minHeight: pgTheme.layout.touchTarget,
     backgroundColor: pgTheme.colors.checkoutCta,
-    overflow: "hidden",
-    borderRadius: pgTheme.radius.sm,
-    paddingHorizontal: 28,
+    borderRadius: pgTheme.radius.md,
+    paddingHorizontal: pgTheme.space.md,
+    flexDirection: "row",
+    gap: pgTheme.space.xs,
     minWidth: 150,
     justifyContent: "center",
     alignItems: "center",
+    shadowColor: pgTheme.colors.shadow,
+    shadowOpacity: 0.13,
+    shadowRadius: 3,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 2,
   },
   checkoutBtnDisabled: { backgroundColor: pgTheme.colors.textDisabled },
   checkoutBtnText: {

@@ -37,7 +37,6 @@ import {
   getProductImages,
 } from "../api/physicalGoldApi";
 import { resolveImageUrl } from "../utils/resolveImageUrl";
-import GstWaiverModal from "../components/GstWaiverModal";
 import CouponsSheet from "../components/CouponsSheet";
 import BillDetailsCard from "../components/BillDetailsCard";
 import { makingChargesPercent } from "../utils/makingCharges";
@@ -126,7 +125,7 @@ const getCheckoutItemDetails = (item) => {
 const PgCheckoutScreen = ({ navigation, route }) => {
   const userId = useSelector(selectUserId);
   const accessToken = useSelector(selectAccessToken);
-  const { cartTotal: routeCartTotal, cartItems: routeCartItems, cartHandling: routeCartHandling, showGstPopup } = route?.params || {};
+  const { cartTotal: routeCartTotal, cartItems: routeCartItems, cartHandling: routeCartHandling } = route?.params || {};
 
   const [loading, setLoading] = useState(true);
   const [checkoutLoading, setCheckoutLoading] = useState(false);
@@ -152,7 +151,6 @@ const PgCheckoutScreen = ({ navigation, route }) => {
   const [cartMaking, setCartMaking] = useState(0);
   const [cartHandling, setCartHandling] = useState(routeCartHandling ?? null);
   const [cartDiscount, setCartDiscount] = useState(0);
-  const [cartDiscountPct, setCartDiscountPct] = useState(0);
 
   const {
     availableCoupons, couponsLoading, appliedCoupon, applyingCouponCode, couponError, setCouponError,
@@ -160,12 +158,6 @@ const PgCheckoutScreen = ({ navigation, route }) => {
     loadCoupons, handleApplyCoupon, handleRemoveCoupon,
   } = useCheckoutCoupons({ userId, cartTotal, cartSubtotal });
 
-  // "100% GST Paid by OXYGOLD.AI" popup. Auto-shown only when the user came
-  // straight from Home's Buy Now (showGstPopup) — they skipped the Cart, which
-  // is where it normally pops up, so it isn't shown twice. Tapping the GST
-  // row still opens it any time.
-  const [showGstModal, setShowGstModal] = useState(false);
-  const gstModalShownRef = useRef(false);
   const [cartItemImages, setCartItemImages] = useState({});
   const [cartUpdating, setCartUpdating] = useState({});
 
@@ -193,23 +185,6 @@ const PgCheckoutScreen = ({ navigation, route }) => {
     });
     return () => { active = false; };
   }, [cartItems]);
-
-  useEffect(() => {
-    if (cartDiscount <= 0 || cartItems.length === 0) {
-      setShowGstModal(false);
-      return;
-    }
-    if (!showGstPopup || gstModalShownRef.current || loading) return;
-    const timer = setTimeout(() => {
-      setShowGstModal(true);
-      gstModalShownRef.current = true;
-    }, 600);
-    return () => clearTimeout(timer);
-  }, [cartDiscount, cartItems.length, loading, showGstPopup]);
-
-  const isSilverCart = cartItems.some(
-    (item) => /silver/i.test(String(item?.productName || "")) || /silver/i.test(String(item?.purity || "")),
-  );
 
   useFocusEffect(
     useCallback(() => {
@@ -252,7 +227,6 @@ const PgCheckoutScreen = ({ navigation, route }) => {
     setCartMaking(cart?.totalMakingCharges || 0);
     setCartHandling(cart?.totalHandlingCharges ?? null);
     setCartDiscount(cart?.totalDiscountAmount || 0);
-    setCartDiscountPct(cart?.totalDiscountPercentage || 0);
     setDeliveryFee(cart?.deliveryFee || 0);
     setDeliveryDistanceKm(cart?.deliveryDistanceKm ?? null);
     setRatePerKm(cart?.ratePerKm ?? null);
@@ -658,12 +632,14 @@ const PgCheckoutScreen = ({ navigation, route }) => {
             <View style={styles.cardHeaderRow}>
               <SectionHeader title="DELIVERY ADDRESS" />
               <TouchableOpacity accessibilityRole="button"
+                style={styles.manageButton}
                 onPress={() =>
                   navigation.navigate("PgAddress", { userId, returnTo: "PgCheckout" })
                 }
                 hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
               >
-                <Text style={styles.manageText}>+ Manage</Text>
+                <Text style={styles.manageText}>Manage</Text>
+                <Ionicons name="chevron-forward" size={14} color={C.navyMid} />
               </TouchableOpacity>
             </View>
 
@@ -705,22 +681,24 @@ const PgCheckoutScreen = ({ navigation, route }) => {
                       }}
                       activeOpacity={0.8}
                       disabled={!showAllAddresses}
+                      accessibilityState={showAllAddresses ? { selected } : undefined}
                     >
-                      {showAllAddresses ? (
+                      <View style={styles.addressIcon}>
+                        {showAllAddresses ? (
                         <Ionicons
                           name={selected ? "radio-button-on" : "radio-button-off"}
                           size={18}
                           color={selected ? C.gold : C.navyLight}
-                          style={{ marginTop: 1 }}
                         />
-                      ) : (
-                        <Ionicons name="location" size={16} color={C.gold} style={{ marginTop: 1 }} />
-                      )}
+                        ) : (
+                          <Ionicons name="location" size={16} color={C.gold} />
+                        )}
+                      </View>
                       <View style={{ flex: 1 }}>
                         <Text style={styles.addrType}>
                           {[addr.type || "Address", addr.pinCode].filter(Boolean).join(" · ")}
                         </Text>
-                        <Text style={styles.addrLine} numberOfLines={1}>
+                        <Text style={styles.addrLine}>
                           {line}
                         </Text>
                       </View>
@@ -731,6 +709,7 @@ const PgCheckoutScreen = ({ navigation, route }) => {
                 {addresses.length > 1 && (
                   <TouchableOpacity accessibilityRole="button"
                     style={styles.changeAddrBtn}
+                    accessibilityState={{ expanded: showAllAddresses }}
                     onPress={() => setShowAllAddresses(!showAllAddresses)}
                     hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
                   >
@@ -771,12 +750,13 @@ const PgCheckoutScreen = ({ navigation, route }) => {
                         )}
                       </View>
                       <View style={styles.checkoutProductInfo}>
-                        <Text style={styles.checkoutProductName} numberOfLines={2}>
+                        <Text style={styles.checkoutProductName} numberOfLines={3}>
                           {getCheckoutItemName(item)}
                         </Text>
                         {!!details && <Text style={styles.checkoutProductDetails}>{details}</Text>}
                         <View style={styles.checkoutQtyPriceRow}>
                           <PgQtyStepper
+                            raised
                             qty={quantity}
                             loading={busy}
                             onIncrement={() => updateCheckoutItem(item, "increment")}
@@ -882,6 +862,8 @@ const PgCheckoutScreen = ({ navigation, route }) => {
           {/* ── Bill details — same shared card as the Cart ── */}
           <View style={styles.billWrap}>
             <BillDetailsCard
+              checkout
+              style={styles.billCard}
               itemCount={cartItems?.length || 0}
               subtotal={cartSubtotal}
               making={cartMaking}
@@ -895,7 +877,6 @@ const PgCheckoutScreen = ({ navigation, route }) => {
               couponCode={appliedCoupon?.couponCode}
               couponDiscount={couponDiscount}
               total={payableAmount}
-              onDiscountPress={() => setShowGstModal(true)}
             />
           </View>
         </ScrollView>
@@ -928,16 +909,6 @@ const PgCheckoutScreen = ({ navigation, route }) => {
         onApply={handleApplyCoupon}
         onRemove={handleRemoveCoupon}
       />
-      <GstWaiverModal
-        visible={showGstModal}
-        onClose={() => setShowGstModal(false)}
-        isSilver={isSilverCart}
-        gstPercentage={cartDiscountPct}
-        gstAmount={cartGst}
-        waiverAmount={cartDiscount}
-        makingCharges={cartMaking}
-        basePrice={cartSubtotal}
-      />
     </PgLayout>
   );
 };
@@ -945,41 +916,45 @@ const PgCheckoutScreen = ({ navigation, route }) => {
 // ─── Styles ───────────────────────────────────────────────────────────────────
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: PAGE_BG },
-  scrollContent: { paddingTop: pgTheme.space.md, paddingBottom: pgTheme.space.lg },
+  scrollContent: { paddingTop: pgTheme.space.lg, paddingBottom: pgTheme.space.lg },
 
   // ── Section Header (same as PgCartScreen) ──
   sectionHeader: {
-    marginBottom: 10,
+    marginBottom: pgTheme.space.sm,
   },
   sectionTitle: {
-    fontSize: pgTheme.type.label.fontSize,
-    fontWeight: "600",
+    fontSize: pgTheme.type.title.fontSize,
+    fontWeight: "700",
     color: C.navy,
   },
 
   // ── Cards ──
-  // Flat section — full width, no box; a grey band separates sections.
-  // White rounded card on the light grey page (same look as Cart / Orders).
   card: {
     marginHorizontal: pgTheme.layout.gutter,
     marginBottom: pgTheme.space.md,
     paddingHorizontal: pgTheme.space.lg,
-    paddingVertical: 14,
+    paddingVertical: pgTheme.space.md,
     backgroundColor: pgTheme.colors.bg,
     borderRadius: pgTheme.radius.lg,
-    borderWidth: 1,
+    borderWidth: StyleSheet.hairlineWidth,
     borderColor: pgTheme.colors.divider,
+    shadowColor: pgTheme.colors.shadow,
+    shadowOpacity: 0.11,
+    shadowRadius: 5,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 2,
   },
   cardHeaderRow: {
     flexDirection: "row",
     justifyContent: "space-between",
-    alignItems: "center",
+    alignItems: "baseline",
+    gap: pgTheme.space.sm,
   },
+  manageButton: { flexDirection: "row", alignItems: "center", gap: pgTheme.space.xs, paddingVertical: pgTheme.space.sm },
   manageText: {
     fontSize: pgTheme.type.small.fontSize,
     fontWeight: "600",
     color: C.navyMid,
-    marginBottom: pgTheme.space.sm,
   },
 
   // ── Warning box ──
@@ -1008,9 +983,9 @@ const styles = StyleSheet.create({
   itemDivider: { height: StyleSheet.hairlineWidth, backgroundColor: C.divider },
 
   // ── Item rows — same look as the Cart's item rows ──
-  checkoutProductRow: { flexDirection: "row", alignItems: "flex-start", gap: pgTheme.space.sm, paddingVertical: pgTheme.space.sm },
+  checkoutProductRow: { flexDirection: "row", alignItems: "center", gap: pgTheme.space.md, paddingVertical: pgTheme.space.sm },
   checkoutProductImageBox: {
-    width: 64,
+    width: 72,
     aspectRatio: 1,
     flexShrink: 0,
     borderRadius: pgTheme.radius.md,
@@ -1019,9 +994,9 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     alignItems: "center",
   },
-  checkoutProductImage: { width: "100%", height: "100%" },
-  checkoutProductInfo: { flex: 1, minWidth: 0, gap: 2 },
-  checkoutProductName: { fontSize: pgTheme.type.body.fontSize, fontWeight: "600", color: C.navy },
+  checkoutProductImage: { position: "absolute", top: 4, right: 4, bottom: 4, left: 4 },
+  checkoutProductInfo: { flex: 1, minWidth: 0, gap: pgTheme.space.xs },
+  checkoutProductName: { fontSize: pgTheme.type.body.fontSize, lineHeight: 19, fontWeight: "700", color: C.navy },
   checkoutProductDetails: { fontSize: pgTheme.type.caption.fontSize, color: C.navyLight },
   checkoutQtyPriceRow: {
     flexDirection: "row",
@@ -1031,7 +1006,7 @@ const styles = StyleSheet.create({
     rowGap: pgTheme.space.xs,
   },
   checkoutProductQuantity: { fontSize: pgTheme.type.label.fontSize, fontWeight: "500", color: C.navy, minWidth: 18, textAlign: "center" },
-  checkoutProductPrice: { flexGrow: 1, maxWidth: "100%", textAlign: "right", fontSize: pgTheme.type.price.fontSize, fontWeight: "600", color: C.navy },
+  checkoutProductPrice: { flexGrow: 1, maxWidth: "100%", textAlign: "right", fontSize: pgTheme.type.title.fontSize, fontWeight: "700", fontVariant: ["tabular-nums"], color: C.navy },
   checkoutProductActions: { flexDirection: "row", alignItems: "center", gap: 10 },
   quantityAction: {
     width: 28,
@@ -1139,12 +1114,13 @@ const styles = StyleSheet.create({
   couponTitleRow: { flexDirection: "row", alignItems: "center", gap: 6 },
   couponTitle: { fontSize: pgTheme.type.label.fontSize, fontWeight: "600", color: C.navy },
   // Compact delivery address
-  addrRow: { flexDirection: "row", alignItems: "flex-start", gap: pgTheme.space.sm, paddingVertical: 2 },
-  addrRowSelected: { backgroundColor: pgTheme.colors.primaryTint, borderRadius: 10, marginHorizontal: -8, paddingHorizontal: pgTheme.space.sm },
+  addrRow: { flexDirection: "row", alignItems: "flex-start", gap: pgTheme.space.sm, padding: pgTheme.space.sm, borderRadius: pgTheme.radius.md },
+  addrRowSelected: { backgroundColor: pgTheme.colors.primaryTint },
+  addressIcon: { width: 32, height: 32, borderRadius: 16, backgroundColor: pgTheme.colors.bgSubtle, alignItems: "center", justifyContent: "center" },
   addrType: { fontSize: pgTheme.type.body.fontSize, fontWeight: "700", color: pgTheme.colors.text },
   addrLine: { fontSize: pgTheme.type.body.fontSize, color: pgTheme.colors.text, lineHeight: 18, marginTop: 1 },
   addrPin: { fontSize: pgTheme.type.caption.fontSize, color: C.navyLight, marginTop: 2 },
-  changeAddrBtn: { flexDirection: "row", alignItems: "center", alignSelf: "flex-start", gap: pgTheme.space.xs, marginTop: 6 },
+  changeAddrBtn: { flexDirection: "row", alignItems: "center", alignSelf: "flex-start", gap: pgTheme.space.xs, minHeight: 40, paddingHorizontal: pgTheme.space.sm },
   changeAddrText: { fontSize: pgTheme.type.small.fontSize, fontWeight: "600", color: C.gold },
   couponViewAll: { fontSize: pgTheme.type.body.fontSize, fontWeight: "600", color: C.gold },
   couponInputRow: { flexDirection: "row", alignItems: "center", gap: pgTheme.space.sm },
@@ -1212,6 +1188,15 @@ const styles = StyleSheet.create({
   },
 
   billWrap: { paddingTop: 0, paddingBottom: 6 },
+  billCard: {
+    marginHorizontal: pgTheme.layout.gutter,
+    borderWidth: StyleSheet.hairlineWidth,
+    shadowColor: pgTheme.colors.shadow,
+    shadowOpacity: 0.11,
+    shadowRadius: 5,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 2,
+  },
 
   // ── Summary Card (matches PgCartScreen summaryCard) ──
   summaryCard: {

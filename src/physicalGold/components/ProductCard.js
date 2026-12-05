@@ -16,7 +16,7 @@ const imageUriCache = new Map();
 function ProductCard({
   product, onPress, isInWishlist, onWishlistToggle, onAddToCart, addingCart,
   cartVariantIds, cartQtyMap, onChangeQty, qtyBusyVariant, onBuyNow, buyingNow,
-  onViewDetails, joined,
+  onViewDetails, joined, homeStyle, lightActions,
 }) {
   const productId = product?.id;
   const embeddedVariant = product?.variants?.[0];
@@ -70,6 +70,8 @@ function ProductCard({
   if (onAddToCart) {
     mediaAction = (
       <CardAddControl
+        homeStyle={homeStyle}
+        lightActions={lightActions}
         name={name}
         outOfStock={outOfStock}
         disabled={!variantId}
@@ -103,6 +105,7 @@ function ProductCard({
       offer={offer}
       status={outOfStock ? "Out of stock" : undefined}
       mediaAction={mediaAction}
+      homeStyle={homeStyle}
       joined={joined}
     >
       {action}

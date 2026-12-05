@@ -63,7 +63,7 @@ import { keyExtractor } from "../../utils/flatListOptimizations";
 
 
 const CELL_GAP = 12; // gap between product cards
-const HOME_HEADER = pgTheme.colors.chrome;
+const HOME_HEADER = pgTheme.colors.chromeSoft;
 
 const BrandBanner = memo(({ onPress }) => {
   const { width } = useWindowDimensions();
@@ -260,6 +260,7 @@ const SectionHeader = memo(({ title, eyebrow, count, onViewAll, onBack, showBack
 
 // ─── Main Component ───────────────────────────────────────────────────────────
 const PgHomeScreen = ({ navigation, route }) => {
+  const isHomeRoute = route?.name === "PgHome";
   const productColumns = useGridColumns(); // 2 phones · 3 small tablets · 4 large tablets
   const productCell = { width: `${100 / productColumns}%` };
   // Separate little cards with a small, even gap (CELL_GAP) between them.
@@ -528,7 +529,6 @@ const PgHomeScreen = ({ navigation, route }) => {
         navigation.navigate("PgCheckout", {
           cartTotal: cart?.totalPayableAmount || 0,
           cartItems,
-          showGstPopup: true, // skipped the Cart, so Checkout shows the GST popup
         });
       } catch (e) {
         showCartActionError(e, navigation);
@@ -1008,6 +1008,38 @@ const PgHomeScreen = ({ navigation, route }) => {
     </View>
   );
 
+  const renderCategoryStrip = (items, onSelect, onHome = false) => (
+    <ScrollView
+      horizontal
+      showsHorizontalScrollIndicator={false}
+      keyboardShouldPersistTaps={onHome ? "handled" : undefined}
+      contentContainerStyle={onHome ? styles.homeCategoryRow : styles.searchCatScroll}
+    >
+      {items.map((cat) => (
+        <TouchableOpacity
+          accessibilityRole="button"
+          key={cat.id}
+          style={onHome ? styles.homeCategoryItem : styles.searchCatItem}
+          onPress={() => onSelect(cat)}
+          activeOpacity={0.75}
+        >
+          <View style={onHome ? styles.homeCategoryImage : styles.searchCatImgWrap}>
+            <LazyImage
+              uri={categoryImages[cat.id]}
+              style={onHome ? styles.homeCategoryThumbnail : styles.searchCatImg}
+              resizeMode={onHome ? "contain" : "cover"}
+              fallbackText={cat.name}
+            />
+          </View>
+          <Text style={onHome ? styles.homeCategoryLabel : styles.searchCatLabel} numberOfLines={2}>
+            {cat.name}
+          </Text>
+          {onHome && <Ionicons name="chevron-forward" size={14} color={pgTheme.colors.goldInk} />}
+        </TouchableOpacity>
+      ))}
+    </ScrollView>
+  );
+
   const renderSearchResults = () => {
     if (isSearchActive && searchResponse?.term !== searchTerm) {
       return <PgLoader label="Searching…" fullscreen={false} />;
@@ -1043,34 +1075,10 @@ const PgHomeScreen = ({ navigation, route }) => {
         {rCats.length > 0 && (
           <View>
             <Text style={styles.searchGroupLabel}>Categories</Text>
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.searchCatScroll}
-            >
-              {rCats.map((cat) => (
-                <TouchableOpacity accessibilityRole="button"
-                  key={cat.id}
-                  style={styles.searchCatItem}
-                  onPress={() => {
-                    clearSearch();
-                    handleCategoryPress(cat);
-                  }}
-                  activeOpacity={0.75}
-                >
-                  <View style={styles.searchCatImgWrap}>
-                    <LazyImage
-                      uri={categoryImages[cat.id]}
-                      style={styles.searchCatImg}
-                      fallbackText={cat.name}
-                    />
-                  </View>
-                  <Text style={styles.searchCatLabel} numberOfLines={2}>
-                    {cat.name}
-                  </Text>
-                </TouchableOpacity>
-              ))}
-            </ScrollView>
+            {renderCategoryStrip(rCats, (cat) => {
+              clearSearch();
+              handleCategoryPress(cat);
+            })}
           </View>
         )}
         {rProds.length > 0 && (
@@ -1082,6 +1090,8 @@ const PgHomeScreen = ({ navigation, route }) => {
               {rProds.map((item) => (
                 <View key={item.id} style={joinedCell()}>
                   <ProductCard
+                    homeStyle={isHomeRoute}
+                    lightActions={isHomeRoute}
                     product={item}
                     isInWishlist={!!wishlistMap[String(item?.id)]}
                     onWishlistToggle={handleWishlistToggle}
@@ -1189,6 +1199,7 @@ const PgHomeScreen = ({ navigation, route }) => {
 
             >
               <ProductCard
+                homeStyle={isCategoryScreen}
                 product={item}
                 isInWishlist={!!wishlistMap[String(item?.id)]}
                 onWishlistToggle={handleWishlistToggle}
@@ -1259,6 +1270,7 @@ const PgHomeScreen = ({ navigation, route }) => {
       onBack={searchMode ? clearSearch : handleBackToCategories}
       onSearchPress={showHome ? () => setHomeSearchOpen(true) : undefined}
       contentBg={pgTheme.colors.background}
+      headerBg={isHomeRoute ? HOME_HEADER : undefined}
       hideBottomBar={homeSearchOpen}
       hideCart
       compactHeader={showHome}
@@ -1281,18 +1293,24 @@ const PgHomeScreen = ({ navigation, route }) => {
             activeOpacity={0.7}
             onPress={() => navigation.navigate("PgAddress")}
           >
-            <Ionicons name="location" size={14} color={showHome ? pgTheme.colors.goldInk : pgTheme.colors.metallicGold} />
             {showHome ? (
-              <Text style={styles.homeLocationLine} numberOfLines={1}>
-                <Text style={styles.locationLabel}>Deliver to </Text>
-                <Text style={styles.locationValue}>
+              <View style={styles.homeLocationIcon}>
+                <Ionicons name="location" size={16} color={pgTheme.colors.goldInk} />
+              </View>
+            ) : (
+              <Ionicons name="location" size={14} color={pgTheme.colors.metallicGold} />
+            )}
+            {showHome ? (
+              <View style={styles.locationTextWrap}>
+                <Text style={styles.locationLabel}>Deliver to</Text>
+                <Text style={styles.locationValue} numberOfLines={1}>
                   {deliveryAddress
                     ? `${addressType}${shortAddress || pinCode ? " · " : ""}${[shortAddress, pinCode].filter(Boolean).join(", ")}`
                     : addressLoading
                       ? "Loading address…"
                       : "Add a delivery address"}
                 </Text>
-              </Text>
+              </View>
             ) : (
               <Text style={styles.locationLine} numberOfLines={1}>
                 <Text style={styles.locationLabel}>Deliver to </Text>
@@ -1388,6 +1406,13 @@ const PgHomeScreen = ({ navigation, route }) => {
                   onPress={() => scrollViewRef.current?.scrollTo({ y: productsOffset.current, animated: true })}
                 />
 
+                {isHomeRoute && shopCategories.length > 0 && (
+                  <View style={styles.homeSection}>
+                    <SectionHeader title="Categories" />
+                    {renderCategoryStrip(shopCategories, handleCategoryPress, true)}
+                  </View>
+                )}
+
                 {/* Products come from the Gold/Silver categories — if those
                     can't load, offer a retry instead of an empty screen. */}
                 {!loading.categories && !shopCategories.length && (
@@ -1432,6 +1457,7 @@ const PgHomeScreen = ({ navigation, route }) => {
                         {metalOptions.length > 2 && (
                           <FilterChips
                             accessibilityLabel="Metal"
+                            light={isHomeRoute}
                             options={metalOptions}
                             selected={homeMetal}
                             onSelect={onSelectMetal}
@@ -1440,6 +1466,7 @@ const PgHomeScreen = ({ navigation, route }) => {
                         {weightValues.length > 1 && (
                           <FilterChips
                             accessibilityLabel="Weight"
+                            light={isHomeRoute}
                             options={weightOptions}
                             selected={activeWeight ?? "any"}
                             onSelect={onSelectWeight}
@@ -1456,6 +1483,8 @@ const PgHomeScreen = ({ navigation, route }) => {
                         {visibleHomeItems.map(({ product: item }, index) => (
                           <View key={item?.id} style={joinedCell(index, visibleHomeItems.length)}>
                             <ProductCard
+                              homeStyle={isHomeRoute}
+                              lightActions={isHomeRoute}
                               product={item}
                               isInWishlist={!!wishlistMap[String(item?.id)]}
                               onWishlistToggle={handleWishlistToggle}
@@ -1530,6 +1559,7 @@ const PgHomeScreen = ({ navigation, route }) => {
     </PgLayout>
 
     <ProductQuickViewSheet
+      lightActions={isHomeRoute}
       visible={!!quickViewProduct}
       product={quickViewProduct}
       onClose={closeQuickView}
@@ -1539,6 +1569,7 @@ const PgHomeScreen = ({ navigation, route }) => {
     />
 
     <GuestLoginSheet
+      lightActions={isHomeRoute}
       visible={showGuestSheet}
       onClose={() => {
         setShowGuestSheet(false);
@@ -1555,7 +1586,7 @@ const styles = StyleSheet.create({
   scrollFlex: { flex: 1, backgroundColor: pgTheme.colors.background },
   searchScroll: { backgroundColor: pgTheme.colors.bg },
   scrollContent: { paddingBottom: pgTheme.space.lg, backgroundColor: pgTheme.colors.background },
-  homeScrollContent: { paddingBottom: 20, paddingTop: pgTheme.space.sm },
+  homeScrollContent: { paddingBottom: 20, paddingTop: pgTheme.space.md },
   footerFlush: { paddingBottom: 0 },
 
   combinedTopBar: {
@@ -1567,7 +1598,14 @@ const styles = StyleSheet.create({
     zIndex: 2,
   },
   homeTopBar: { backgroundColor: pgTheme.colors.bgSubtle, paddingTop: 0, paddingBottom: 0 },
-  homeTopBarScrolled: { borderBottomColor: pgTheme.colors.border },
+  homeTopBarScrolled: {
+    borderBottomColor: pgTheme.colors.border,
+    shadowColor: pgTheme.colors.shadow,
+    shadowOpacity: 0.08,
+    shadowRadius: 4,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 2,
+  },
   combinedTopBarRaised: {
     zIndex: 2,
   },
@@ -1580,9 +1618,16 @@ const styles = StyleSheet.create({
     paddingVertical: 2,
     minHeight: 30,
   },
-  homeLocationBar: { minHeight: 36, paddingHorizontal: 0, paddingVertical: pgTheme.space.xs },
+  homeLocationBar: { minHeight: 48, paddingHorizontal: 0, paddingVertical: pgTheme.space.xs },
+  homeLocationIcon: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    backgroundColor: pgTheme.colors.primaryTint,
+    alignItems: "center",
+    justifyContent: "center",
+  },
   locationTextWrap: { flex: 1, minWidth: 0 },
-  homeLocationLine: { flex: 1, fontSize: 13, lineHeight: 17 },
   locationSummary: { fontSize: pgTheme.type.small.fontSize, lineHeight: 16, color: pgTheme.colors.onChromeMuted },
   locationLine: { flex: 1, fontSize: pgTheme.type.body.fontSize },
   locationLabel: {
@@ -1685,7 +1730,33 @@ const styles = StyleSheet.create({
     textAlign: "center",
   },
 
-  homeSection: { marginTop: pgTheme.space.xxl },
+  homeSection: { marginTop: pgTheme.space.xl },
+  homeCategoryRow: {
+    paddingHorizontal: pgTheme.layout.gutter,
+    paddingBottom: pgTheme.space.xs,
+    gap: pgTheme.space.sm,
+  },
+  homeCategoryItem: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: pgTheme.space.sm,
+    minHeight: pgTheme.layout.touchTarget,
+    maxWidth: 186,
+    padding: pgTheme.space.sm,
+    paddingEnd: pgTheme.space.md,
+    backgroundColor: pgTheme.colors.bg,
+    borderRadius: pgTheme.radius.md,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: pgTheme.colors.cardBorder,
+    shadowColor: pgTheme.colors.shadow,
+    shadowOpacity: 0.08,
+    shadowRadius: 3,
+    shadowOffset: { width: 0, height: 1 },
+    elevation: 1,
+  },
+  homeCategoryImage: { borderRadius: pgTheme.radius.sm, overflow: "hidden" },
+  homeCategoryThumbnail: { width: 34, height: 34 },
+  homeCategoryLabel: { flexShrink: 1, fontSize: 13, fontWeight: "600", color: C.textPrimary },
   homeCollectionGrid: { marginBottom: 0, paddingHorizontal: pgTheme.layout.gutter - pgTheme.space.xs },
   homeFilters: {
     marginHorizontal: pgTheme.layout.gutter,
@@ -1712,11 +1783,16 @@ const styles = StyleSheet.create({
   brandBanner: {
     backgroundColor: pgTheme.colors.chrome,
     marginHorizontal: pgTheme.layout.gutter,
-    marginTop: pgTheme.space.md,
+    marginTop: pgTheme.space.lg,
     minHeight: 152,
     borderRadius: pgTheme.radius.lg,
     flexDirection: "row",
     alignItems: "center",
+    shadowColor: pgTheme.colors.shadow,
+    shadowOpacity: 0.13,
+    shadowRadius: 7,
+    shadowOffset: { width: 0, height: 3 },
+    elevation: 3,
   },
   brandBannerPressed: { opacity: 0.92 },
   brandText: { flex: 1, paddingStart: pgTheme.space.lg, paddingVertical: pgTheme.space.lg },
@@ -1734,7 +1810,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: pgTheme.space.md,
     paddingVertical: pgTheme.space.sm,
   },
-  brandBtnText: { fontSize: pgTheme.type.small.fontSize, fontWeight: "700", color: pgTheme.colors.goldInk },
+  brandBtnText: { flexShrink: 1, fontSize: pgTheme.type.small.fontSize, fontWeight: "700", color: pgTheme.colors.goldInk },
   brandPortrait: { alignSelf: "flex-end", marginEnd: pgTheme.space.sm },
 
   trustSection: {

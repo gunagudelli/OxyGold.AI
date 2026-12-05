@@ -10,7 +10,7 @@ const HIT_SLOP = { top: SLOP, bottom: SLOP, left: 2, right: 2 };
  * Horizontal single-select chips.
  * options: { key, label }[]; selected: key; onSelect(key)
  */
-function FilterChips({ options, selected, onSelect, accessibilityLabel }) {
+function FilterChips({ options, selected, onSelect, accessibilityLabel, light = false }) {
   return (
     <ScrollView
       horizontal
@@ -28,9 +28,9 @@ function FilterChips({ options, selected, onSelect, accessibilityLabel }) {
             accessibilityLabel={`${accessibilityLabel ? `${accessibilityLabel}: ` : ""}${label}`}
             hitSlop={HIT_SLOP}
             onPress={() => onSelect(key)}
-            style={({ pressed }) => [styles.chip, active && styles.chipActive, pressed && !active && styles.chipPressed]}
+            style={({ pressed }) => [styles.chip, active && (light ? styles.lightActive : styles.chipActive), pressed && !active && styles.chipPressed]}
           >
-            <Text style={[styles.label, active && styles.labelActive]}>{label}</Text>
+            <Text style={[styles.label, active && (light ? styles.lightLabel : styles.labelActive)]}>{label}</Text>
           </Pressable>
         );
       })}
@@ -52,9 +52,11 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   chipActive: { backgroundColor: colors.primary, borderColor: colors.primary },
+  lightActive: { backgroundColor: colors.primaryTint, borderColor: colors.primaryBorder },
   chipPressed: { backgroundColor: colors.imageTile },
   label: { fontSize: 13, fontWeight: "500", color: colors.cardInk },
   labelActive: { color: colors.onPrimary, fontWeight: "600" },
+  lightLabel: { color: colors.goldInk, fontWeight: "600" },
 });
 
 export default memo(FilterChips);

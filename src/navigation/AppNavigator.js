@@ -16,7 +16,7 @@ import PgPaymentMethodScreen   from '../physicalGold/screens/PgPaymentMethodScre
 import PgCheckoutScreen        from '../physicalGold/screens/PgCheckoutScreen';
 import PgPaymentHandlerScreen  from '../physicalGold/screens/PgPaymentHandlerScreen';
 import PgInvoiceViewerScreen   from '../physicalGold/screens/PgInvoiceViewerScreen';
-import PgInvoiceDetailsScreen  from '../physicalGold/screens/PgInvoiceDetailsScreen';
+import PgInvoiceDetailsScreen, { PgOrderDetailsScreen } from '../physicalGold/screens/PgInvoiceDetailsScreen';
 import PgWishlistScreen        from '../physicalGold/screens/PgWishlistScreen';
 import PgTermsScreen           from '../physicalGold/screens/PgTermsScreen';
 import PgSearchScreen          from '../physicalGold/screens/PgSearchScreen';
@@ -72,6 +72,7 @@ const AppNavigator = ({ navigationRef }) => {
         <Stack.Screen name="PgCart"           component={PgCartScreen} options={TAB_SCREEN} />
         <Stack.Screen name="PgAddress"        component={PgAddressScreen} />
         <Stack.Screen name="PgOrders"         component={PgOrdersScreen} />
+        <Stack.Screen name="PgOrderDetails"   component={PgOrderDetailsScreen} />
         <Stack.Screen name="PgProfile"        component={PgProfileScreen} options={TAB_SCREEN} />
         <Stack.Screen name="PgWallet"         component={PgWalletScreen} />
         <Stack.Screen name="PgPaymentMethod"  component={PgPaymentMethodScreen} />

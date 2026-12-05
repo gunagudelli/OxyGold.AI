@@ -14,11 +14,16 @@ const BUY_INK = colors.buyNow; // BUY NOW: maroon outline + text
 
 function CardAddControl({
   name, inCart, qty = 1, outOfStock, disabled, loading, qtyBusy,
-  onAdd, onIncrement, onDecrement, onBuyNow, buyingNow, stepperStyle,
+  onAdd, onIncrement, onDecrement, onBuyNow, buyingNow, stepperStyle, homeStyle, lightActions,
 }) {
+  const homeButton = homeStyle && styles.homeButton;
+  const homeRaisedButton = homeStyle && !lightActions && styles.homeRaisedButton;
+  const secondaryBorder = lightActions && styles.lightSecondary;
+  const addInk = lightActions ? colors.goldInk : colors.addToCart;
+  const buyInk = lightActions ? colors.goldInk : BUY_INK;
   if (outOfStock) {
     return (
-      <View style={[styles.box, styles.soldOut]} accessible accessibilityLabel={`${name}: sold out`}>
+      <View style={[styles.box, styles.soldOut, homeButton]} accessible accessibilityLabel={`${name}: sold out`}>
         <Text style={styles.soldOutText}>SOLD OUT</Text>
       </View>
     );
@@ -28,21 +33,21 @@ function CardAddControl({
   let cartControl;
   if (inCart && onIncrement && onDecrement) {
     cartControl = (
-      <View style={[styles.box, styles.stepper, split && styles.half, stepperStyle]}>
+      <View style={[styles.box, styles.stepper, split && styles.half, homeButton, secondaryBorder, stepperStyle]}>
         <Pressable
           hitSlop={SLOP}
           disabled={qtyBusy}
           onPress={onDecrement}
           accessibilityRole="button"
           accessibilityLabel={qty <= 1 ? `Remove ${name} from cart` : `Decrease quantity of ${name}`}
-          style={[styles.stepBtn, split && styles.stepBtnCompact]}
+          style={[styles.stepBtn, split && styles.stepBtnCompact, homeStyle && split && styles.homeStepBtn]}
         >
-          <Ionicons name={qty <= 1 ? "trash-outline" : "remove"} size={16} color={colors.addToCart} />
+          <Ionicons name={qty <= 1 ? "trash-outline" : "remove"} size={16} color={addInk} />
         </Pressable>
-        <View style={styles.qtyBox}>
+        <View style={[styles.qtyBox, homeStyle && styles.homeQtyBox]}>
           {qtyBusy
-            ? <ActivityIndicator size="small" color={colors.addToCart} />
-            : <Text style={styles.qty} accessibilityLabel={`Quantity ${qty}`}>{qty}</Text>}
+            ? <ActivityIndicator size="small" color={addInk} />
+            : <Text style={[styles.qty, lightActions && styles.lightInk]} numberOfLines={homeStyle ? 1 : undefined} adjustsFontSizeToFit={homeStyle} accessibilityLabel={`Quantity ${qty}`}>{qty}</Text>}
         </View>
         <Pressable
           hitSlop={SLOP}
@@ -50,9 +55,9 @@ function CardAddControl({
           onPress={onIncrement}
           accessibilityRole="button"
           accessibilityLabel={`Increase quantity of ${name}`}
-          style={[styles.stepBtn, split && styles.stepBtnCompact]}
+          style={[styles.stepBtn, split && styles.stepBtnCompact, homeStyle && split && styles.homeStepBtn]}
         >
-          <Ionicons name="add" size={18} color={colors.addToCart} />
+          <Ionicons name="add" size={18} color={addInk} />
         </Pressable>
       </View>
     );
@@ -65,14 +70,14 @@ function CardAddControl({
         accessibilityRole="button"
         accessibilityLabel={`Add ${name} to cart`}
         accessibilityState={{ disabled: Boolean(disabled || loading), busy: Boolean(loading) }}
-        style={({ pressed }) => [styles.box, styles.add, split && styles.half, pressed && styles.pressed, disabled && styles.disabled]}
+        style={({ pressed }) => [styles.box, styles.add, split && styles.half, homeButton, homeRaisedButton, secondaryBorder, pressed && styles.pressed, disabled && styles.disabled]}
       >
         {loading
-          ? <ActivityIndicator size="small" color={colors.addToCart} />
+          ? <ActivityIndicator size="small" color={addInk} />
           : (
-            <View style={styles.addRow}>
-              <Text style={styles.addText} numberOfLines={1}>{split ? "ADD" : "ADD TO CART"}</Text>
-              <Ionicons name="bag-handle-outline" size={15} color={colors.addToCart} />
+            <View style={[styles.addRow, homeStyle && styles.homeAddRow]}>
+              <Text style={[styles.addText, homeStyle && styles.homeButtonText, lightActions && styles.lightInk]} numberOfLines={1} adjustsFontSizeToFit={homeStyle}>{split ? "ADD" : "ADD TO CART"}</Text>
+              <Ionicons name="bag-handle-outline" size={homeStyle ? 13 : 15} color={addInk} />
             </View>
           )}
       </Pressable>
@@ -92,11 +97,11 @@ function CardAddControl({
         accessibilityRole="button"
         accessibilityLabel={`Buy ${name} now`}
         accessibilityState={{ disabled: Boolean(disabled || buyingNow), busy: Boolean(buyingNow) }}
-        style={({ pressed }) => [styles.box, styles.buy, styles.half, pressed && styles.pressed, disabled && styles.disabled]}
+        style={({ pressed }) => [styles.box, styles.buy, styles.half, homeButton, homeRaisedButton, lightActions && styles.lightPrimary, pressed && styles.pressed, disabled && styles.disabled]}
       >
         {buyingNow
-          ? <ActivityIndicator size="small" color={BUY_INK} />
-          : <Text style={styles.buyText} numberOfLines={1}>BUY NOW</Text>}
+          ? <ActivityIndicator size="small" color={buyInk} />
+          : <Text style={[styles.buyText, homeStyle && styles.homeButtonText, lightActions && styles.lightInk]} numberOfLines={1} adjustsFontSizeToFit={homeStyle}>BUY NOW</Text>}
       </Pressable>
     </View>
   );
@@ -112,9 +117,30 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
+  homeButton: {
+    borderRadius: 10,
+    borderWidth: 1,
+    paddingHorizontal: 2,
+    shadowColor: colors.shadow,
+    shadowOpacity: 0.07,
+    shadowRadius: 2,
+    shadowOffset: { width: 0, height: 1 },
+    elevation: 1,
+  },
+  homeRaisedButton: {
+    shadowOpacity: 0.13,
+    shadowRadius: 3,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 2,
+  },
+  homeAddRow: { maxWidth: "100%", gap: 3 },
+  homeButtonText: { flexShrink: 1, fontSize: 11, letterSpacing: 0.2 },
   // Both outlined on white: ADD = gold, BUY NOW = maroon.
   add: { backgroundColor: colors.bg, borderWidth: 1.5, borderColor: colors.addToCart },
   buy: { backgroundColor: colors.bg, borderWidth: 1.5, borderColor: BUY_INK },
+  lightPrimary: { backgroundColor: colors.offerBg, borderWidth: 1, borderColor: colors.primaryBorder },
+  lightSecondary: { borderWidth: 1, borderColor: colors.goldAccent },
+  lightInk: { color: colors.goldInk },
   addRow: { flexDirection: "row", alignItems: "center", gap: 5 },
   addText: { fontSize: 12, fontWeight: "700", letterSpacing: 0.6, color: colors.addToCart },
   buyText: { fontSize: 12, fontWeight: "700", letterSpacing: 0.6, color: BUY_INK },
@@ -129,7 +155,9 @@ const styles = StyleSheet.create({
   },
   stepBtn: { width: 44, height: H, alignItems: "center", justifyContent: "center" },
   stepBtnCompact: { width: 30 },
+  homeStepBtn: { flex: 1, width: "auto" },
   qtyBox: { flex: 1, alignItems: "center" },
+  homeQtyBox: { minWidth: 15 },
   qty: { fontSize: 14, fontWeight: "700", color: colors.addToCart },
   soldOut: { backgroundColor: colors.bgSubtle, borderWidth: 1, borderColor: colors.border },
   soldOutText: { fontSize: 12, fontWeight: "600", letterSpacing: 0.8, color: colors.cardMuted },

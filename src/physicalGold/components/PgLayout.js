@@ -95,7 +95,9 @@ const PgHeader = ({ title, showBack, onBack, hideLogo, hideCart, cartCount = 0, 
               android_ripple={{ color: pgTheme.colors.onDarkWash }}
               style={({ pressed }) => [h.searchBtn, pressed && h.searchBtnPressed]}
             >
-              <Ionicons name="search-outline" size={23} color={fg} />
+              <View style={compactHeader && h.compactSearchIcon}>
+                <Ionicons name="search-outline" size={compactHeader ? 21 : 23} color={fg} />
+              </View>
             </Pressable>
           ) : hideCart ? (
             !compactHeader && <View style={h.iconBtn} />
@@ -131,53 +133,54 @@ const PgBottomBar = ({ activeTab, onTabPress, wishlistCount = 0, cartCount = 0 }
 
   return (
     <View
-      accessibilityRole="tablist"
       style={[
-        b.bar,
+        b.dock,
         {
-          paddingBottom: insets.bottom + pgTheme.space.xs,
-          paddingLeft: insets.left + pgTheme.space.sm,
-          paddingRight: insets.right + pgTheme.space.sm,
+          paddingBottom: insets.bottom + pgTheme.space.sm,
+          paddingLeft: insets.left + pgTheme.space.md,
+          paddingRight: insets.right + pgTheme.space.md,
         },
       ]}
     >
-      {TABS.map((tab) => {
-        const active = activeTab === tab.name;
-        const count =
-          tab.name === "PgWishlist" ? wishlistCount : tab.name === "PgCart" ? cartCount : 0;
+      <View accessibilityRole="tablist" style={b.bar}>
+        {TABS.map((tab) => {
+          const active = activeTab === tab.name;
+          const count =
+            tab.name === "PgWishlist" ? wishlistCount : tab.name === "PgCart" ? cartCount : 0;
 
-        return (
-          <Pressable
-            key={tab.name}
-            accessibilityRole="tab"
-            accessibilityState={{ selected: active }}
-            accessibilityLabel={count > 0 ? `${tab.label}, ${count} items` : tab.label}
-            android_ripple={{ color: pgTheme.colors.goldWash }}
-            style={({ pressed }) => [b.tab, active && b.tabActive, pressed && b.tabPressed]}
-            onPress={() => onTabPress(tab.name)}
-          >
-            <View style={b.tabContent}>
-              <Ionicons
-                name={active ? tab.icon : `${tab.icon}-outline`}
-                size={22}
-                color={active ? pgTheme.colors.goldInk : pgTheme.colors.textMuted}
-              />
+          return (
+            <Pressable
+              key={tab.name}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: active }}
+              accessibilityLabel={count > 0 ? `${tab.label}, ${count} items` : tab.label}
+              style={({ pressed }) => [b.tab, active && b.tabActive, pressed && b.tabPressed]}
+              onPress={() => onTabPress(tab.name)}
+            >
+              <View style={b.tabContent}>
+                <Ionicons
+                  name={active ? tab.icon : `${tab.icon}-outline`}
+                  size={21}
+                  color={active ? pgTheme.colors.goldInk : pgTheme.colors.textMuted}
+                  importantForAccessibility="no"
+                />
 
-              {count > 0 && (
-                <View style={b.badge}>
-                  <Text style={b.badgeText}>
-                    {count > 99 ? "99+" : count}
-                  </Text>
-                </View>
-              )}
-            </View>
+                {count > 0 && (
+                  <View style={[b.badge, active && b.badgeActive]}>
+                    <Text style={b.badgeText}>
+                      {count > 99 ? "99+" : count}
+                    </Text>
+                  </View>
+                )}
+              </View>
 
-            <Text numberOfLines={1} style={[b.label, active && b.labelActive]}>
-              {tab.label}
-            </Text>
-          </Pressable>
-        );
-      })}
+              <Text numberOfLines={1} style={[b.label, active && b.labelActive]}>
+                {tab.label}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
     </View>
   );
 };
@@ -306,7 +309,16 @@ const h = StyleSheet.create({
     maxWidth: pgTheme.layout.contentMaxWidth,
   },
   compactHeader: { paddingBottom: 0 },
-  compactInner: { paddingHorizontal: pgTheme.space.lg, paddingTop: 0 },
+  compactInner: { paddingStart: pgTheme.layout.gutter, paddingEnd: pgTheme.space.sm, minHeight: 52 },
+  compactSearchIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: pgTheme.colors.onDarkBorder,
+    alignItems: "center",
+    justifyContent: "center",
+  },
   iconBtn: {
     width: pgTheme.layout.touchTarget,
     height: pgTheme.layout.touchTarget,
@@ -342,39 +354,62 @@ const h = StyleSheet.create({
 });
 
 const b = StyleSheet.create({
+  dock: { paddingTop: pgTheme.space.xs },
   bar: {
     flexDirection: "row",
+    width: "100%",
+    maxWidth: 500,
+    alignSelf: "center",
     backgroundColor: pgTheme.colors.bg,
-    paddingTop: pgTheme.space.xs,
+    borderRadius: pgTheme.radius.lg + pgTheme.space.sm,
+    padding: pgTheme.space.xs,
     gap: pgTheme.space.xs,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: pgTheme.colors.cardBorder,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: pgTheme.colors.cardBorder,
+    shadowColor: pgTheme.colors.shadow,
+    shadowOpacity: 0.12,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 3 },
+    elevation: 4,
   },
   tab: {
     flex: 1,
     minHeight: pgTheme.layout.touchTarget,
     alignItems: "center",
     justifyContent: "center",
-    paddingVertical: pgTheme.space.xs,
-    gap: 2,
-    borderRadius: pgTheme.radius.md,
-    overflow: "hidden",
+    paddingVertical: 3,
+    paddingHorizontal: 2,
+    gap: 1,
+    borderRadius: pgTheme.radius.lg,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: "transparent",
   },
-  tabActive: { backgroundColor: pgTheme.colors.primaryTint },
-  tabPressed: { opacity: 0.72 },
-  tabContent: { width: 54, maxWidth: "100%", minHeight: 28, alignItems: "center", justifyContent: "center" },
+  tabActive: {
+    backgroundColor: pgTheme.colors.primaryTint,
+    borderColor: pgTheme.colors.primaryBorder,
+    shadowColor: pgTheme.colors.shadow,
+    shadowOpacity: 0.09,
+    shadowRadius: 3,
+    shadowOffset: { width: 0, height: 1 },
+    elevation: 1,
+  },
+  tabPressed: { opacity: 0.75 },
+  tabContent: { width: 48, maxWidth: "95%", minHeight: 23, alignItems: "center", justifyContent: "center" },
   badge: {
     position: "absolute",
     top: -2,
-    right: 1,
-    minWidth: 18,
-    minHeight: 18,
+    right: -2,
+    minWidth: 17,
+    minHeight: 17,
     borderRadius: pgTheme.radius.pill,
     backgroundColor: pgTheme.colors.goldDeep,
-    paddingHorizontal: pgTheme.space.xs,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: pgTheme.colors.bg,
+    paddingHorizontal: 3,
     justifyContent: "center",
     alignItems: "center",
   },
+  badgeActive: { borderColor: pgTheme.colors.primaryTint },
   badgeText: { color: pgTheme.colors.onPrimary, fontSize: 10, fontWeight: "700", fontVariant: ["tabular-nums"] },
   label: { fontSize: pgTheme.type.caption.fontSize, fontWeight: "500", color: pgTheme.colors.textMuted },
   labelActive: { color: pgTheme.colors.goldInk, fontWeight: "700" },
