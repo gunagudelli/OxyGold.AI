@@ -1,6 +1,6 @@
 // ─── Environment Configuration ────────────────────────────────────────────────
 // Switch APP_ENV to 'staging' for staging builds, 'live' for production.
-const APP_ENV = 'live'; // 'live' | 'staging'
+const APP_ENV = 'staging'; // 'live' | 'staging'
 
 const ENV = {
   live: {

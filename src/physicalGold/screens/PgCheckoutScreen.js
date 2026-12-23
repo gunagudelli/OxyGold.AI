@@ -17,6 +17,7 @@ import {
   ActivityIndicator,
   Alert,
   TextInput,
+  Modal,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { useSelector } from "react-redux";
@@ -35,6 +36,9 @@ import {
   deleteAddress,
   getCart,
   getProductImages,
+  getWalletBalance,
+  saveUserConsent,
+  fetchCampaignDetail,
 } from "../api/physicalGoldApi";
 import { resolveImageUrl } from "../utils/resolveImageUrl";
 import CouponsSheet from "../components/CouponsSheet";
@@ -125,7 +129,7 @@ const getCheckoutItemDetails = (item) => {
 const PgCheckoutScreen = ({ navigation, route }) => {
   const userId = useSelector(selectUserId);
   const accessToken = useSelector(selectAccessToken);
-  const { cartTotal: routeCartTotal, cartItems: routeCartItems, cartHandling: routeCartHandling } = route?.params || {};
+  const { cartTotal: routeCartTotal, cartItems: routeCartItems, cartHandling: routeCartHandling, campaignId: routeCampaignId } = route?.params || {};
 
   const [loading, setLoading] = useState(true);
   const [checkoutLoading, setCheckoutLoading] = useState(false);
@@ -138,10 +142,17 @@ const PgCheckoutScreen = ({ navigation, route }) => {
   const [selectedAddressId, setSelectedAddressId] = useState(null);
   const [showAllAddresses, setShowAllAddresses] = useState(false);
   const [deletingAddressId, setDeletingAddressId] = useState(null);
-  // Online payment (Cashfree) by default; Cash on Delivery is offered only
-  // when the payable amount is COD_MIN_AMOUNT or more.
+  // Online payment (Cashfree) by default; Wallet and Cash on Delivery (from ₹1,00,000)
+  // are also selectable.
   const [paymentMode, setPaymentMode] = useState("CASHFREE");
+  const [walletBalance, setWalletBalance] = useState(null);
+  const [consentTaken, setConsentTaken] = useState(true);
+  const [consentModalVisible, setConsentModalVisible] = useState(false);
+  const [mobileConsent, setMobileConsent] = useState(true);
+  const [emailConsent, setEmailConsent] = useState(true);
+  const [savingConsent, setSavingConsent] = useState(false);
   const [profileComplete, setProfileComplete] = useState(false);
+  const [isTestUser, setIsTestUser] = useState(false);
 
   // Store cart data in state so it persists when navigating back
   const [cartTotal, setCartTotal] = useState(routeCartTotal || 0);
@@ -291,12 +302,17 @@ const PgCheckoutScreen = ({ navigation, route }) => {
     }
     setLoading(true);
     try {
-      const [profileRes, addrRes, cartRes] = await Promise.allSettled([
+      const [profileRes, addrRes, cartRes, walletRes] = await Promise.allSettled([
         getUserProfile(userId),
         getUserAddresses(userId),
         getCart(userId),
+        getWalletBalance(userId),
       ]);
       if (!isActive()) return;
+
+      if (walletRes.status === "fulfilled") {
+        setWalletBalance(Number(walletRes.value?.balance ?? walletRes.value ?? 0));
+      }
 
       if (profileRes.status === "fulfilled") {
         const p =
@@ -304,6 +320,8 @@ const PgCheckoutScreen = ({ navigation, route }) => {
           profileRes.value?.data?.body ||
           profileRes.value?.data ||
           profileRes.value;
+        setConsentTaken(p?.consentTaken !== false);
+        setIsTestUser(Boolean(p?.testUser));
         
         // Required: first name, last name, gender, WhatsApp number and email
         // (mobile is the login number). PAN is optional.
@@ -477,9 +495,34 @@ const PgCheckoutScreen = ({ navigation, route }) => {
       );
       return;
     }
+    if (!consentTaken) {
+      setConsentModalVisible(true);
+      return;
+    }
+    proceedToConfirmOrder();
+  };
+
+  const proceedToConfirmOrder = () => {
+    if (paymentMode === "WALLET" && (walletBalance == null || walletBalance < payableAmount)) {
+      Alert.alert(
+        "Insufficient Wallet Balance",
+        `Your wallet balance is ₹${Number(walletBalance || 0).toLocaleString("en-IN")}. Please add funds to your wallet or choose Online Payment.`,
+        [
+          { text: "Cancel", style: "cancel" },
+          { text: "Add Funds", onPress: () => navigation.navigate("PgWallet") },
+        ],
+      );
+      return;
+    }
+    const paymentLabel =
+      paymentMode === "COD"
+        ? "Cash on Delivery"
+        : paymentMode === "WALLET"
+          ? "OxyGold Wallet"
+          : "Online Payment";
     Alert.alert(
       "Confirm Order",
-      `Are you sure you want to place this order?\n\nTotal Amount: ₹${Number(payableAmount || 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}${appliedCoupon ? `\nCoupon: ${appliedCoupon.couponCode} (-₹${couponDiscount.toLocaleString("en-IN")})` : ""}\nPayment: ${paymentMode === "COD" ? "Cash on Delivery" : "Online Payment"}`,
+      `Are you sure you want to place this order?\n\nTotal Amount: ₹${Number(payableAmount || 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}${appliedCoupon ? `\nCoupon: ${appliedCoupon.couponCode} (-₹${couponDiscount.toLocaleString("en-IN")})` : ""}\nPayment: ${paymentLabel}`,
       [
         { text: "Cancel", style: "cancel" },
         { text: "Confirm Order", onPress: () => processOrder() },
@@ -487,16 +530,45 @@ const PgCheckoutScreen = ({ navigation, route }) => {
     );
   };
 
+  const handleSaveConsent = async () => {
+    setSavingConsent(true);
+    try {
+      await saveUserConsent({ mobileConsent, emailConsent }).catch(() => {});
+      setConsentTaken(true);
+      setConsentModalVisible(false);
+      proceedToConfirmOrder();
+    } finally {
+      setSavingConsent(false);
+    }
+  };
+
+  const handleSkipConsent = () => {
+    setConsentTaken(true);
+    setConsentModalVisible(false);
+    proceedToConfirmOrder();
+  };
+
   const processOrder = async () => {
     if (orderInFlightRef.current) return;
     orderInFlightRef.current = true;
     setCheckoutLoading(true);
     try {
+      if (routeCampaignId) {
+        const campaignDetail = await fetchCampaignDetail(Number(routeCampaignId));
+        if (
+          !campaignDetail ||
+          campaignDetail.displayStatus !== "ACTIVE" ||
+          campaignDetail.participationAvailability !== "OPEN"
+        ) {
+          throw new Error("The campaign purchase window is closed. Please refresh the campaign.");
+        }
+      }
       const orderPayload = {
         userId: Number(userId),
         addressId: Number(selectedAddressId),
         notes: "Physical Gold Order",
         paymentMode,
+        ...(routeCampaignId ? { campaignId: Number(routeCampaignId) } : {}),
         ...(appliedCoupon?.couponCode && { couponCode: appliedCoupon.couponCode }),
       };
       const orderRes = await createOrder(orderPayload);
@@ -521,8 +593,7 @@ const PgCheckoutScreen = ({ navigation, route }) => {
         return;
       }
 
-      // Online payment — hand off to the Cashfree SDK screen; it verifies
-      // via webhook and generates the invoice once payment completes.
+      // Online / Wallet payment — hand off to the payment handler screen.
       navigation.navigate("PgPaymentHandler", {
         orderId,
         orderNumber,
@@ -530,6 +601,7 @@ const PgCheckoutScreen = ({ navigation, route }) => {
         paymentSessionId: orderRes?.paymentSessionId,
         totalAmount,
         paymentMode,
+        isTestUser,
       });
     } catch (err) {
       logger.error("[Checkout Error]", err.message);
@@ -886,6 +958,7 @@ const PgCheckoutScreen = ({ navigation, route }) => {
           paymentMode={paymentMode}
           setPaymentMode={setPaymentMode}
           payableAmount={payableAmount}
+          walletBalance={walletBalance}
           couponCode={appliedCoupon?.couponCode}
           couponDiscount={couponDiscount}
           checkoutLoading={checkoutLoading}
@@ -893,6 +966,58 @@ const PgCheckoutScreen = ({ navigation, route }) => {
           onPay={handlePay}
         />
       </View>
+
+      <Modal visible={consentModalVisible} transparent animationType="fade" onRequestClose={() => setConsentModalVisible(false)}>
+        <View style={{ flex: 1, backgroundColor: pgTheme.colors.overlay, justifyContent: "center", padding: pgTheme.space.lg }}>
+          <View style={{ backgroundColor: pgTheme.colors.bg, borderRadius: pgTheme.radius.lg, padding: pgTheme.space.lg, gap: 12 }}>
+            <Text style={{ fontSize: 17, fontWeight: "700", color: pgTheme.colors.text }}>Communication Preferences (Optional)</Text>
+            <Text style={{ fontSize: 13, color: pgTheme.colors.textMuted }}>
+              Choose how you'd like to receive order updates and receipts, or skip to continue.
+            </Text>
+            <TouchableOpacity
+              style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 8 }}
+              onPress={() => setMobileConsent((v) => !v)}
+            >
+              <Ionicons name={mobileConsent ? "checkbox" : "square-outline"} size={20} color={pgTheme.colors.primary} />
+              <Text style={{ fontSize: 14, color: pgTheme.colors.text, flex: 1 }}>SMS / WhatsApp order & delivery updates</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 8 }}
+              onPress={() => setEmailConsent((v) => !v)}
+            >
+              <Ionicons name={emailConsent ? "checkbox" : "square-outline"} size={20} color={pgTheme.colors.primary} />
+              <Text style={{ fontSize: 14, color: pgTheme.colors.text, flex: 1 }}>Email invoices & order confirmations</Text>
+            </TouchableOpacity>
+            <View style={{ gap: 8, marginTop: 6 }}>
+              <TouchableOpacity
+                style={{ paddingVertical: 11, borderRadius: pgTheme.radius.md, backgroundColor: pgTheme.colors.primary, alignItems: "center" }}
+                onPress={handleSaveConsent}
+                disabled={savingConsent}
+              >
+                {savingConsent ? (
+                  <ActivityIndicator size="small" color={pgTheme.colors.onPrimary} />
+                ) : (
+                  <Text style={{ color: pgTheme.colors.onPrimary, fontWeight: "700" }}>Save & Continue</Text>
+                )}
+              </TouchableOpacity>
+              <View style={{ flexDirection: "row", gap: 10 }}>
+                <TouchableOpacity
+                  style={{ flex: 1, paddingVertical: 10, borderRadius: pgTheme.radius.md, borderWidth: 1, borderColor: pgTheme.colors.border, alignItems: "center" }}
+                  onPress={() => setConsentModalVisible(false)}
+                >
+                  <Text style={{ color: pgTheme.colors.textMuted, fontWeight: "600" }}>Cancel</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={{ flex: 1, paddingVertical: 10, borderRadius: pgTheme.radius.md, borderWidth: 1, borderColor: pgTheme.colors.primaryBorder, backgroundColor: pgTheme.colors.primaryTint, alignItems: "center" }}
+                  onPress={handleSkipConsent}
+                >
+                  <Text style={{ color: pgTheme.colors.primary, fontWeight: "700" }}>Skip & Continue</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+          </View>
+        </View>
+      </Modal>
 
       <CouponsSheet
         visible={showCouponsSheet}

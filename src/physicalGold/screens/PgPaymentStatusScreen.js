@@ -16,6 +16,7 @@ import { selectUserId } from '../../store/authSlice';
 const PgPaymentStatusScreen = ({ navigation, route }) => {
   const [status, setStatus] = useState('LOADING');
   const [attempt, setAttempt] = useState(0);
+  const [campaignEligibility, setCampaignEligibility] = useState(null);
   const userId = useSelector(selectUserId);
 
   const {
@@ -35,7 +36,10 @@ const PgPaymentStatusScreen = ({ navigation, route }) => {
     }
     getOrderDetails(orderId)
       .then((order) => {
-        if (active) setStatus(order ? 'SUCCESS' : 'UNAVAILABLE');
+        if (active) {
+          setStatus(order ? 'SUCCESS' : 'UNAVAILABLE');
+          if (order?.campaignEligibility) setCampaignEligibility(order.campaignEligibility);
+        }
       })
       .catch(() => {
         if (active) setStatus('UNAVAILABLE');
@@ -116,6 +120,37 @@ const PgPaymentStatusScreen = ({ navigation, route }) => {
               <Text style={[styles.detailValue, styles.statusSuccess]}>Cash on Delivery</Text>
             </View>
           </View>
+
+          {campaignEligibility?.status === 'ELIGIBLE' && (
+            <TouchableOpacity
+              style={{
+                marginTop: 14,
+                padding: 14,
+                borderRadius: 14,
+                backgroundColor: pgTheme.colors.champagne,
+                borderWidth: 1,
+                borderColor: pgTheme.colors.brandGold,
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 10,
+              }}
+              onPress={() => navigation.navigate('PgCampaigns')}
+            >
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 }}>
+                <Ionicons name="sparkles" size={20} color={pgTheme.colors.brandGold} />
+                <View style={{ flex: 1 }}>
+                  <Text style={{ fontSize: 14, fontWeight: '700', color: pgTheme.colors.text }}>
+                    Campaign Entry Minted!
+                  </Text>
+                  <Text style={{ fontSize: 12, color: pgTheme.colors.textMuted }}>
+                    Eligible for {campaignEligibility.campaignName || 'Active Campaign'}
+                  </Text>
+                </View>
+              </View>
+              <Ionicons name="chevron-forward" size={16} color={pgTheme.colors.primary} />
+            </TouchableOpacity>
+          )}
 
           {/* Action Buttons */}
           <View style={styles.btnRow}>

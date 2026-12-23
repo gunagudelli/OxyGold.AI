@@ -5,10 +5,13 @@ import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 export default function CheckoutPaymentPanel({
-  codAvailable, paymentMode, setPaymentMode, payableAmount, couponCode,
+  codAvailable, paymentMode, setPaymentMode, payableAmount, walletBalance, couponCode,
   couponDiscount, checkoutLoading, disabled, onPay,
 }) {
   const insets = useSafeAreaInsets();
+  const walletLabel = walletBalance != null
+    ? `Wallet (₹${Number(walletBalance || 0).toLocaleString("en-IN", { maximumFractionDigits: 0 })})`
+    : "Wallet";
   return (
     <View style={styles.footer}>
       <Text style={styles.payHeaderText}>Choose Payment Method</Text>
@@ -16,7 +19,8 @@ export default function CheckoutPaymentPanel({
       <View accessibilityRole="radiogroup" style={styles.payOptionsRow}>
         {[
           { id: "CASHFREE", icon: "card-outline", label: "Online" },
-          ...(codAvailable ? [{ id: "COD", icon: "cash-outline", label: "Cash on Delivery" }] : []),
+          { id: "WALLET", icon: "wallet-outline", label: walletLabel },
+          ...(codAvailable ? [{ id: "COD", icon: "cash-outline", label: "COD" }] : []),
         ].map((opt) => {
           const selected = paymentMode === opt.id;
           return (

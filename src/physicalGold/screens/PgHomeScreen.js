@@ -29,6 +29,7 @@ import {
   setCartCount,
 } from "../../store/cartSlice";
 import LivePricesCard from "../components/LivePricesCard";
+import CampaignSpotlightCard from "../components/CampaignSpotlightCard";
 import useLiveMetalRates from "../hooks/useLiveMetalRates";
 import ProductCard from "../components/ProductCard";
 import FilterChips from "../components/FilterChips";
@@ -57,6 +58,7 @@ import {
   getUserAddresses,
   addToCart,
   getCart,
+  fetchCampaigns,
 } from "../api/physicalGoldApi";
 import { performanceMonitor } from "../../utils/performanceMonitor";
 import { keyExtractor } from "../../utils/flatListOptimizations";
@@ -282,6 +284,25 @@ const PgHomeScreen = ({ navigation, route }) => {
     products: isCategoryScreen,
   });
   const [viewMode, setViewMode] = useState(isCategoryScreen ? "products" : "categories");
+  const [featuredCampaign, setFeaturedCampaign] = useState(null);
+
+  useEffect(() => {
+    if (!isHomeRoute) return;
+    let alive = true;
+    fetchCampaigns(0, 6)
+      .then((res) => {
+        if (!alive) return;
+        const list = Array.isArray(res?.content) ? res.content : [];
+        const pick =
+          list.find((c) => String(c.displayStatus || c.status).toUpperCase() === "ACTIVE") ||
+          list.find((c) => String(c.displayStatus || c.status).toUpperCase() === "UPCOMING") ||
+          list[0] ||
+          null;
+        setFeaturedCampaign(pick);
+      })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, [isHomeRoute]);
   const [activeCategory, setActiveCategory] = useState(routeCategory?.id ?? null);
   const [activeCategoryName, setActiveCategoryName] = useState(routeCategory?.name || "");
 
@@ -1401,6 +1422,20 @@ const PgHomeScreen = ({ navigation, route }) => {
                   ratesUnavailable={ratesUnavailable}
                   onPress={openAllRates}
                 />
+
+                {isHomeRoute && (
+                  <CampaignSpotlightCard
+                    campaign={featuredCampaign}
+                    onPress={() =>
+                      navigation.navigate(
+                        "PgCampaigns",
+                        featuredCampaign
+                          ? { campaignId: featuredCampaign.campaignId || featuredCampaign.id }
+                          : undefined,
+                      )
+                    }
+                  />
+                )}
 
                 <BrandBanner
                   onPress={() => scrollViewRef.current?.scrollTo({ y: productsOffset.current, animated: true })}

@@ -19,7 +19,7 @@
  * ═══════════════════════════════════════════════════════════════════════════
  */
 
-import { apiGet, apiPost, apiPatch, apiDelete, extractData, ApiError } from '../../services/apiClient';
+import { apiGet, apiPost, apiPut, apiPatch, apiDelete, extractData, ApiError } from '../../services/apiClient';
 import { SESSION_EXPIRED } from '../../constants/authConstants';
 import { PHYSICAL_GOLD_BASE_URL, BASE_URL } from '../../constants/api';
 import { resolveImageUrl } from '../utils/resolveImageUrl';
@@ -462,7 +462,7 @@ export const getCart = async (userId, addressId) => {
         totalPayableAmount: 0, totalItemsInCart: 0, deliveryFee: 0, deliveryDistanceKm: null, ratePerKm: null,
       };
     }
-    logger.error('[PhysicalGoldApi] getCart failed:', error.message);
+    logger.error('[PhysicalGoldApi] getCart failed:', error.response?.data?.message || error.message);
     throw error;
   }
 };
@@ -680,9 +680,13 @@ export const getOrderDetails = async (orderId) => {
   validateId(orderId, 'Order ID');
 
   try {
-    const response = await apiGet(`${PHYSICAL_GOLD_BASE_URL}/order/${orderId}`);
+    const response = await apiGet(`${PHYSICAL_GOLD_BASE_URL}/order/viewOrder/${orderId}`);
     return extractData(response);
   } catch (error) {
+    if (error?.status === 404) {
+      const fallback = await apiGet(`${PHYSICAL_GOLD_BASE_URL}/order/${orderId}`);
+      return extractData(fallback);
+    }
     logger.error('[PhysicalGoldApi] getOrderDetails failed:', error.message);
     throw error;
   }
@@ -1430,36 +1434,272 @@ export const cancelQuery = async (queryId, userId) => {
  * @param {number} queryId - writeQuery's `ticketId`
  * @param {{ uri: string, name: string, type: string }} file - RN image-picker asset shape
  */
-export const uploadQueryScreenshot = async (userId, queryId, file) => {
-  validateUserId(userId);
-  validateId(queryId, 'Query ID');
+const uploadMultipart = async (url, file, defaultName = 'upload.jpg') => {
   if (!file?.uri) throw new Error('File is required');
-
   const { getAccessToken } = await import('../../services/apiClient');
   const token = getAccessToken();
 
   const formData = new FormData();
   formData.append('file', {
     uri: file.uri,
-    name: file.name || 'screenshot.jpg',
+    name: file.name || defaultName,
     type: file.type || 'image/jpeg',
   });
-
-  const url = `${PHYSICAL_GOLD_BASE_URL}/helpdesk/multiUploadQueryScreenShot?userId=${userId}&queryId=${queryId}&fileType=IMAGE`;
 
   const response = await fetch(url, {
     method: 'POST',
     headers: {
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      // Deliberately NOT setting Content-Type — fetch sets the multipart
-      // boundary itself when the body is a FormData instance.
       Accept: 'application/json',
     },
     body: formData,
   });
   const data = await response.json().catch(() => null);
-  if (!response.ok) {
-    throw new Error(data?.message || 'Failed to upload attachment');
+  if (!response.ok || data?.success === false) {
+    throw new Error(data?.message || data?.error || 'Failed to upload file');
   }
   return data;
+};
+
+export const uploadQueryScreenshot = async (userId, queryId, file) => {
+  validateUserId(userId);
+  validateId(queryId, 'Query ID');
+  const url = `${PHYSICAL_GOLD_BASE_URL}/helpdesk/multiUploadQueryScreenShot?userId=${userId}&queryId=${queryId}&fileType=IMAGE`;
+  return uploadMultipart(url, file, 'screenshot.jpg');
+};
+
+// ═════════════════════════════════════════════════════════════════════════
+// CONSENT, PAN VERIFICATION & ORDER RETRY
+// ═════════════════════════════════════════════════════════════════════════
+
+export const saveUserConsent = async ({ mobileConsent, emailConsent }) => {
+  const response = ensureSession(
+    await apiPost(`${PHYSICAL_GOLD_BASE_URL}/auth/saveUserConsent`, {
+      mobileConsent: Boolean(mobileConsent),
+      emailConsent: Boolean(emailConsent),
+    }),
+  );
+  if (response?.success === false) {
+    throw new Error(response?.message || 'Unable to save consent. Please try again.');
+  }
+  return response;
+};
+
+export const verifyPan = async ({ pan, firstName, lastName }) => {
+  const response = ensureSession(
+    await apiPost(`${PHYSICAL_GOLD_BASE_URL}/auth/verifyPan`, {
+      pan: String(pan || '').trim().toUpperCase(),
+      firstName: String(firstName || '').trim(),
+      lastName: String(lastName || '').trim(),
+    }),
+  );
+  if (response?.success === false) {
+    throw new Error(response?.message || 'PAN verification failed');
+  }
+  return extractData(response) ?? response;
+};
+
+export const retryOrderPayment = async (orderId) => {
+  validateId(orderId, 'Order ID');
+  const response = ensureSession(
+    await apiPost(`${PHYSICAL_GOLD_BASE_URL}/order/${orderId}/retry-payment`, {}),
+  );
+  if (response?.success === false) {
+    throw new Error(response?.message || 'Failed to retry payment');
+  }
+  return extractData(response) ?? response;
+};
+
+// ═════════════════════════════════════════════════════════════════════════
+// WALLET TOP-UP / UTR
+// ═════════════════════════════════════════════════════════════════════════
+
+export const uploadWalletDocument = async (userId, file) => {
+  validateUserId(userId);
+  const url = `${PHYSICAL_GOLD_BASE_URL}/wallet/uploadDocument?userId=${encodeURIComponent(userId)}`;
+  return uploadMultipart(url, file, 'wallet-utr-proof.jpg');
+};
+
+export const saveWalletUtrDetails = async (payload) => {
+  validateUserId(payload?.userId);
+  const response = ensureSession(
+    await apiPost(`${PHYSICAL_GOLD_BASE_URL}/wallet/saveUtrDetails`, payload),
+  );
+  if (response?.success === false) {
+    throw new Error(response?.message || 'Failed to save UTR details');
+  }
+  return extractData(response) ?? response;
+};
+
+export const fetchWalletUtrDetails = async (userId) => {
+  validateUserId(userId);
+  const response = ensureSession(
+    await apiGet(`${PHYSICAL_GOLD_BASE_URL}/wallet/getUerUtrDetail?userId=${encodeURIComponent(userId)}`),
+  );
+  return extractData(response) || [];
+};
+
+// ═════════════════════════════════════════════════════════════════════════
+// RATINGS & REVIEWS
+// ═════════════════════════════════════════════════════════════════════════
+
+export const createRating = async ({ orderItemId, rating, title, reviewText }) => {
+  const response = ensureSession(
+    await apiPost(`${PHYSICAL_GOLD_BASE_URL}/ratings`, {
+      orderItemId: Number(orderItemId),
+      rating: Number(rating),
+      title: String(title || '').trim(),
+      reviewText: String(reviewText || '').trim(),
+    }),
+  );
+  if (response?.success === false) {
+    throw new Error(response?.message || 'Failed to submit review');
+  }
+  return extractData(response) ?? response;
+};
+
+export const updateRating = async (ratingId, { rating, title, reviewText }) => {
+  validateId(ratingId, 'Rating ID');
+  const response = ensureSession(
+    await apiPut(`${PHYSICAL_GOLD_BASE_URL}/ratings/${ratingId}`, {
+      rating: Number(rating),
+      title: String(title || '').trim(),
+      reviewText: String(reviewText || '').trim(),
+    }),
+  );
+  if (response?.success === false) {
+    throw new Error(response?.message || 'Failed to update review');
+  }
+  return extractData(response) ?? response;
+};
+
+export const fetchMyRatings = async (page = 0, size = 20) => {
+  const response = ensureSession(
+    await apiGet(`${PHYSICAL_GOLD_BASE_URL}/ratings/my?page=${page}&size=${size}&sortBy=createdAt&direction=DESC`),
+  );
+  return extractData(response) ?? { content: [], totalElements: 0 };
+};
+
+export const uploadRatingMedia = async (ratingId, file, displayOrder = 0) => {
+  validateId(ratingId, 'Rating ID');
+  const isVideo = String(file?.type || '').startsWith('video/');
+  const url = `${PHYSICAL_GOLD_BASE_URL}/ratings/${ratingId}/media?mediaType=${isVideo ? 'VIDEO' : 'IMAGE'}&displayOrder=${displayOrder}`;
+  return uploadMultipart(url, file, isVideo ? 'review.mp4' : 'review.jpg');
+};
+
+export const fetchProductRatings = async (productId, params = {}) => {
+  validateId(productId, 'Product ID');
+  const qs = new URLSearchParams({
+    ...(params.rating !== undefined ? { rating: String(params.rating) } : {}),
+    ...(params.verifiedPurchase !== undefined ? { verifiedPurchase: String(params.verifiedPurchase) } : {}),
+    ...(params.search ? { search: params.search } : {}),
+    page: String(params.page ?? 0),
+    size: String(params.size ?? 10),
+    sortBy: params.sortBy ?? 'createdAt',
+    direction: params.direction ?? 'DESC',
+  }).toString();
+  const response = await apiGet(`${PHYSICAL_GOLD_BASE_URL}/ratings/product/${productId}?${qs}`);
+  return extractData(response) ?? { content: [], totalElements: 0, totalPages: 0 };
+};
+
+export const voteRating = async (ratingId, voteType = 'HELPFUL') => {
+  validateId(ratingId, 'Rating ID');
+  const response = ensureSession(
+    await apiPost(`${PHYSICAL_GOLD_BASE_URL}/ratings/${ratingId}/helpful`, { voteType }),
+  );
+  return extractData(response) ?? response;
+};
+
+export const removeRatingVote = async (ratingId) => {
+  validateId(ratingId, 'Rating ID');
+  const response = ensureSession(
+    await apiDelete(`${PHYSICAL_GOLD_BASE_URL}/ratings/${ratingId}/helpful`),
+  );
+  return extractData(response) ?? response;
+};
+
+// ═════════════════════════════════════════════════════════════════════════
+// CAMPAIGNS, LUCKY DRAW & PRIZES
+// ═════════════════════════════════════════════════════════════════════════
+
+export const fetchCampaigns = async (page = 0, size = 20, filter) => {
+  const params = new URLSearchParams({ page: String(page), size: String(size) });
+  if (filter) params.set('filter', filter);
+  const response = await apiGet(`${PHYSICAL_GOLD_BASE_URL}/campaigns?${params.toString()}`);
+  return extractData(response) ?? { content: [], totalElements: 0, totalPages: 0 };
+};
+
+export const fetchCampaignDetail = async (campaignId) => {
+  validateId(campaignId, 'Campaign ID');
+  const response = await apiGet(`${PHYSICAL_GOLD_BASE_URL}/campaigns/${campaignId}`);
+  return extractData(response);
+};
+
+export const fetchMyParticipation = async (campaignId, luckyDrawId) => {
+  validateId(campaignId, 'Campaign ID');
+  const qs = luckyDrawId ? `?luckyDrawId=${luckyDrawId}` : '';
+  const response = ensureSession(
+    await apiGet(`${PHYSICAL_GOLD_BASE_URL}/campaigns/${campaignId}/my-participation${qs}`),
+  );
+  return extractData(response);
+};
+
+export const fetchMyPurchases = async (campaignId) => {
+  validateId(campaignId, 'Campaign ID');
+  const response = ensureSession(
+    await apiGet(`${PHYSICAL_GOLD_BASE_URL}/campaigns/${campaignId}/my-purchases`),
+  );
+  const data = extractData(response);
+  return Array.isArray(data) ? data : data?.content ?? [];
+};
+
+export const fetchMyEntries = async (page = 0, size = 20) => {
+  const response = ensureSession(
+    await apiGet(`${PHYSICAL_GOLD_BASE_URL}/campaigns/my-entries?page=${page}&size=${size}`),
+  );
+  return extractData(response) ?? { content: [], totalElements: 0 };
+};
+
+export const fetchMyPrizes = async (page = 0, size = 20) => {
+  const response = ensureSession(
+    await apiGet(`${PHYSICAL_GOLD_BASE_URL}/campaigns/my-prizes?page=${page}&size=${size}`),
+  );
+  return extractData(response) ?? { content: [], totalElements: 0 };
+};
+
+export const fetchCampaignEligibleProducts = async (campaignId, page = 0, size = 20) => {
+  validateId(campaignId, 'Campaign ID');
+  const response = await apiGet(
+    `${PHYSICAL_GOLD_BASE_URL}/campaigns/${campaignId}/eligible-products?page=${page}&size=${size}`,
+  );
+  return extractData(response) ?? { content: [], totalElements: 0 };
+};
+
+export const fetchLuckyDrawResults = async (campaignId, luckyDrawId) => {
+  validateId(campaignId, 'Campaign ID');
+  validateId(luckyDrawId, 'Lucky Draw ID');
+  const response = await apiGet(
+    `${PHYSICAL_GOLD_BASE_URL}/campaigns/${campaignId}/lucky-draws/${luckyDrawId}/results`,
+  );
+  return extractData(response);
+};
+
+export const fetchPrizeDetail = async (winnerId, addressId) => {
+  validateId(winnerId, 'Winner ID');
+  const qs = addressId ? `?addressId=${addressId}` : '';
+  const response = ensureSession(
+    await apiGet(`${PHYSICAL_GOLD_BASE_URL}/campaigns/my-prizes/${winnerId}${qs}`),
+  );
+  return extractData(response);
+};
+
+export const claimPrize = async (winnerId, payload) => {
+  validateId(winnerId, 'Winner ID');
+  const response = ensureSession(
+    await apiPost(`${PHYSICAL_GOLD_BASE_URL}/campaigns/my-prizes/${winnerId}/claim`, payload),
+  );
+  if (response?.success === false) {
+    throw new Error(response?.message || 'Failed to claim prize');
+  }
+  return extractData(response) ?? response;
 };

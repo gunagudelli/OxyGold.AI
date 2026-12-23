@@ -30,12 +30,12 @@ import PgLayout from "../components/PgLayout";
 import PgLoader from "../components/PgLoader";
 import FadeSlideIn from "../components/FadeSlideIn";
 import GuestLoginSheet from "../components/GuestLoginSheet";
-import { getUserOrders, getUserAddresses } from "../api/physicalGoldApi";
+import { getUserOrders, getUserAddresses, verifyPan, writeQuery } from "../api/physicalGoldApi";
 import { logger } from '../../utils/logger';
 
 // Wallet is hidden for now — flip to true to bring back the Wallet tile on
 // the profile summary (the PgWallet screen and API are untouched).
-const SHOW_WALLET = false;
+const SHOW_WALLET = true;
 
 // ─── Design Tokens — premium, restrained. One accent, used sparingly. ────────
 const T = {
@@ -147,6 +147,7 @@ const PgProfileScreen = ({ navigation, route }) => {
   const [wallet, setWallet] = useState(0);
   const [ordersCount, setOrdersCount] = useState(0);
   const [addressesCount, setAddressesCount] = useState(0);
+  const [primaryAddressText, setPrimaryAddressText] = useState("");
   const [loading, setLoading] = useState(true);
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -160,7 +161,10 @@ const PgProfileScreen = ({ navigation, route }) => {
   // PAN needs its own stable callback — uppercases the text as it's typed.
   const handlePanChange = useCallback((key, text) => {
     setFormData((prev) => ({ ...prev, panNumber: text.toUpperCase() }));
+    setPanVerified(false);
   }, []);
+  const [panVerified, setPanVerified] = useState(false);
+  const [verifyingPan, setVerifyingPan] = useState(false);
   const [showGuestSheet, setShowGuestSheet] = useState(false);
 
   useEffect(() => {
@@ -207,6 +211,7 @@ const PgProfileScreen = ({ navigation, route }) => {
 
 
       setFormData(formFields);
+      setPanVerified(Boolean(profileData.panVerified));
 
       // Required: first name, last name, gender, WhatsApp number and email
       // (mobile is the login number). PAN is optional. WhatsApp is read from
@@ -245,7 +250,19 @@ const PgProfileScreen = ({ navigation, route }) => {
         getUserAddresses(userId),
       ]);
       if (ordersRes.status === "fulfilled") setOrdersCount(ordersRes.value?.length || 0);
-      if (addressesRes.status === "fulfilled") setAddressesCount(addressesRes.value?.length || 0);
+      if (addressesRes.status === "fulfilled") {
+        const list = Array.isArray(addressesRes.value) ? addressesRes.value : [];
+        setAddressesCount(list.length);
+        const def = list.find((a) => a.isDefault || a.defaultAddress) || list[0];
+        if (def) {
+          const line = [def.addressType || def.label, def.addressLine1 || def.street, def.city, def.pincode]
+            .filter(Boolean)
+            .join(" · ");
+          setPrimaryAddressText(line);
+        } else {
+          setPrimaryAddressText("");
+        }
+      }
     } catch (e) {
       // For new users or 404, just show empty profile (no error)
       if (e?.status === 404) {
@@ -415,6 +432,26 @@ const PgProfileScreen = ({ navigation, route }) => {
   // and is processed within 7 working days. ──
   const SUPPORT_EMAIL = "support@askoxy.ai";
   const sendDeletionRequest = async () => {
+    const email = (formData.email || userEmail || "").trim();
+    if (userId && email) {
+      try {
+        const res = await writeQuery({
+          userId: Number(userId),
+          email,
+          query: `Account Deletion Request\n\nMobile: ${formData.mobileNumber || userPhone || "-"}\nReason: Requested via OxyGold mobile app`,
+        });
+        const ticketId = res?.randomTicketId || res?.ticketId || res?.id;
+        Alert.alert(
+          "Deletion Request Submitted",
+          ticketId
+            ? `Your account deletion request has been logged (Ticket: ${ticketId}). Our team will process it within 7 working days.`
+            : "Your account deletion request has been submitted. Our team will process it within 7 working days.",
+        );
+        return;
+      } catch {
+        // Fall back to email if helpdesk ticket creation fails
+      }
+    }
     const name = [formData.firstName, formData.lastName].filter(Boolean).join(" ");
     const subject = "Request to delete my account";
     const body =
@@ -613,10 +650,16 @@ const PgProfileScreen = ({ navigation, route }) => {
               onPress={() => navigation.navigate("PgWallet", { userId })}
               activeOpacity={0.7}
             >
-              <Text style={styles.statValue} numberOfLines={1}>
-                ₹{Number(wallet).toLocaleString("en-IN")}
-              </Text>
-              <Text style={styles.statLabel} numberOfLines={1}>Wallet</Text>
+              <View style={styles.statIconBox}>
+                <Ionicons name="wallet-outline" size={16} color={T.gold} />
+              </View>
+              <View style={styles.statCopy}>
+                <Text style={styles.statValue} numberOfLines={1}>
+                  ₹{Number(wallet).toLocaleString("en-IN")}
+                </Text>
+                <Text style={styles.statLabel} numberOfLines={1}>Wallet · Add</Text>
+              </View>
+              <Ionicons name="chevron-forward" size={14} color={T.faint} />
             </TouchableOpacity>
           )}
 
@@ -636,7 +679,7 @@ const PgProfileScreen = ({ navigation, route }) => {
           </TouchableOpacity>
 
           <TouchableOpacity accessibilityRole="button"
-            style={[styles.raisedSurface, styles.statCol]}
+            style={[styles.raisedSurface, styles.statCol, { flexBasis: "100%" }]}
             onPress={() => navigation.navigate("PgAddress", { userId })}
             activeOpacity={0.7}
           >
@@ -644,8 +687,12 @@ const PgProfileScreen = ({ navigation, route }) => {
               <Ionicons name="location-outline" size={16} color={T.gold} />
             </View>
             <View style={styles.statCopy}>
-              <Text style={styles.statValue} numberOfLines={1}>{addressesCount}</Text>
-              <Text style={styles.statLabel}>Addresses</Text>
+              <Text style={[styles.statValue, { fontSize: 14 }]} numberOfLines={1}>
+                {addressesCount > 0 ? `Saved Addresses (${addressesCount})` : "Delivery Addresses"}
+              </Text>
+              <Text style={styles.statLabel} numberOfLines={1}>
+                {primaryAddressText || "Tap to add a delivery address"}
+              </Text>
             </View>
             <Ionicons name="chevron-forward" size={14} color={T.faint} />
           </TouchableOpacity>
@@ -754,7 +801,57 @@ const PgProfileScreen = ({ navigation, route }) => {
             placeholder="ABCDE1234F"
             autoCapitalize="characters"
             maxLength={10}
+            verified={panVerified}
           />
+          {editing && /^[A-Z]{5}[0-9]{4}[A-Z]{1}$/.test((formData.panNumber || "").trim()) && !panVerified && (
+            <TouchableOpacity
+              accessibilityRole="button"
+              style={{
+                alignSelf: "flex-start",
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 6,
+                marginTop: 4,
+                marginBottom: 8,
+                paddingHorizontal: 12,
+                paddingVertical: 7,
+                borderRadius: pgTheme.radius.sm,
+                backgroundColor: T.goldTint,
+                borderWidth: 1,
+                borderColor: T.goldBorder,
+              }}
+              disabled={verifyingPan}
+              onPress={async () => {
+                if (!formData.firstName?.trim() || !formData.lastName?.trim()) {
+                  Alert.alert("Name Required", "Please enter your First and Last Name before verifying PAN.");
+                  return;
+                }
+                setVerifyingPan(true);
+                try {
+                  await verifyPan({
+                    pan: formData.panNumber.trim().toUpperCase(),
+                    firstName: formData.firstName.trim(),
+                    lastName: formData.lastName.trim(),
+                  });
+                  setPanVerified(true);
+                  Alert.alert("PAN Verified", "Your PAN details have been verified.");
+                } catch (err) {
+                  Alert.alert("Verification Failed", err?.message || "Unable to verify PAN.");
+                } finally {
+                  setVerifyingPan(false);
+                }
+              }}
+            >
+              {verifyingPan ? (
+                <ActivityIndicator size="small" color={T.gold} />
+              ) : (
+                <Ionicons name="shield-checkmark-outline" size={15} color={T.gold} />
+              )}
+              <Text style={{ fontSize: 12, fontWeight: "700", color: T.gold }}>
+                {verifyingPan ? "Verifying PAN..." : "Verify PAN"}
+              </Text>
+            </TouchableOpacity>
+          )}
 
           {editing && (
             <View style={styles.editActionsRow}>
@@ -788,6 +885,18 @@ const PgProfileScreen = ({ navigation, route }) => {
           <SectionHead title="Quick Actions" />
           {[
             {
+              icon: "sparkles-outline",
+              label: "Campaigns & Lucky Draw",
+              sub: "Join active gold campaigns & draws",
+              onPress: () => navigation.navigate("PgCampaigns"),
+            },
+            {
+              icon: "trophy-outline",
+              label: "My Rewards & Entries",
+              sub: "View prizes & claim rewards",
+              onPress: () => navigation.navigate("PgRewards"),
+            },
+            {
               icon: "headset-outline",
               label: "Help & Support",
               onPress: () => navigation.navigate("PgSupport"),
@@ -806,11 +915,6 @@ const PgProfileScreen = ({ navigation, route }) => {
               icon: "cube-outline",
               label: "Shipping Policy",
               onPress: () => navigation.navigate("PgShippingPolicy"),
-            },
-            {
-              icon: "return-down-back-outline",
-              label: "Return & Refund Policy",
-              onPress: () => navigation.navigate("PgReturnRefundPolicy"),
             },
             {
               icon: "close-circle-outline",

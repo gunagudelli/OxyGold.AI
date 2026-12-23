@@ -7,11 +7,25 @@ import {
   ActivityIndicator,
   TouchableOpacity,
   FlatList,
+  Modal,
+  TextInput,
+  Alert,
+  Image,
+  ScrollView,
+  Keyboard,
+  Platform,
 } from 'react-native';
+import * as ImagePicker from 'expo-image-picker';
 import { useSelector } from 'react-redux';
 import { Ionicons } from '@expo/vector-icons';
 import { selectUserId } from '../../store/authSlice';
-import { getWalletBalance, getWalletTransactions } from '../api/physicalGoldApi';
+import {
+  getWalletBalance,
+  getWalletTransactions,
+  uploadWalletDocument,
+  saveWalletUtrDetails,
+  fetchWalletUtrDetails,
+} from '../api/physicalGoldApi';
 import PgLayout from '../components/PgLayout';
 import PgLoader from '../components/PgLoader';
 import { logger } from '../../utils/logger';
@@ -43,7 +57,31 @@ const PgWalletScreen = ({ navigation }) => {
     isRefreshing: false,
     error: null,
     filter: 'ALL',
+    utrRequests: [],
   });
+  const [utrModalOpen, setUtrModalOpen] = useState(false);
+  const [utrAmount, setUtrAmount] = useState('');
+  const [utrNumber, setUtrNumber] = useState('');
+  const [utrDate, setUtrDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [utrComments, setUtrComments] = useState('');
+  const [utrProof, setUtrProof] = useState(null);
+  const [submittingUtr, setSubmittingUtr] = useState(false);
+  const [keyboardHeight, setKeyboardHeight] = useState(0);
+
+  useEffect(() => {
+    const showEvt = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+    const hideEvt = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
+    const onShow = Keyboard.addListener(showEvt, (e) => {
+      setKeyboardHeight(e?.endCoordinates?.height || 0);
+    });
+    const onHide = Keyboard.addListener(hideEvt, () => {
+      setKeyboardHeight(0);
+    });
+    return () => {
+      onShow.remove();
+      onHide.remove();
+    };
+  }, []);
 
   const patch = useCallback(
     (partial) => setState((prev) => ({ ...prev, ...partial })),
@@ -56,14 +94,33 @@ const PgWalletScreen = ({ navigation }) => {
     patch({ isLoading: true, error: null });
 
     try {
-      const [balRes, txRes] = await Promise.all([
+      const [balRes, txRes, utrRes] = await Promise.all([
         getWalletBalance(userId),
         getWalletTransactions(userId),
+        fetchWalletUtrDetails(userId).catch(() => []),
       ]);
 
+      const txList = Array.isArray(txRes)
+        ? txRes
+        : Array.isArray(txRes?.content)
+          ? txRes.content
+          : Array.isArray(txRes?.transactions)
+            ? txRes.transactions
+            : Array.isArray(txRes?.data)
+              ? txRes.data
+              : [];
+      const utrList = Array.isArray(utrRes)
+        ? utrRes
+        : Array.isArray(utrRes?.data)
+          ? utrRes.data
+          : Array.isArray(utrRes?.content)
+            ? utrRes.content
+            : [];
+
       patch({
-        balance: balRes?.balance || 0,
-        transactions: txRes || [],
+        balance: balRes?.balance ?? balRes?.data?.balance ?? 0,
+        transactions: txList,
+        utrRequests: utrList,
       });
     } catch (err) {
       logger.error('[Wallet] Fetch failed:', err);
@@ -82,6 +139,73 @@ const PgWalletScreen = ({ navigation }) => {
     fetchWalletData();
   };
 
+  const handlePickUtrProof = async () => {
+    const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (!perm.granted) {
+      Alert.alert('Permission Required', 'Please allow photo library access to upload your payment screenshot.');
+      return;
+    }
+    const res = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ['images'],
+      quality: 0.85,
+    });
+    if (!res.canceled && res.assets?.[0]) {
+      const asset = res.assets[0];
+      setUtrProof({
+        uri: asset.uri,
+        name: asset.fileName || 'utr-receipt.jpg',
+        type: asset.mimeType || 'image/jpeg',
+      });
+    }
+  };
+
+  const handleSubmitUtr = async () => {
+    const amt = Number(utrAmount);
+    if (!Number.isFinite(amt) || amt <= 0) {
+      Alert.alert('Invalid Amount', 'Please enter a valid transaction amount.');
+      return;
+    }
+    if (!utrNumber.trim()) {
+      Alert.alert('UTR Required', 'Please enter the bank UTR / reference number.');
+      return;
+    }
+    if (!utrProof?.uri) {
+      Alert.alert('Receipt Required', 'Please attach the payment proof screenshot.');
+      return;
+    }
+    setSubmittingUtr(true);
+    try {
+      const docRes = await uploadWalletDocument(userId, utrProof);
+      const responseData = Array.isArray(docRes?.data) ? docRes.data[0] : docRes?.data;
+      const documentId = Number(
+        responseData?.documentId ?? docRes?.documentId ?? responseData?.id ?? docRes?.id,
+      );
+      if (!Number.isInteger(documentId) || documentId <= 0) {
+        throw new Error('Document upload did not return a valid document ID.');
+      }
+      const dateStr = utrDate.trim() || new Date().toISOString().slice(0, 10);
+      await saveWalletUtrDetails({
+        userId: Number(userId),
+        transactionAmount: amt,
+        transactionDate: new Date(`${dateStr}T00:00:00`).toISOString(),
+        documentId,
+        utrNumber: utrNumber.trim(),
+        comments: utrComments.trim() || undefined,
+      });
+      setUtrModalOpen(false);
+      setUtrAmount('');
+      setUtrNumber('');
+      setUtrComments('');
+      setUtrProof(null);
+      Alert.alert('Request Submitted', 'Your wallet top-up request has been submitted for verification.');
+      fetchWalletData();
+    } catch (err) {
+      Alert.alert('Submission Failed', err?.message || 'Unable to submit UTR details.');
+    } finally {
+      setSubmittingUtr(false);
+    }
+  };
+
   const formatINR = (amount) =>
     new Intl.NumberFormat('en-IN', {
       style: 'currency',
@@ -97,10 +221,11 @@ const PgWalletScreen = ({ navigation }) => {
     });
 
   const getFilteredTransactions = () => {
-    if (state.filter === 'ALL') return state.transactions;
-    if (state.filter === 'CREDIT') return state.transactions.filter((tx) => tx.type === 'LOAD');
-    if (state.filter === 'DEBIT') return state.transactions.filter((tx) => tx.type !== 'LOAD');
-    return state.transactions;
+    const list = Array.isArray(state.transactions) ? state.transactions : [];
+    if (state.filter === 'ALL') return list;
+    if (state.filter === 'CREDIT') return list.filter((tx) => tx.type === 'LOAD');
+    if (state.filter === 'DEBIT') return list.filter((tx) => tx.type !== 'LOAD');
+    return list;
   };
 
   const filteredTransactions = getFilteredTransactions();
@@ -114,15 +239,46 @@ const PgWalletScreen = ({ navigation }) => {
           <Text accessibilityRole="header" style={styles.balanceLabel}>Available Balance</Text>
         </View>
         <Text style={styles.balanceValue}>
-          {state.isLoading ? '???' : formatINR(state.balance)}
+          {state.isLoading ? '—' : formatINR(state.balance)}
         </Text>
         <View style={styles.balanceFooterRow}>
           <Text style={styles.balanceFooterText}>OxyGold Secure Wallet</Text>
-          <View style={styles.balanceCheckBadge}>
-            <Ionicons name="checkmark" size={14} color={C.green} />
-          </View>
+          <TouchableOpacity
+            onPress={() => setUtrModalOpen(true)}
+            style={styles.addFundsBtn}
+            activeOpacity={0.8}
+          >
+            <Ionicons name="add-circle-outline" size={15} color={pgTheme.colors.primary} />
+            <Text style={styles.addFundsBtnText}>Add Funds (UTR)</Text>
+          </TouchableOpacity>
         </View>
       </View>
+
+      {state.utrRequests.length > 0 && (
+        <View style={styles.section}>
+          <View style={styles.sectionHeaderRow}>
+            <Text accessibilityRole="header" style={styles.sectionLabel}>Top-Up Requests</Text>
+            <Text style={styles.sectionCountText}>{state.utrRequests.length}</Text>
+          </View>
+          <View style={styles.utrListCard}>
+            {state.utrRequests.slice(0, 5).map((req, idx) => (
+              <View
+                key={String(req.id || req.utrNumber || idx)}
+                style={[styles.utrItemRow, idx < Math.min(state.utrRequests.length, 5) - 1 && styles.txRowDivider]}
+              >
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.txTitle}>UTR: {req.utrNumber || '—'}</Text>
+                  <Text style={styles.txDate}>{req.transactionDate || formatDate(req.createdAt)}</Text>
+                </View>
+                <View style={styles.txRight}>
+                  <Text style={styles.txAmount}>+{formatINR(req.transactionAmount || 0)}</Text>
+                  <Text style={styles.txStatusText}>{req.status || 'PENDING'}</Text>
+                </View>
+              </View>
+            ))}
+          </View>
+        </View>
+      )}
 
       <View accessibilityRole="tablist" style={styles.filterRow}>
         {FILTERS.map((filter) => {
@@ -188,6 +344,88 @@ const PgWalletScreen = ({ navigation }) => {
           />
         )}
       />
+
+      <Modal
+        visible={utrModalOpen}
+        transparent
+        animationType="slide"
+        statusBarTranslucent
+        onRequestClose={() => setUtrModalOpen(false)}
+      >
+        <View style={[styles.modalOverlay, keyboardHeight > 0 && { paddingBottom: keyboardHeight }]}>
+          <View style={styles.modalCard}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>Add Funds via Bank UTR</Text>
+              <TouchableOpacity onPress={() => setUtrModalOpen(false)}>
+                <Ionicons name="close" size={22} color={C.navy} />
+              </TouchableOpacity>
+            </View>
+            <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 12 }}>
+              <View>
+                <Text style={styles.inputLabel}>Amount (₹) *</Text>
+                <TextInput
+                  style={styles.input}
+                  value={utrAmount}
+                  onChangeText={setUtrAmount}
+                  keyboardType="numeric"
+                  placeholder="e.g. 5000"
+                  placeholderTextColor={C.textMuted}
+                />
+              </View>
+              <View>
+                <Text style={styles.inputLabel}>UTR / Reference Number *</Text>
+                <TextInput
+                  style={styles.input}
+                  value={utrNumber}
+                  onChangeText={setUtrNumber}
+                  placeholder="Enter bank UTR number"
+                  placeholderTextColor={C.textMuted}
+                />
+              </View>
+              <View>
+                <Text style={styles.inputLabel}>Transaction Date (YYYY-MM-DD)</Text>
+                <TextInput
+                  style={styles.input}
+                  value={utrDate}
+                  onChangeText={setUtrDate}
+                  placeholder="YYYY-MM-DD"
+                  placeholderTextColor={C.textMuted}
+                />
+              </View>
+              <View>
+                <Text style={styles.inputLabel}>Comments (Optional)</Text>
+                <TextInput
+                  style={styles.input}
+                  value={utrComments}
+                  onChangeText={setUtrComments}
+                  placeholder="Any remarks"
+                  placeholderTextColor={C.textMuted}
+                />
+              </View>
+              <TouchableOpacity style={styles.uploadBtn} onPress={handlePickUtrProof}>
+                <Ionicons name="cloud-upload-outline" size={18} color={C.gold} />
+                <Text style={styles.uploadBtnText}>
+                  {utrProof ? `Selected: ${utrProof.name}` : 'Upload Payment Screenshot *'}
+                </Text>
+              </TouchableOpacity>
+              {utrProof?.uri && (
+                <Image source={{ uri: utrProof.uri }} style={styles.proofThumb} resizeMode="cover" />
+              )}
+              <TouchableOpacity
+                style={[styles.submitBtn, submittingUtr && { opacity: 0.65 }]}
+                onPress={handleSubmitUtr}
+                disabled={submittingUtr}
+              >
+                {submittingUtr ? (
+                  <ActivityIndicator size="small" color={pgTheme.colors.onPrimary} />
+                ) : (
+                  <Text style={styles.submitBtnText}>Submit Top-Up Request</Text>
+                )}
+              </TouchableOpacity>
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
     </PgLayout>
   );
 };
@@ -212,7 +450,7 @@ const WalletTransaction = React.memo(({ transaction, first, last }) => {
       </View>
       <View style={styles.txRight}>
         <Text style={[styles.txAmount, credit && styles.txAmountCredit]}>
-          {credit ? '+' : '?'}{formatINR(transaction.amount)}
+          {credit ? '+' : '-'}{formatINR(transaction.amount)}
         </Text>
         <View style={styles.txStatusRow}>
           <View style={[styles.txStatusDot, { backgroundColor: statusColor }]} />
@@ -405,6 +643,81 @@ const styles = StyleSheet.create({
     borderColor: pgTheme.colors.dangerTint,
   },
   errorText: { fontSize: pgTheme.type.small.fontSize, fontWeight: '600', color: C.red },
+  addFundsBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: pgTheme.colors.champagne,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: pgTheme.radius.sm,
+  },
+  addFundsBtnText: { fontSize: 12, fontWeight: '700', color: pgTheme.colors.primary },
+  utrListCard: {
+    backgroundColor: pgTheme.colors.bg,
+    borderRadius: pgTheme.radius.md,
+    borderWidth: 1,
+    borderColor: C.border,
+  },
+  utrItemRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+  },
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: pgTheme.colors.overlay,
+    justifyContent: 'flex-end',
+  },
+  modalCard: {
+    backgroundColor: pgTheme.colors.bg,
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
+    padding: pgTheme.space.lg,
+    maxHeight: '85%',
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 14,
+  },
+  modalTitle: { fontSize: 17, fontWeight: '700', color: C.navy },
+  inputLabel: { fontSize: 12, fontWeight: '600', color: C.navyLight, marginBottom: 4 },
+  input: {
+    borderWidth: 1,
+    borderColor: C.border,
+    borderRadius: pgTheme.radius.md,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    fontSize: 14,
+    color: C.navy,
+    backgroundColor: pgTheme.colors.bgSubtle,
+  },
+  uploadBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingVertical: 12,
+    borderRadius: pgTheme.radius.md,
+    borderWidth: 1,
+    borderStyle: 'dashed',
+    borderColor: C.gold,
+    backgroundColor: pgTheme.colors.primaryTint,
+  },
+  uploadBtnText: { fontSize: 13, fontWeight: '600', color: C.gold },
+  proofThumb: { width: '100%', height: 140, borderRadius: pgTheme.radius.md },
+  submitBtn: {
+    backgroundColor: pgTheme.colors.primary,
+    borderRadius: pgTheme.radius.md,
+    paddingVertical: 13,
+    alignItems: 'center',
+    marginTop: 4,
+  },
+  submitBtnText: { fontSize: 14, fontWeight: '700', color: pgTheme.colors.onPrimary },
 });
 
 export default PgWalletScreen;

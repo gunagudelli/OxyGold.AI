@@ -2,7 +2,7 @@
   "expo": {
     "name": "OXYGOLD.AI",
     "slug": "DigitalGoldApp",
-    "version": "1.0.0",
+    "version": "1.0.9",
     "orientation": "portrait",
     "icon": "./assets/og-logo.png",
     "userInterfaceStyle": "light",
@@ -47,14 +47,12 @@
         {
           "locationAlwaysAndWhenInUsePermission": "OXYGOLD.AI uses your location to auto-fill your delivery address accurately."
         }
-      ],
-      "expo-secure-store"
+      ]
     ],
-    "owner": "chinna1423",
     "extra": {
       "eas": {
         "projectId": "c30702a3-cc5d-4bc2-858d-8c6473db42b8"
       }
     }
-    }
   }
+}

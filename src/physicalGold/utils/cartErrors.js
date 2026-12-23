@@ -19,5 +19,13 @@ export const showCartActionError = (error, navigation) => {
     return;
   }
 
+  if (/invalid making fee type/i.test(message)) {
+    Alert.alert(
+      'Variant Pricing Unavailable',
+      'This product variant cannot be added right now due to a server pricing configuration issue. Please try another weight/variant or contact support.',
+    );
+    return;
+  }
+
   Alert.alert('Error', message);
 };

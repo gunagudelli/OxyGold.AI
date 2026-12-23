@@ -31,6 +31,8 @@ import PgCancellationPolicyScreen   from '../physicalGold/screens/PgCancellation
 import PgLegalScreen                from '../physicalGold/screens/PgLegalScreen';
 import PgSupportScreen              from '../physicalGold/screens/PgSupportScreen';
 import PgAboutScreen                from '../physicalGold/screens/PgAboutScreen';
+import PgCampaignsScreen            from '../physicalGold/screens/PgCampaignsScreen';
+import PgRewardsScreen              from '../physicalGold/screens/PgRewardsScreen';
 
 const Stack = createNativeStackNavigator();
 const SCREEN = { headerShown: false, contentStyle: { backgroundColor: colors.background } };
@@ -94,6 +96,8 @@ const AppNavigator = ({ navigationRef }) => {
         <Stack.Screen name="PgLegal"               component={PgLegalScreen} />
         <Stack.Screen name="PgSupport"              component={PgSupportScreen} />
         <Stack.Screen name="PgAbout"                component={PgAboutScreen} />
+        <Stack.Screen name="PgCampaigns"            component={PgCampaignsScreen} />
+        <Stack.Screen name="PgRewards"              component={PgRewardsScreen} />
 
       </Stack.Navigator>
     </NavigationContainer>

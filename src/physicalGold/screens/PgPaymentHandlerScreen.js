@@ -95,6 +95,7 @@ const PgPaymentHandlerScreen = ({ navigation, route }) => {
     paymentSessionId,
     totalAmount,
     paymentMode = "CASHFREE",
+    isTestUser = false,
   } = route?.params || {};
 
 
@@ -247,14 +248,12 @@ const PgPaymentHandlerScreen = ({ navigation, route }) => {
       // Backend might be using txnId as Cashfree order_id
       const cashfreeOrderId = txnId || orderId.toString();
 
-      // Backend issues PRODUCTION session tokens — the web app's equivalent
-      // checkout (CartSlider.tsx) loads Cashfree with `mode: "production"`.
-      // Validating a production session against SANDBOX is what was causing
-      // the SDK's "token is not present" error.
+      // Match website Config.js getCashfreeMode(isTestUser):
+      // sandbox for testUser accounts, production for regular customers.
       let session = new CFSession(
         cleanSessionId,
         cashfreeOrderId,
-        CFEnvironment.PRODUCTION,
+        isTestUser ? CFEnvironment.SANDBOX : CFEnvironment.PRODUCTION,
       );
 
       // Set callback then launch

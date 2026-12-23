@@ -11,6 +11,7 @@ import {
   ActivityIndicator,
   Alert,
   Modal,
+  TextInput,
   useWindowDimensions,
   BackHandler,
   Share,
@@ -34,6 +35,9 @@ import {
   addToCart,
   getCart,
   generateModelImage,
+  fetchProductRatings,
+  voteRating,
+  removeRatingVote,
 } from "../api/physicalGoldApi";
 import { performanceMonitor } from "../../utils/performanceMonitor";
 import { useApiCall } from "../../hooks/useApiCall";
@@ -265,6 +269,83 @@ const PgProductDetailsScreen = ({ navigation, route }) => {
       .catch(() => {});
     return () => { alive = false; };
   }, [productId]);
+
+  // ── Pincode serviceability check ──
+  const [pincode, setPincode] = useState("");
+  const [pincodeResult, setPincodeResult] = useState(null); // { ok, text }
+  const [checkingPincode, setCheckingPincode] = useState(false);
+
+  const handleCheckPincode = async () => {
+    const clean = pincode.replace(/\D/g, "");
+    if (clean.length !== 6) {
+      setPincodeResult({ ok: false, text: "Enter a valid 6-digit pincode." });
+      return;
+    }
+    setCheckingPincode(true);
+    setPincodeResult(null);
+    try {
+      const res = await fetch(`https://api.postalpincode.in/pincode/${clean}`);
+      const json = await res.json();
+      const post = json?.[0]?.PostOffice?.[0];
+      if (json?.[0]?.Status === "Success" && post) {
+        setPincodeResult({
+          ok: true,
+          text: `Deliverable to ${post.District}, ${post.State} (${clean}) · Free Insured Delivery`,
+        });
+      } else {
+        setPincodeResult({ ok: false, text: "Pincode not serviceable or invalid." });
+      }
+    } catch {
+      setPincodeResult({ ok: false, text: "Could not check pincode right now." });
+    } finally {
+      setCheckingPincode(false);
+    }
+  };
+
+  // ── Product Ratings & Reviews ──
+  const [reviews, setReviews] = useState([]);
+  const [reviewsTotal, setReviewsTotal] = useState(0);
+  const [reviewsLoading, setReviewsLoading] = useState(false);
+  const [reviewStarFilter, setReviewStarFilter] = useState(null);
+
+  const loadReviews = useCallback(async (starFilter = reviewStarFilter) => {
+    if (!productId) return;
+    setReviewsLoading(true);
+    try {
+      const res = await fetchProductRatings(productId, {
+        ...(starFilter ? { rating: starFilter } : {}),
+        page: 0,
+        size: 5,
+      });
+      setReviews(Array.isArray(res?.content) ? res.content : []);
+      setReviewsTotal(Number(res?.totalElements || 0));
+    } catch {
+      setReviews([]);
+    } finally {
+      setReviewsLoading(false);
+    }
+  }, [productId, reviewStarFilter]);
+
+  useEffect(() => {
+    loadReviews(reviewStarFilter);
+  }, [productId, reviewStarFilter]);
+
+  const handleVoteReview = async (rev) => {
+    if (!userId) {
+      openGuestSheet();
+      return;
+    }
+    const id = rev.id ?? rev.reviewId;
+    if (!id) return;
+    try {
+      if (rev.currentUserVote === "HELPFUL") {
+        await removeRatingVote(id);
+      } else {
+        await voteRating(id, "HELPFUL");
+      }
+      loadReviews(reviewStarFilter);
+    } catch {}
+  };
 
   const handleSimilarAddToCart = async (similar, variant) => {
     if (!userId) {
@@ -665,6 +746,34 @@ const PgProductDetailsScreen = ({ navigation, route }) => {
                 <Text style={s.freeDeliveryNote}>Free Delivery · Pan India</Text>
               </View>
 
+              <View style={s.pincodeRow}>
+                <TextInput
+                  style={s.pincodeInput}
+                  value={pincode}
+                  onChangeText={(t) => setPincode(t.replace(/\D/g, "").slice(0, 6))}
+                  keyboardType="number-pad"
+                  maxLength={6}
+                  placeholder="Enter 6-digit pincode"
+                  placeholderTextColor={pgTheme.colors.textDisabled}
+                />
+                <TouchableOpacity
+                  style={s.pincodeBtn}
+                  onPress={handleCheckPincode}
+                  disabled={checkingPincode}
+                >
+                  {checkingPincode ? (
+                    <ActivityIndicator size="small" color={pgTheme.colors.onPrimary} />
+                  ) : (
+                    <Text style={s.pincodeBtnText}>Check</Text>
+                  )}
+                </TouchableOpacity>
+              </View>
+              {pincodeResult && (
+                <Text style={[s.pincodeStatus, { color: pincodeResult.ok ? C.green : pgTheme.colors.danger }]}>
+                  {pincodeResult.text}
+                </Text>
+              )}
+
               {/* Variant Selector */}
               {variants.length > 1 && (
                 <View style={s.variantInPrice}>
@@ -834,7 +943,7 @@ const PgProductDetailsScreen = ({ navigation, route }) => {
                       value={`₹${fmt(priceBreakup.gstAmount)}`}
                     />
                     {breakupWaiver > 0 && (
-                      <SpecRow label="Discount" value={`-?${fmt(breakupWaiver)}`} accent />
+                      <SpecRow label="Discount" value={`-₹${fmt(breakupWaiver)}`} accent />
                     )}
                     {Number(priceBreakup.makingAmount) > 0 && (
                       <SpecRow
@@ -853,6 +962,69 @@ const PgProductDetailsScreen = ({ navigation, route }) => {
                 ) : null}
               </View>
             )}
+
+            <View style={s.card}>
+              <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 8 }}>
+                <SectionHeader title={`Customer Reviews (${reviewsTotal})`} />
+              </View>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, marginBottom: 12 }}>
+                {[
+                  { label: "All", val: null },
+                  { label: "5 ★", val: 5 },
+                  { label: "4 ★", val: 4 },
+                  { label: "3 ★", val: 3 },
+                ].map((f) => {
+                  const active = reviewStarFilter === f.val;
+                  return (
+                    <TouchableOpacity
+                      key={String(f.label)}
+                      onPress={() => setReviewStarFilter(f.val)}
+                      style={[s.reviewFilterChip, active && s.reviewFilterChipActive]}
+                    >
+                      <Text style={[s.reviewFilterText, active && s.reviewFilterTextActive]}>{f.label}</Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </ScrollView>
+              {reviewsLoading ? (
+                <ActivityIndicator size="small" color={pgTheme.colors.primary} style={{ marginVertical: 12 }} />
+              ) : reviews.length === 0 ? (
+                <Text style={{ fontSize: 13, color: pgTheme.colors.textMuted, paddingVertical: 8 }}>
+                  No reviews yet for this selection.
+                </Text>
+              ) : (
+                reviews.map((rev, idx) => (
+                  <View key={String(rev.id || rev.reviewId || idx)} style={[s.reviewCard, idx > 0 && s.reviewCardBorder]}>
+                    <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
+                      <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                        <View style={s.ratingBadge}>
+                          <Text style={s.ratingBadgeText}>{rev.rating} ★</Text>
+                        </View>
+                        <Text style={s.reviewTitle} numberOfLines={1}>{rev.title || "Verified Review"}</Text>
+                      </View>
+                      {rev.verifiedPurchase && (
+                        <Text style={s.verifiedTag}>Verified</Text>
+                      )}
+                    </View>
+                    <Text style={s.reviewBody}>{rev.reviewText}</Text>
+                    <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginTop: 6 }}>
+                      <Text style={s.reviewAuthor}>{rev.reviewerName || "Customer"}</Text>
+                      <TouchableOpacity
+                        style={s.helpfulBtn}
+                        onPress={() => handleVoteReview(rev)}
+                      >
+                        <Ionicons
+                          name={rev.currentUserVote === "HELPFUL" ? "thumbs-up" : "thumbs-up-outline"}
+                          size={13}
+                          color={pgTheme.colors.primary}
+                        />
+                        <Text style={s.helpfulText}>Helpful ({rev.helpfulCount ?? 0})</Text>
+                      </TouchableOpacity>
+                    </View>
+                  </View>
+                ))
+              )}
+            </View>
 
             <SimilarProducts
               products={similarProducts}
@@ -1656,6 +1828,62 @@ const s = StyleSheet.create({
     marginTop: 2,
     textAlign: "center",
   },
+  pincodeRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    marginTop: 8,
+  },
+  pincodeInput: {
+    flex: 1,
+    borderWidth: 1,
+    borderColor: pgTheme.colors.border,
+    borderRadius: pgTheme.radius.sm,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    fontSize: 13,
+    color: pgTheme.colors.text,
+    backgroundColor: pgTheme.colors.bgSubtle,
+  },
+  pincodeBtn: {
+    backgroundColor: pgTheme.colors.primary,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: pgTheme.radius.sm,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  pincodeBtnText: { fontSize: 12, fontWeight: "700", color: pgTheme.colors.onPrimary },
+  pincodeStatus: { fontSize: 12, fontWeight: "500", marginTop: 5 },
+  reviewFilterChip: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: pgTheme.colors.border,
+    backgroundColor: pgTheme.colors.bgSubtle,
+  },
+  reviewFilterChipActive: {
+    backgroundColor: pgTheme.colors.primary,
+    borderColor: pgTheme.colors.primary,
+  },
+  reviewFilterText: { fontSize: 12, fontWeight: "600", color: pgTheme.colors.textMuted },
+  reviewFilterTextActive: { color: pgTheme.colors.onPrimary },
+  reviewCard: { paddingVertical: 10, gap: 4 },
+  reviewCardBorder: { borderTopWidth: 1, borderTopColor: pgTheme.colors.divider },
+  ratingBadge: {
+    backgroundColor: pgTheme.colors.success,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 4,
+  },
+  ratingBadgeText: { fontSize: 11, fontWeight: "700", color: pgTheme.colors.onPrimary },
+  reviewTitle: { fontSize: 13, fontWeight: "700", color: pgTheme.colors.text, flexShrink: 1 },
+  verifiedTag: { fontSize: 11, fontWeight: "600", color: pgTheme.colors.success },
+  reviewBody: { fontSize: 13, color: pgTheme.colors.textSecondary, lineHeight: 18 },
+  reviewAuthor: { fontSize: 11, color: pgTheme.colors.textMuted },
+  helpfulBtn: { flexDirection: "row", alignItems: "center", gap: 4 },
+  helpfulText: { fontSize: 11, fontWeight: "600", color: pgTheme.colors.primary },
 });
 
 export default PgProductDetailsScreen;
