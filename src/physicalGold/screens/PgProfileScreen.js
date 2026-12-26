@@ -12,7 +12,6 @@ import {
   Image,
   Linking,
 } from "react-native";
-import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useSelector, useDispatch } from "react-redux";
 import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
@@ -20,7 +19,6 @@ import {
   selectUserId,
   selectUserEmail,
   selectUserPhone,
-  selectAccessToken,
   selectRefreshToken,
 } from "../../store/authSlice";
 import { apiGet, apiPost } from "../../services/apiClient";
@@ -30,7 +28,7 @@ import PgLayout from "../components/PgLayout";
 import PgLoader from "../components/PgLoader";
 import FadeSlideIn from "../components/FadeSlideIn";
 import GuestLoginSheet from "../components/GuestLoginSheet";
-import { getUserOrders, getUserAddresses, verifyPan, writeQuery } from "../api/physicalGoldApi";
+import { getUserOrders, getUserAddresses, verifyPan, writeQuery, fetchWalletUtrDetails } from "../api/physicalGoldApi";
 import { logger } from '../../utils/logger';
 
 // Wallet is hidden for now — flip to true to bring back the Wallet tile on
@@ -237,12 +235,19 @@ const PgProfileScreen = ({ navigation, route }) => {
         }, 500);
       }
 
-      if (SHOW_WALLET) try {
-        const walletData = await apiGet(
-          `${PHYSICAL_GOLD_BASE_URL}/wallet/getWallet/${userId}`,
-        );
-        setWallet(walletData?.data?.balance || walletData?.balance || 0);
-      } catch (e) {}
+      if (SHOW_WALLET) {
+        // Same balance as the website: approved amount (UTR details), else getWallet.
+        const [utrRes, walletRes] = await Promise.allSettled([
+          fetchWalletUtrDetails(userId),
+          apiGet(`${PHYSICAL_GOLD_BASE_URL}/wallet/getWallet/${userId}`),
+        ]);
+        const raw = utrRes.status === "fulfilled"
+          ? utrRes.value?.transactionAmount ?? utrRes.value?.data?.transactionAmount
+          : undefined;
+        const approved = Number(raw);
+        if (raw !== undefined && raw !== null && Number.isFinite(approved)) setWallet(Math.round(approved * 100) / 100);
+        else if (walletRes.status === "fulfilled") setWallet(walletRes.value?.data?.balance || walletRes.value?.balance || 0);
+      }
 
       // Quick-stats counts for the profile header tiles — best-effort, read-only.
       const [ordersRes, addressesRes] = await Promise.allSettled([
@@ -430,7 +435,7 @@ const PgProfileScreen = ({ navigation, route }) => {
   // ── Request account deletion — same process as the web: the request goes
   // to support by email (pre-filled with the user's ID and mobile number)
   // and is processed within 7 working days. ──
-  const SUPPORT_EMAIL = "support@askoxy.ai";
+  const SUPPORT_EMAIL = "support@oxygold.ai";
   const sendDeletionRequest = async () => {
     const email = (formData.email || userEmail || "").trim();
     if (userId && email) {
@@ -592,7 +597,7 @@ const PgProfileScreen = ({ navigation, route }) => {
       {/* ── Profile Hero — fixed at the top, doesn't scroll away ── */}
       <FadeSlideIn style={[styles.raisedSurface, styles.heroCard]}>
         <LinearGradient
-          colors={[pgTheme.colors.chrome, pgTheme.colors.chromeSoft]}
+          colors={HERO_BG}
           start={{ x: 0, y: 0 }}
           end={{ x: 1, y: 1 }}
           style={styles.heroContent}
@@ -604,12 +609,12 @@ const PgProfileScreen = ({ navigation, route }) => {
             <Text accessibilityRole="header" style={styles.heroName} numberOfLines={2}>{displayName}</Text>
             {!!(formData.mobileNumber || userPhone) && (
               <View style={styles.heroContactRow}>
-                <Ionicons name="call-outline" size={13} color={pgTheme.colors.primaryBorder} />
+                <Ionicons name="call-outline" size={13} color={HERO_INK} />
                 <Text style={styles.heroContact}>{formData.mobileNumber || userPhone}</Text>
               </View>
             )}
             <View style={styles.heroContactRow}>
-              <Ionicons name="mail-outline" size={13} color={pgTheme.colors.primaryBorder} />
+              <Ionicons name="mail-outline" size={13} color={HERO_INK} />
               <Text style={styles.heroContact} numberOfLines={2}>
                 {formData.email || userEmail || "user@example.com"}
               </Text>
@@ -628,7 +633,7 @@ const PgProfileScreen = ({ navigation, route }) => {
             <Ionicons
               name={editing ? "close" : "pencil-outline"}
               size={13}
-              color={pgTheme.colors.goldInk}
+              color={HERO_INK}
             />
             <Text style={styles.heroEditBtnText}>{editing ? "Cancel" : "Edit"}</Text>
           </TouchableOpacity>
@@ -642,60 +647,45 @@ const PgProfileScreen = ({ navigation, route }) => {
       >
         {/* ── One cohesive panel: Summary, Info, Actions ── */}
         <FadeSlideIn delay={60}>
-        {/* ── Account Summary — light gold tint, like Home's sections ── */}
-        <View style={styles.statsRow}>
-          {SHOW_WALLET && (
+        {/* ── Account summary: one card, three equal columns (value · label) ── */}
+        <View style={[styles.raisedSurface, styles.statsCard]}>
+          {[
+            SHOW_WALLET && {
+              key: "wallet",
+              value: `₹${Number(wallet).toLocaleString("en-IN")}`,
+              label: "Wallet",
+              a11y: `Wallet balance ₹${Number(wallet).toLocaleString("en-IN")}, add money`,
+              onPress: () => navigation.navigate("PgWallet", { userId }),
+            },
+            {
+              key: "orders",
+              value: String(ordersCount),
+              label: "My Orders",
+              a11y: `My orders, ${ordersCount}`,
+              onPress: () => navigation.navigate("PgOrders", { userId }),
+            },
+            {
+              key: "addresses",
+              value: String(addressesCount),
+              label: addressesCount === 1 ? "Address" : "Addresses",
+              a11y: addressesCount > 0 ? `Saved addresses, ${addressesCount}` : "Add a delivery address",
+              onPress: () => navigation.navigate("PgAddress", { userId }),
+            },
+          ].filter(Boolean).map((stat, i) => (
             <TouchableOpacity accessibilityRole="button"
-              style={[styles.raisedSurface, styles.statCol]}
-              onPress={() => navigation.navigate("PgWallet", { userId })}
+              key={stat.key}
+              accessibilityLabel={stat.a11y}
+              style={[styles.statCol, i > 0 && styles.statDivider]}
+              onPress={stat.onPress}
               activeOpacity={0.7}
             >
-              <View style={styles.statIconBox}>
-                <Ionicons name="wallet-outline" size={16} color={T.gold} />
+              <Text style={styles.statValue} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}>{stat.value}</Text>
+              <View style={styles.statLabelRow}>
+                <Text style={styles.statLabel} numberOfLines={1}>{stat.label}</Text>
+                <Ionicons name="chevron-forward" size={12} color={T.faint} />
               </View>
-              <View style={styles.statCopy}>
-                <Text style={styles.statValue} numberOfLines={1}>
-                  ₹{Number(wallet).toLocaleString("en-IN")}
-                </Text>
-                <Text style={styles.statLabel} numberOfLines={1}>Wallet · Add</Text>
-              </View>
-              <Ionicons name="chevron-forward" size={14} color={T.faint} />
             </TouchableOpacity>
-          )}
-
-          <TouchableOpacity accessibilityRole="button"
-            style={[styles.raisedSurface, styles.statCol]}
-            onPress={() => navigation.navigate("PgOrders", { userId })}
-            activeOpacity={0.7}
-          >
-            <View style={styles.statIconBox}>
-              <Ionicons name="receipt-outline" size={16} color={T.gold} />
-            </View>
-            <View style={styles.statCopy}>
-              <Text style={styles.statValue} numberOfLines={1}>{ordersCount}</Text>
-              <Text style={styles.statLabel}>My Orders</Text>
-            </View>
-            <Ionicons name="chevron-forward" size={14} color={T.faint} />
-          </TouchableOpacity>
-
-          <TouchableOpacity accessibilityRole="button"
-            style={[styles.raisedSurface, styles.statCol, { flexBasis: "100%" }]}
-            onPress={() => navigation.navigate("PgAddress", { userId })}
-            activeOpacity={0.7}
-          >
-            <View style={styles.statIconBox}>
-              <Ionicons name="location-outline" size={16} color={T.gold} />
-            </View>
-            <View style={styles.statCopy}>
-              <Text style={[styles.statValue, { fontSize: 14 }]} numberOfLines={1}>
-                {addressesCount > 0 ? `Saved Addresses (${addressesCount})` : "Delivery Addresses"}
-              </Text>
-              <Text style={styles.statLabel} numberOfLines={1}>
-                {primaryAddressText || "Tap to add a delivery address"}
-              </Text>
-            </View>
-            <Ionicons name="chevron-forward" size={14} color={T.faint} />
-          </TouchableOpacity>
+          ))}
         </View>
 
         <View style={[styles.raisedSurface, styles.panel]}>
@@ -880,10 +870,9 @@ const PgProfileScreen = ({ navigation, route }) => {
         </View>
 
         </View>
-        {/* ── Quick Actions ── */}
-        <View style={styles.quickActions}>
-          <SectionHead title="Quick Actions" />
-          {[
+        {/* ── Quick Actions + Policies: two grouped lists (one card each, hairline rows) ── */}
+        {(() => {
+          const links = [
             {
               icon: "sparkles-outline",
               label: "Campaigns & Lucky Draw",
@@ -892,7 +881,7 @@ const PgProfileScreen = ({ navigation, route }) => {
             },
             {
               icon: "trophy-outline",
-              label: "My Rewards & Entries",
+              label: "My Entries & Prizes",
               sub: "View prizes & claim rewards",
               onPress: () => navigation.navigate("PgRewards"),
             },
@@ -931,21 +920,33 @@ const PgProfileScreen = ({ navigation, route }) => {
               label: "Cookie Policy",
               onPress: () => navigation.navigate("PgCookiePolicy"),
             },
-          ].map((item) => (
-            <TouchableOpacity accessibilityRole="button"
-              key={item.label}
-              style={[styles.raisedSurface, styles.linkRow]}
-              onPress={item.onPress}
-              activeOpacity={0.7}
-            >
-              <View style={styles.linkIconBox}>
-                <Ionicons name={item.icon} size={15} color={T.gold} />
+          ];
+          const groups = [
+            ["Quick Actions", links.slice(0, 3)],
+            ["Policies & FAQs", links.slice(3)],
+          ];
+          return groups.map(([title, items]) => (
+            <View key={title} style={styles.quickActions}>
+              <SectionHead title={title} />
+              <View style={[styles.raisedSurface, styles.linkGroup]}>
+                {items.map((item, i) => (
+                  <TouchableOpacity accessibilityRole="button"
+                    key={item.label}
+                    style={[styles.linkRow, i > 0 && styles.linkRowDivider]}
+                    onPress={item.onPress}
+                    activeOpacity={0.7}
+                  >
+                    <View style={styles.linkIconBox}>
+                      <Ionicons name={item.icon} size={15} color={T.gold} />
+                    </View>
+                    <Text style={styles.linkRowText}>{item.label}</Text>
+                    <Ionicons name="chevron-forward" size={16} color={T.faint} />
+                  </TouchableOpacity>
+                ))}
               </View>
-              <Text style={styles.linkRowText}>{item.label}</Text>
-              <Ionicons name="chevron-forward" size={16} color={T.faint} />
-            </TouchableOpacity>
-          ))}
-        </View>
+            </View>
+          ));
+        })()}
 
         </FadeSlideIn>
 
@@ -983,6 +984,11 @@ const PgProfileScreen = ({ navigation, route }) => {
 };
 
 // ─── Styles ───────────────────────────────────────────────────────────────────
+// Profile banner: soft champagne gold, the same family as the Deliver-to bar and pills.
+const HERO_BG = ["#FFFAF0", "#F5E7C6"];
+const HERO_INK = pgTheme.colors.goldInk;
+const HERO_LINE = "#E8D3A2";
+
 const styles = StyleSheet.create({
   scroll: { paddingHorizontal: pgTheme.layout.gutter, paddingTop: pgTheme.space.md, paddingBottom: pgTheme.space.xl, backgroundColor: pgTheme.colors.background },
 
@@ -992,10 +998,10 @@ const styles = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: pgTheme.colors.border,
     shadowColor: pgTheme.colors.shadow,
-    shadowOpacity: 0.11,
-    shadowRadius: 5,
+    shadowOpacity: 0.06,
+    shadowRadius: 6,
     shadowOffset: { width: 0, height: 2 },
-    elevation: 2,
+    elevation: 1,
   },
   panel: {
     padding: pgTheme.space.lg,
@@ -1003,7 +1009,6 @@ const styles = StyleSheet.create({
   },
 
   // ── Hairline between sections inside the panel ──
-  hairline: { height: 1, backgroundColor: T.divider, marginVertical: 18 },
 
   heroCard: { marginHorizontal: pgTheme.layout.gutter, marginTop: pgTheme.space.md, borderWidth: 0 },
   heroContent: {
@@ -1012,6 +1017,8 @@ const styles = StyleSheet.create({
     gap: pgTheme.space.sm,
     borderRadius: pgTheme.radius.lg,
     padding: pgTheme.space.md,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: HERO_LINE,
   },
 
   // ── Guest state — not logged in ──
@@ -1032,11 +1039,12 @@ const styles = StyleSheet.create({
   },
   guestLoginBtn: {
     backgroundColor: pgTheme.colors.offerBg,
-    borderRadius: pgTheme.radius.md,
+    borderRadius: 10,
     paddingHorizontal: pgTheme.space.xxl,
-    paddingVertical: 13,
+    minHeight: pgTheme.layout.buttonHeight,
+    justifyContent: "center",
   },
-  guestLoginBtnText: { color: pgTheme.colors.goldInk, fontSize: pgTheme.type.price.fontSize, fontWeight: "600" },
+  guestLoginBtnText: { color: pgTheme.colors.goldInk, fontSize: 14, fontWeight: "600" },
   avatar: {
     width: 56,
     height: 56,
@@ -1045,71 +1053,61 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     alignItems: "center",
     borderWidth: 2,
-    borderColor: pgTheme.colors.onDarkText,
+    borderColor: "#FFFFFF",
+    backgroundColor: "#FFFFFF",
   },
   avatarImg: { width: 52, height: 52 },
   heroInfo: { flex: 1, minWidth: 0 },
   heroName: {
     fontSize: pgTheme.type.heading.fontSize,
     fontWeight: "700",
-    color: pgTheme.colors.onPrimary,
+    color: pgTheme.colors.text,
     marginBottom: 2,
     letterSpacing: -0.2,
   },
   heroContactRow: { flexDirection: "row", alignItems: "center", gap: pgTheme.space.xs, marginTop: 2 },
-  heroContact: { flexShrink: 1, fontSize: pgTheme.type.small.fontSize, color: pgTheme.colors.primaryBorder },
+  heroContact: { flexShrink: 1, fontSize: pgTheme.type.small.fontSize, color: pgTheme.colors.textSecondary },
   idBadge: {
     alignSelf: "flex-start",
-    backgroundColor: pgTheme.colors.onDarkBorder,
+    backgroundColor: "rgba(118,82,12,0.10)",
     borderRadius: pgTheme.radius.md,
     paddingHorizontal: 9,
     paddingVertical: 3,
     marginTop: 6,
   },
-  idBadgeText: { fontSize: pgTheme.type.caption.fontSize, fontWeight: "600", color: pgTheme.colors.onPrimary, letterSpacing: 0.2 },
+  idBadgeText: { fontSize: pgTheme.type.caption.fontSize, fontWeight: "600", color: HERO_INK, letterSpacing: 0.2 },
   heroEditBtn: {
     flexDirection: "row",
     alignItems: "center",
     gap: pgTheme.space.xs,
     borderRadius: pgTheme.radius.md,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: pgTheme.colors.primaryBorder,
-    backgroundColor: pgTheme.colors.champagne,
+    borderColor: HERO_LINE,
+    backgroundColor: pgTheme.colors.bg,
     minHeight: 36,
     paddingHorizontal: pgTheme.space.sm,
     paddingVertical: pgTheme.space.xs,
   },
-  heroEditBtnText: { fontSize: pgTheme.type.small.fontSize, fontWeight: "500", color: pgTheme.colors.goldInk },
+  heroEditBtnText: { fontSize: pgTheme.type.small.fontSize, fontWeight: "600", color: HERO_INK },
 
-  statsRow: { flexDirection: "row", flexWrap: "wrap", gap: pgTheme.space.sm },
+  statsCard: { flexDirection: "row", paddingVertical: 14 },
   statCol: {
-    flexGrow: 1,
-    flexBasis: 130,
-    minHeight: 60,
-    flexDirection: "row",
+    flex: 1,
+    minWidth: 0,
     alignItems: "center",
-    gap: pgTheme.space.xs,
-    padding: pgTheme.space.sm,
-  },
-  statCopy: { flex: 1, minWidth: 0 },
-  statIconBox: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    backgroundColor: pgTheme.colors.primaryTint,
     justifyContent: "center",
-    alignItems: "center",
+    gap: 3,
+    paddingHorizontal: pgTheme.space.xs,
   },
-  statIconBoxWallet:    { backgroundColor: pgTheme.colors.offerBg },
-  statIconBoxOrders:    { backgroundColor: pgTheme.colors.primaryTint },
-  statIconBoxAddresses: { backgroundColor: pgTheme.colors.bgSubtle },
-  statLabel: { fontSize: pgTheme.type.caption.fontSize, fontWeight: "500", color: T.subtle },
-  statValue: { fontSize: pgTheme.type.heading.fontSize, fontWeight: "700", color: T.ink, fontVariant: ["tabular-nums"] },
+  statDivider: { borderLeftWidth: StyleSheet.hairlineWidth, borderLeftColor: pgTheme.colors.divider },
+  statValue: { fontSize: 18, fontWeight: "700", color: T.ink, fontVariant: ["tabular-nums"], letterSpacing: -0.2 },
+  statLabelRow: { flexDirection: "row", alignItems: "center", gap: 2 },
+  statLabel: { fontSize: pgTheme.type.small.fontSize, fontWeight: "500", color: T.subtle },
 
   // ── Section — no extra card, lives inside the shared panel ──
   section: { marginBottom: pgTheme.space.xs },
   sectionHead: { marginBottom: pgTheme.space.sm },
-  sectionTitle: { fontSize: pgTheme.type.title.fontSize, fontWeight: "700", color: T.ink },
+  sectionTitle: { fontSize: 18, fontWeight: "700", letterSpacing: -0.2, color: T.ink },
   sectionSubtitle: { fontSize: pgTheme.type.caption.fontSize, fontWeight: "400", color: T.subtle, marginTop: 2 },
 
   // ── Info list — one row per field ──
@@ -1157,7 +1155,6 @@ const styles = StyleSheet.create({
     borderWidth: 1.5,
     backgroundColor: pgTheme.colors.bg,
   },
-  genderRow: { flexDirection: "row", gap: pgTheme.space.sm },
   // Edit form — stacked fields
   field: { marginBottom: 14 },
   fieldLabel: { fontSize: pgTheme.type.small.fontSize, fontWeight: "600", color: T.subtle, marginBottom: 6 },
@@ -1196,29 +1193,13 @@ const styles = StyleSheet.create({
   genderSegBtnActive: { backgroundColor: pgTheme.colors.primaryTint, borderColor: pgTheme.colors.primaryBorder },
   genderSegText: { fontSize: pgTheme.type.label.fontSize, fontWeight: "600", color: T.subtle },
   genderSegTextActive: { color: pgTheme.colors.goldInk },
-  genderOption: {
-    backgroundColor: T.bg,
-    borderRadius: 10,
-    paddingVertical: 6,
-    paddingHorizontal: 13,
-    alignItems: "center",
-    borderWidth: 1,
-    borderColor: T.divider,
-    justifyContent: "center",
-  },
-  genderOptionActive: {
-    backgroundColor: T.goldTint,
-    borderColor: T.goldBorder,
-  },
-  genderOptionText: { fontSize: pgTheme.type.small.fontSize, fontWeight: "500", color: T.subtle },
-  genderOptionTextActive: { color: T.gold, fontWeight: "600" },
 
   // Edit mode actions — Cancel (outlined) + Save (filled), side by side
   editActionsRow: { flexDirection: "row", gap: 10, marginTop: 18 },
   cancelBtn: {
     flex: 1,
     borderRadius: pgTheme.radius.md,
-    height: 44,
+    height: 46,
     borderWidth: 1,
     borderColor: pgTheme.colors.goldAccent,
     backgroundColor: T.surface,
@@ -1230,7 +1211,7 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: pgTheme.colors.offerBg,
     borderRadius: pgTheme.radius.md,
-    height: 44,
+    height: 46,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
@@ -1246,15 +1227,14 @@ const styles = StyleSheet.create({
     minHeight: pgTheme.layout.touchTarget,
     paddingHorizontal: pgTheme.space.md,
     paddingVertical: pgTheme.space.sm,
-    marginBottom: pgTheme.space.sm,
-    borderRadius: pgTheme.radius.md,
-    elevation: 1,
   },
+  linkGroup: { paddingVertical: 2 },
+  linkRowDivider: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: pgTheme.colors.divider },
   linkIconBox: {
     width: 32,
     height: 32,
     borderRadius: pgTheme.radius.lg,
-    backgroundColor: pgTheme.colors.primaryTint,
+    backgroundColor: pgTheme.colors.pillBg,
     justifyContent: "center",
     alignItems: "center",
   },
@@ -1266,12 +1246,11 @@ const styles = StyleSheet.create({
     gap: 6,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: 14,
+    borderRadius: 10,
     borderWidth: 1,
     borderColor: pgTheme.colors.dangerBorder,
     backgroundColor: pgTheme.colors.dangerTint,
-    minHeight: pgTheme.layout.touchTarget,
-    paddingVertical: pgTheme.space.sm,
+    minHeight: pgTheme.layout.buttonHeight,
     marginTop: pgTheme.space.sm,
     marginBottom: pgTheme.space.sm,
   },

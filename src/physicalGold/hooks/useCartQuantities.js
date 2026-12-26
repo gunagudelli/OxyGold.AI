@@ -4,7 +4,7 @@ import { useDispatch } from "react-redux";
 import { setCartCount } from "../../store/cartSlice";
 import { apiPost, apiDelete } from "../../services/apiClient";
 import { PHYSICAL_GOLD_BASE_URL } from "../../constants/api";
-import { getCart } from "../api/physicalGoldApi";
+import { getCart, clearCartInflight } from "../api/physicalGoldApi";
 
 // Cart quantities for product cards, keyed by variant id, so a card can show
 // a − qty + stepper once its item is in the cart. Same increment / decrement /
@@ -56,6 +56,7 @@ export default function useCartQuantities(userId) {
       setCartBusyVariant(vid);
       try {
         if (delta > 0) {
+          clearCartInflight();
           await apiPost(`${PHYSICAL_GOLD_BASE_URL}/cart/AddItemToCart`, {
             userId,
             productId: productId ?? entry?.productId,
@@ -63,10 +64,12 @@ export default function useCartQuantities(userId) {
             quantity: 1,
           });
         } else if (entry && entry.qty <= 1) {
+          clearCartInflight();
           await apiDelete(`${PHYSICAL_GOLD_BASE_URL}/cart/${entry.cartId}`, {
             params: { userId },
           });
         } else if (entry) {
+          clearCartInflight();
           await apiPost(`${PHYSICAL_GOLD_BASE_URL}/cart/decrementCartItems`, {
             userId,
             id: entry.cartId,

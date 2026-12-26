@@ -337,8 +337,8 @@ const s = StyleSheet.create({
     color: C.navy,
   },
   inputBtn: {
-    backgroundColor: pgTheme.colors.checkoutCta,
-    borderRadius: 9,
+    backgroundColor: pgTheme.colors.buyNowBg,
+    borderRadius: 10,
     paddingHorizontal: pgTheme.space.lg,
     paddingVertical: 10,
     minWidth: 76,
@@ -419,7 +419,7 @@ const s = StyleSheet.create({
   btn: {
     flexDirection: "row",
     gap: 5,
-    backgroundColor: pgTheme.colors.checkoutCta,
+    backgroundColor: pgTheme.colors.buyNowBg,
     borderRadius: 10,
     paddingHorizontal: 18,
     paddingVertical: 9,

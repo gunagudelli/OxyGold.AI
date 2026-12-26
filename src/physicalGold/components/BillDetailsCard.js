@@ -47,8 +47,11 @@ const BillDetailsCard = ({
   ratePerKm = null,
   couponCode,
   couponDiscount = 0,
+  onlineFee = 0, // online payment fee (2%), checkout only
+  onlineFeePercent = 2,
   total = 0,
   checkout = false,
+  selfPickup = false, // checkout: order collected at the pickup centre (no delivery fee)
   style,
 }) => {
   const couponSavings = Number(couponDiscount || 0);
@@ -56,17 +59,20 @@ const BillDetailsCard = ({
     <View style={[s.card, style]}>
       <Text accessibilityRole="header" style={s.title}>Bill details</Text>
 
-      <BillRow label={`${checkout ? "Product subtotal" : "Items total"} (${itemCount})`} value={checkout ? inr2(subtotal) : inr(subtotal)} />
+      <BillRow
+        label={checkout ? `Subtotal (${itemCount} ${itemCount === 1 ? "item" : "items"})` : `Items total (${itemCount})`}
+        value={checkout ? inr2(subtotal) : inr(subtotal)}
+      />
       <BillRow
         icon="hammer-outline"
-        label={makingPercent ? `Making charges (${formatPercent(makingPercent)})` : "Making charges"}
+        label={`${checkout ? "Making Charges" : "Making charges"}${makingPercent ? ` (${formatPercent(makingPercent)})` : ""}`}
         value={making > 0 ? (checkout ? inr2(making) : inr(making)) : "FREE"}
         free={making <= 0}
       />
       {handling != null && (
-        <BillRow label="Handling charges" sub={handlingAtCheckout ? "Applied at checkout" : undefined} value={checkout ? inr2(handling) : inr(handling)} />
+        <BillRow label={checkout ? "Handling Charges" : "Handling charges"} sub={handlingAtCheckout ? "Applied at checkout" : undefined} value={checkout ? inr2(handling) : inr(handling)} />
       )}
-      <BillRow label={checkout ? "GST" : "GST (3%)"} value={checkout ? inr2(gst) : inr(gst)} />
+      <BillRow label="GST (3%)" value={checkout ? inr2(gst) : inr(gst)} />
       {discount > 0 && (
         <BillRow
           icon="pricetag-outline"
@@ -83,18 +89,38 @@ const BillDetailsCard = ({
           free
         />
       )}
+      {selfPickup ? (
+        <BillRow label="Self-Pickup" value="FREE" free />
+      ) : (
       <BillRow
         icon="bicycle-outline"
-        label={`Delivery fee${Number(deliveryDistanceKm) > 0 ? ` · ${deliveryDistanceKm} km` : ""}`}
+        label={
+          checkout
+            ? `Delivery${Number(deliveryDistanceKm) > 0 ? ` (${deliveryDistanceKm} km)` : ""}`
+            : `Delivery fee${Number(deliveryDistanceKm) > 0 ? ` · ${deliveryDistanceKm} km` : ""}`
+        }
         sub={deliveryFee > 0 && ratePerKm !== null && deliveryDistanceKm !== null ? `₹${ratePerKm}/km` : null}
         value={deliveryFee > 0 ? (checkout ? inr2(deliveryFee) : inr(deliveryFee)) : "FREE"}
         free={deliveryFee <= 0}
       />
+      )}
+
+      {onlineFee > 0 && (
+        <View style={s.feeRow}>
+          <View style={s.feeLabelRow}>
+            <Text style={s.feeLabel}>Online payment fee</Text>
+            <View style={s.feeBadge}>
+              <Text style={s.feeBadgeText}>{onlineFeePercent}%</Text>
+            </View>
+          </View>
+          <Text style={s.feeValue}>{inr2(onlineFee)}</Text>
+        </View>
+      )}
 
       <View style={s.divider} />
       <View style={[s.totalRow, checkout && s.checkoutTotalRow]}>
-        <Text style={s.totalLabel}>{checkout ? "Total payable" : "Grand total"}</Text>
-        <Text style={s.totalValue}>{inr2(total)}</Text>
+        <Text style={[s.totalLabel, checkout && s.checkoutTotalLabel]}>{checkout ? "Total To Pay" : "Grand total"}</Text>
+        <Text style={[s.totalValue, checkout && s.checkoutTotalValue]}>{inr2(total)}</Text>
       </View>
 
       {couponSavings > 0 && (
@@ -109,6 +135,23 @@ const BillDetailsCard = ({
 export default BillDetailsCard;
 
 const s = StyleSheet.create({
+  feeRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginTop: pgTheme.space.xs,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    borderRadius: pgTheme.radius.sm,
+    borderWidth: 1,
+    borderColor: pgTheme.colors.goldEdge,
+    backgroundColor: pgTheme.colors.warningTint,
+  },
+  feeLabelRow: { flexDirection: "row", alignItems: "center", gap: 6, flexShrink: 1 },
+  feeLabel: { fontSize: 13, fontWeight: "600", color: pgTheme.colors.goldInk },
+  feeBadge: { borderRadius: 5, paddingHorizontal: 5, paddingVertical: 1, backgroundColor: "rgba(234,210,154,0.7)" },
+  feeBadgeText: { fontSize: 11, fontWeight: "700", color: pgTheme.colors.warning },
+  feeValue: { fontSize: 13, fontWeight: "700", color: pgTheme.colors.goldInk, fontVariant: ["tabular-nums"] },
   card: {
     marginHorizontal: pgTheme.space.md,
     padding: pgTheme.space.lg,
@@ -117,9 +160,8 @@ const s = StyleSheet.create({
     borderWidth: 1,
     borderColor: pgTheme.colors.divider,
   },
-  title: { fontSize: pgTheme.type.price.fontSize, fontWeight: "600", color: C.text, marginBottom: 10 },
+  title: { ...pgTheme.type.cardTitle, marginBottom: 10 },
   row: { flexDirection: "row", alignItems: "center", paddingVertical: 7 },
-  icon: { width: 24 },
   rowCopy: { flex: 1, minWidth: 0 },
   label: { fontSize: pgTheme.type.body.fontSize, color: C.label },
   sub: { fontSize: pgTheme.type.caption.fontSize, color: C.muted, marginTop: 1 },
@@ -127,7 +169,9 @@ const s = StyleSheet.create({
   valueFree: { color: C.free },
   divider: { height: 1, backgroundColor: C.divider, marginVertical: pgTheme.space.sm },
   totalRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", paddingVertical: pgTheme.space.xs },
-  checkoutTotalRow: { backgroundColor: pgTheme.colors.bgSubtle, borderRadius: pgTheme.radius.md, padding: pgTheme.space.md, gap: pgTheme.space.sm },
+  checkoutTotalRow: { paddingTop: pgTheme.space.sm, gap: pgTheme.space.sm },
+  checkoutTotalLabel: { fontSize: 16 },
+  checkoutTotalValue: { fontSize: 20, fontWeight: "700", color: pgTheme.colors.goldInk, fontVariant: ["tabular-nums"] },
   totalLabel: { fontSize: pgTheme.type.price.fontSize, fontWeight: "600", color: C.text },
   totalValue: { fontSize: pgTheme.type.title.fontSize, fontWeight: "600", color: C.text },
   savings: {

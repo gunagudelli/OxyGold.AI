@@ -1,7 +1,14 @@
 import React, { memo, useEffect, useState } from "react";
 import { InteractionManager } from "react-native";
-import { getProductImages, getProductVariants } from "../api/sharedCatalogReads";
-import { formatCardPrice, getCardOffer, isCardOutOfStock } from "../utils/productCardContent";
+import {
+  getProductImages,
+  getProductVariants,
+} from "../api/sharedCatalogReads";
+import {
+  formatCardPrice,
+  getCardOffer,
+  isCardOutOfStock,
+} from "../utils/productCardContent";
 import { resolveImageUrl } from "../utils/resolveImageUrl";
 import ProductCardFrame from "./ProductCardFrame";
 import PgActionButton from "./PgActionButton";
@@ -14,16 +21,34 @@ import CardAddControl from "./CardAddControl";
 const imageUriCache = new Map();
 
 function ProductCard({
-  product, onPress, isInWishlist, onWishlistToggle, onAddToCart, addingCart,
-  cartVariantIds, cartQtyMap, onChangeQty, qtyBusyVariant, onBuyNow, buyingNow,
-  onViewDetails, joined, homeStyle, lightActions,
+  product,
+  onPress,
+  isInWishlist,
+  onWishlistToggle,
+  onAddToCart,
+  addingCart,
+  cartVariantIds,
+  cartQtyMap,
+  onChangeQty,
+  qtyBusyVariant,
+  onBuyNow,
+  buyingNow,
+  onViewDetails,
+  joined,
+  homeStyle,
+  lightActions,
 }) {
   const productId = product?.id;
   const embeddedVariant = product?.variants?.[0];
   const needsVariant = Boolean(onAddToCart || onBuyNow);
-  const directImage = resolveImageUrl(product?.imageUrl || product?.image || embeddedVariant?.imageUrl);
+  const directImage = resolveImageUrl(
+    product?.imageUrl || product?.image || embeddedVariant?.imageUrl,
+  );
   const cacheKey = productId != null ? String(productId) : null;
-  const cachedImage = cacheKey && imageUriCache.has(cacheKey) ? imageUriCache.get(cacheKey) : undefined;
+  const cachedImage =
+    cacheKey && imageUriCache.has(cacheKey)
+      ? imageUriCache.get(cacheKey)
+      : undefined;
   const [image, setImage] = useState(null);
   const [variantResult, setVariantResult] = useState(null);
 
@@ -31,38 +56,64 @@ function ProductCard({
     if (!productId || directImage || cachedImage !== undefined) return;
     let active = true;
     const task = InteractionManager.runAfterInteractions(() => {
-      getProductImages(productId).then((data) => {
-        const uri = resolveImageUrl(data?.frontViewUrl || data?.imageUrl || data?.url) || null;
-        imageUriCache.set(String(productId), uri);
-        if (active) setImage({ productId, uri });
-      }).catch(() => {});
+      getProductImages(productId)
+        .then((data) => {
+          const uri =
+            resolveImageUrl(
+              data?.frontViewUrl || data?.imageUrl || data?.url,
+            ) || null;
+          imageUriCache.set(String(productId), uri);
+          if (active) setImage({ productId, uri });
+        })
+        .catch(() => {});
     });
-    return () => { active = false; task.cancel(); };
+    return () => {
+      active = false;
+      task.cancel();
+    };
   }, [productId, directImage, cachedImage]);
 
   useEffect(() => {
     if (!productId || embeddedVariant?.id || !needsVariant) return;
     let active = true;
     const task = InteractionManager.runAfterInteractions(() => {
-      getProductVariants(productId).then((result) => {
-        const data = result?.data || result;
-        const variants = data?.listVariantResponse || data?.variants || (Array.isArray(data) ? data : []);
-        if (active) setVariantResult({ productId, variant: variants[0] });
-      }).catch(() => {});
+      getProductVariants(productId)
+        .then((result) => {
+          const data = result?.data || result;
+          const variants =
+            data?.listVariantResponse ||
+            data?.variants ||
+            (Array.isArray(data) ? data : []);
+          if (active) setVariantResult({ productId, variant: variants[0] });
+        })
+        .catch(() => {});
     });
-    return () => { active = false; task.cancel(); };
+    return () => {
+      active = false;
+      task.cancel();
+    };
   }, [productId, embeddedVariant?.id, needsVariant]);
 
-  const variant = (variantResult?.productId === productId && variantResult?.variant) || embeddedVariant;
-  const rawPrice = variant?.price || product?.minPrice || product?.priceRange
-    || product?.price || product?.basePrice || product?.amount;
+  const variant =
+    (variantResult?.productId === productId && variantResult?.variant) ||
+    embeddedVariant;
+  const rawPrice =
+    variant?.price ||
+    product?.minPrice ||
+    product?.priceRange ||
+    product?.price ||
+    product?.basePrice ||
+    product?.amount;
   const offer = getCardOffer(variant?.price, variant?.mrp);
   const variantId = variant?.id;
   const inCart = Boolean(variantId && cartVariantIds?.has(String(variantId)));
-  const outOfStock = isCardOutOfStock(variant?.status, variant?.stockQuantity)
-    || isCardOutOfStock(product?.status || product?.productStatus);
+  const outOfStock =
+    isCardOutOfStock(variant?.status, variant?.stockQuantity) ||
+    isCardOutOfStock(product?.status || product?.productStatus);
   const openDetails = () => onPress?.(product);
-  const name = String(product?.productName || product?.name || product?.title || "Gold Product").trim();
+  const name = String(
+    product?.productName || product?.name || product?.title || "Gold Product",
+  ).trim();
   // Cart-capable lists get the small ADD / − qty + / SOLD OUT control on the
   // image corner; tapping the card itself opens the product.
   let action = null;
@@ -87,8 +138,16 @@ function ProductCard({
       />
     );
   } else if (onBuyNow) {
-    action = <PgActionButton compact tone="buy" label={outOfStock ? "Out of stock" : "Buy Now"} onPress={() => onBuyNow(product, variant)}
-      disabled={!variantId || outOfStock} loading={buyingNow} />;
+    action = (
+      <PgActionButton
+        compact
+        tone="checkout"
+        label={outOfStock ? "Out of stock" : "Buy Now"}
+        onPress={() => onBuyNow(product, variant)}
+        disabled={!variantId || outOfStock}
+        loading={buyingNow}
+      />
+    );
   }
 
   return (
@@ -96,8 +155,16 @@ function ProductCard({
       name={name}
       weight={variant?.weight || variant?.weightInGrams || product?.weight}
       purity={variant?.purity || product?.purity || product?.goldPurity}
-      imageUri={directImage || cachedImage || (image?.productId === productId ? image.uri : null)}
-      imageLoading={!directImage && cachedImage === undefined && image?.productId !== productId}
+      imageUri={
+        directImage ||
+        cachedImage ||
+        (image?.productId === productId ? image.uri : null)
+      }
+      imageLoading={
+        !directImage &&
+        cachedImage === undefined &&
+        image?.productId !== productId
+      }
       onPress={openDetails}
       onWishlistPress={onWishlistToggle && (() => onWishlistToggle(product))}
       saved={isInWishlist}

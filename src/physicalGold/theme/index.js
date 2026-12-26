@@ -27,9 +27,9 @@ export const colors = {
   onCta: "#FFFFFF",
   ctaBorder: "#38271B",
 
-  // Text
-  text: "#38271B",
-  textSecondary: "#786A58",
+  // Text — three levels: primary (titles, prices), secondary (body, labels), muted (captions)
+  text: "#30271D",
+  textSecondary: "#5C4A3A",
   textMuted: "#786A58",
   textDisabled: "#8C7D69",
   onPrimary: "#FFFFFF",
@@ -82,8 +82,8 @@ export const colors = {
   shadow: "#38271B",
 
   // Product card — "warm jewellery" (pending approval before screen-wide rollout)
-  cardInk: "#2B2118", // product name (deep brown)
-  cardMuted: "#776A5B", // weight · purity, MRP (warm taupe, 5.2:1 on white)
+  cardInk: "#30271D", // product name (primary text level)
+  cardMuted: "#786A58", // weight · purity, MRP (muted text level, 5.2:1 on white)
   cardPrice: "#7A5410", // price (gold-brown, 6.8:1 on white)
   cardBorder: "#ECE6DC", // single subtle warm outline
   goldAccent: "#9C7A32", // Add to Cart outline (4.0:1 on white — meets 3:1 for UI borders)
@@ -91,11 +91,16 @@ export const colors = {
   buyNowInk: "#FFFFFF", // white text on it (14:1)
   goldText: "#6E4C12", // text on Add to Cart / stepper (7.9:1 on white)
   imageTile: "#F7F5F1", // neutral backdrop behind product photos
+  ivory: "#FCF8F0", // warm info panels / tiles (category tiles, tips, deliver-to bar)
+  ivoryBorder: "#EADCC2", // their hairline border
+  pillBg: "#F5E6C4", // champagne count badges, active chips, icon circles
+  pillInk: "#6E4C12", // text on them
   footerBand: "#F7F6F3",
   cardInfoBg: "#FFFFFF",
   addToCart: "#96700C", // gold: every Add to Cart button + its qty stepper (white text 4.5:1)
-  buyNow: "#A33D32", // maroon for every Buy Now button (white text 6.6:1)
-  checkoutCta: "#C2410C", // orange: Checkout / Place Order (pay) / Apply coupon (white text 5.2:1)
+  buyNow: "#8A2F2B", // maroon for every Buy Now button — same as checkoutCta (one maroon app-wide)
+  checkoutCta: "#8A2F2B", // maroon: buy / checkout / place order — white text 8.6:1
+  maroonTint: "#F7E8E6", // light maroon wash (active bottom tab)
   onCheckoutCta: "#FFFFFF",
 };
 
@@ -111,6 +116,9 @@ export const type = {
   price: { fontSize: 15, fontWeight: "600", color: colors.text },
   priceLarge: { fontSize: 20, fontWeight: "600", color: colors.text },
   display: { fontSize: 24, fontWeight: "600", color: colors.text },
+  section: { fontSize: 18, fontWeight: "700", letterSpacing: -0.2, color: colors.text }, // section headings app-wide
+  sub: { fontSize: 13, color: colors.textSecondary }, // secondary lines, list meta
+  cardTitle: { fontSize: 16, fontWeight: "600", color: colors.text }, // heading inside a card
   hero: { fontSize: 28, fontWeight: "700", color: colors.text },
   heroLarge: { fontSize: 32, fontWeight: "700", color: colors.text },
 };
@@ -118,12 +126,20 @@ export const type = {
 // Spacing — multiples of 4.
 export const space = { xs: 4, sm: 8, md: 12, lg: 16, xl: 24, xxl: 32 };
 
-// Corners.
-export const radius = { sm: 8, md: 12, lg: 16, pill: 999 };
+// Corners: 10 for buttons and inputs, 12 for cards, 16 only for sheets.
+export const radius = { xs: 6, sm: 8, md: 10, lg: 12, xl: 16, pill: 999 };
+
+// Two shadow levels only: resting cards, and floating bars / sheets.
+export const shadow = {
+  card: { shadowColor: colors.shadow, shadowOpacity: 0.05, shadowRadius: 6, shadowOffset: { width: 0, height: 2 }, elevation: 1 },
+  float: { shadowColor: colors.shadow, shadowOpacity: 0.08, shadowRadius: 12, shadowOffset: { width: 0, height: 4 }, elevation: 3 },
+};
 
 export const layout = {
   gutter: space.lg,
   touchTarget: 48,
+  buttonHeight: 46, // every main button
+  buttonHeightSm: 40, // secondary / inline buttons
   cardActionHeight: 42,
   cardButtonHeight: 36, // compact visual height on product cards (touch area stays 48 via hitSlop)
   cardImageMin: 96,
@@ -135,4 +151,4 @@ export const layout = {
   compactGridWidth: 330,
 };
 
-export default { colors, type, space, radius, layout };
+export default { colors, type, space, radius, shadow, layout };

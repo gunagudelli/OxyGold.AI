@@ -1,4 +1,4 @@
-import { colors, layout, radius, space, type } from "../theme";
+import { colors, layout, radius, space } from "../theme";
 import React, { memo } from "react";
 import { Text, TouchableOpacity, ActivityIndicator, StyleSheet, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
@@ -87,13 +87,13 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.ctaBorder,
   },
-  largeFace: { minHeight: layout.touchTarget, paddingHorizontal: space.sm },
+  largeFace: { minHeight: 46, paddingHorizontal: space.sm, borderRadius: 10 },
   outline: { backgroundColor: colors.bg, borderColor: colors.ctaBorder },
   success: { backgroundColor: colors.successTint, borderColor: colors.successBorder },
   disabled: { backgroundColor: colors.bgSubtle, borderColor: colors.border },
   content: { flexDirection: "row", alignItems: "center", gap: space.xs },
-  label: { fontSize: type.small.fontSize, textAlign: "center", flexShrink: 1, fontWeight: "700" },
-  largeLabel: { fontSize: type.price.fontSize },
+  label: { fontSize: 13, textAlign: "center", flexShrink: 1, fontWeight: "600" },
+  largeLabel: { fontSize: 14 },
 
   // Compact product-card variant
   compactTarget: { justifyContent: "center" },

@@ -28,9 +28,9 @@ function FilterChips({ options, selected, onSelect, accessibilityLabel, light = 
             accessibilityLabel={`${accessibilityLabel ? `${accessibilityLabel}: ` : ""}${label}`}
             hitSlop={HIT_SLOP}
             onPress={() => onSelect(key)}
-            style={({ pressed }) => [styles.chip, active && (light ? styles.lightActive : styles.chipActive), pressed && !active && styles.chipPressed]}
+            style={({ pressed }) => [styles.chip, light && styles.lightChip, active && (light ? styles.lightActive : styles.chipActive), pressed && !active && styles.chipPressed]}
           >
-            <Text style={[styles.label, active && (light ? styles.lightLabel : styles.labelActive)]}>{label}</Text>
+            <Text style={[styles.label, light && styles.lightChipLabel, active && (light ? styles.lightLabel : styles.labelActive)]}>{label}</Text>
           </Pressable>
         );
       })}
@@ -52,7 +52,10 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   chipActive: { backgroundColor: colors.primary, borderColor: colors.primary },
-  lightActive: { backgroundColor: colors.primaryTint, borderColor: colors.primaryBorder },
+  // Home ("light"): smaller, quieter chips.
+  lightChip: { minHeight: 30, paddingHorizontal: 12, paddingVertical: 3, borderRadius: 15, borderColor: "#EAE3D7" },
+  lightChipLabel: { fontSize: 13, color: colors.textSecondary },
+  lightActive: { backgroundColor: colors.pillBg, borderColor: "#E2CB98" },
   chipPressed: { backgroundColor: colors.imageTile },
   label: { fontSize: 13, fontWeight: "500", color: colors.cardInk },
   labelActive: { color: colors.onPrimary, fontWeight: "600" },

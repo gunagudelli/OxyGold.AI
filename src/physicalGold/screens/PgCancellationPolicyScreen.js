@@ -17,10 +17,10 @@ const PgCancellationPolicyScreen = ({ navigation }) => (
     <Section
       title="3. Contact Us"
       contact={
-        <PgPolicyContact name="OXYKART TECHNOLOGIES PVT LTD">
-          {"Email: support@askoxy.ai"}
+        <PgPolicyContact name="OXYIDEAS PARTNERS LLP">
+          {"Email: support@oxygold.ai"}
           {"Phone: +91 81432 71103"}
-          {"Hours: Monday - Saturday, 9:00 AM - 6:00 PM IST"}
+          {"Hours: Monday - Saturday, 9:30 AM - 7:30 PM IST"}
         </PgPolicyContact>
       }
     >

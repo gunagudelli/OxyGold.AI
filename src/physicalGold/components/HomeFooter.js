@@ -5,9 +5,9 @@ import { colors, layout, space } from "../theme";
 import { BENEFITS, IBJA_CERTIFICATE_URL, openInfoLink } from "./HomeTrustSections";
 
 const LINKS = [
-  { title: "About OXYGOLD.AI", route: "PgAbout" },
-  { title: "Help & support", route: "PgSupport" },
-  { title: "Policies", route: "PgLegal" },
+  // { title: "About OXYGOLD.AI", route: "PgAbout" },
+  // { title: "Help & support", route: "PgSupport" },
+  // { title: "Policies", route: "PgLegal" },
 ];
 
 /**

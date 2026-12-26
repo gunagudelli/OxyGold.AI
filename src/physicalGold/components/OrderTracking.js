@@ -143,7 +143,8 @@ const TrackingTimeline = ({ tracking, loading, failed, onRetry }) => {
 };
 
 
-export default function OrderTracking({ orderId, userId, actions }) {
+// `trackable` false (failed / expired payment, self-pickup): no Track button.
+export default function OrderTracking({ orderId, userId, actions, trackable = true }) {
   const [expanded, setExpanded] = useState(false);
   const [tracking, setTracking] = useState(undefined);
   const [loading, setLoading] = useState(false);
@@ -172,14 +173,15 @@ export default function OrderTracking({ orderId, userId, actions }) {
     <>
       <View style={actions && styles.toolbar}>
         {actions}
-        <OrderAction
+        {trackable && <OrderAction
           label={actions ? (expanded ? "Hide" : "Track") : (expanded ? "Hide tracking" : "Track order")}
           accessibilityLabel={expanded ? "Hide tracking" : "Track order"}
           icon={actions ? undefined : expanded ? "chevron-up" : "chevron-down"}
           expanded={expanded}
           onPress={toggle}
-          style={actions ? styles.toolbarAction : styles.toggle}
-        />
+          variant={actions ? "pill" : undefined}
+          style={actions ? undefined : styles.toggle}
+        />}
       </View>
       {expanded && <TrackingTimeline tracking={tracking} loading={loading} failed={failed} onRetry={loadTracking} />}
     </>
@@ -187,11 +189,12 @@ export default function OrderTracking({ orderId, userId, actions }) {
 }
 
 const styles = StyleSheet.create({
+  // Order-list action row: compact pills that wrap instead of squeezing into one line.
   toolbar: {
-    flexDirection: "row", alignItems: "center",
+    flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8,
+    paddingTop: 12,
     borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: pgTheme.colors.divider,
   },
-  toolbarAction: { flex: 1 },
   toggle: { alignSelf: "flex-start" },
   trackingError: { alignItems: "center", gap: pgTheme.space.sm, paddingTop: pgTheme.space.md },
   trackingPanel: { paddingBottom: pgTheme.space.xs },

@@ -28,8 +28,8 @@ const PgReturnRefundPolicyScreen = ({ navigation }) => (
     <Section
       title="5. Contact Us"
       contact={
-        <PgPolicyContact name="OXYIDEAS TECHNOLOGIES PVT LTD">
-          {"Email: support@askoxy.ai"}
+        <PgPolicyContact name="OXYIDEAS PARTNERS LLP">
+          {"Email: support@oxygold.ai"}
           {"Phone: +91 81432 71103"}
         </PgPolicyContact>
       }

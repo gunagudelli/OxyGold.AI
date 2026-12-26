@@ -19,7 +19,7 @@ export default function PgLoader({ label = "Loading…", fullscreen = true, dark
 
 const styles = StyleSheet.create({
   container: { alignItems: "center", justifyContent: "center", gap: 10, paddingHorizontal: 20, paddingVertical: 28 },
-  fullscreen: { flex: 1, backgroundColor: pgTheme.colors.bgSubtle },
+  fullscreen: { flex: 1, backgroundColor: pgTheme.colors.bg },
   dark: { backgroundColor: pgTheme.colors.chromeDeep },
   label: { color: pgTheme.colors.textMuted, fontSize: pgTheme.type.body.fontSize, fontWeight: "500", textAlign: "center" },
   labelDark: { color: pgTheme.colors.onChromeMuted },

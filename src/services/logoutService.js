@@ -1,18 +1,6 @@
-/**
- * LOGOUT SERVICE
- * ─────────────────────────────────────────────────────────────────────────────
- * Handles:
- * ✅ Logout API call with refreshToken
- * ✅ Redux state clearing
- * ✅ AsyncStorage cleanup
- * ✅ Navigation reset to Home/Login
- * ✅ Error handling with fallback logout
- * ✅ Loading state management
- */
-
-import { apiPost, clearPersistedTokens } from './apiClient';
-import { clearTokens } from '../store/authSlice';
-import { BASE_URL } from '../constants/api';
+import { apiPost, clearPersistedTokens } from "./apiClient";
+import { clearTokens } from "../store/authSlice";
+import { BASE_URL } from "../constants/api";
 
 /**
  * Logout user
@@ -22,11 +10,7 @@ import { BASE_URL } from '../constants/api';
  * @param {Object} params.navigationRef - React Navigation ref
  * @returns {Promise<{success: boolean, error?: string}>}
  */
-export const performLogout = async ({
-  refreshToken,
-  store,
-  navigationRef,
-}) => {
+export const performLogout = async ({ refreshToken, store, navigationRef }) => {
   try {
     // Step 1: Call logout API
     if (refreshToken) {
@@ -49,13 +33,12 @@ export const performLogout = async ({
     if (navigationRef?.isReady?.()) {
       navigationRef.reset({
         index: 0,
-        routes: [{ name: 'PgHome' }],
+        routes: [{ name: "PgHome" }],
       });
     }
 
     return { success: true };
   } catch (error) {
-    
     // Even if something fails, try to clear local state and navigate
     try {
       store?.dispatch(clearTokens());
@@ -63,15 +46,14 @@ export const performLogout = async ({
       if (navigationRef?.isReady?.()) {
         navigationRef.reset({
           index: 0,
-          routes: [{ name: 'PgHome' }],
+          routes: [{ name: "PgHome" }],
         });
       }
-    } catch (fallbackError) {
-    }
+    } catch (fallbackError) {}
 
     return {
       success: false,
-      error: error?.message || 'Logout failed',
+      error: error?.message || "Logout failed",
     };
   }
 };
@@ -100,7 +82,7 @@ export const handleLogout = async ({
   // refreshToken still present (e.g. a corrupted stored session) must still be
   // logoutable — this used to block that, trapping the user in that state.
   if (!userId && !refreshToken) {
-    onError?.('No user session found');
+    onError?.("No user session found");
     return;
   }
 

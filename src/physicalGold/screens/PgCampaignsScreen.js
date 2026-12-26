@@ -1,11 +1,10 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
-  Animated,
-  Easing,
+  BackHandler,
   FlatList,
-  Image,
+  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
@@ -13,7 +12,8 @@ import {
   View,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
-import { LinearGradient } from "expo-linear-gradient";
+import { useIsFocused } from "@react-navigation/native";
+import useAppActive from "../hooks/useAppActive";
 import { useSelector, useDispatch } from "react-redux";
 import { selectUserId } from "../../store/authSlice";
 import { setCartCount } from "../../store/cartSlice";
@@ -22,223 +22,659 @@ import {
   fetchCampaignDetail,
   fetchCampaignEligibleProducts,
   fetchMyParticipation,
+  fetchMyPurchases,
   fetchLuckyDrawResults,
+  fetchPublicParticipants,
+  fetchMyPrizes,
   addToCart,
   getCart,
 } from "../api/physicalGoldApi";
+import { getProductImages } from "../api/sharedCatalogReads";
 import PgLayout from "../components/PgLayout";
 import PgLoader from "../components/PgLoader";
-import FadeSlideIn from "../components/FadeSlideIn";
 import GuestLoginSheet from "../components/GuestLoginSheet";
+import CampaignOverviewCard from "../components/campaigns/CampaignOverviewCard";
+import CampaignFactsCard from "../components/campaigns/CampaignFactsCard";
+import ParticipationCard from "../components/campaigns/ParticipationCard";
+import EligibleProductCard from "../components/campaigns/EligibleProductCard";
+import PrizeList from "../components/campaigns/PrizeList";
+import DrawResultsPanel from "../components/campaigns/DrawResultsPanel";
+import DrawStagePanel from "../components/campaigns/DrawStagePanel";
+import ParticipantsMarquee from "../components/campaigns/ParticipantsMarquee";
+import OtherDrawLiveWatcher from "../components/campaigns/OtherDrawLiveWatcher";
+import MyPurchasesPanel from "../components/campaigns/MyPurchasesPanel";
+import CollapsibleSection from "../components/campaigns/CollapsibleSection";
+import SectionHeader from "../components/campaigns/SectionHeader";
+import CampaignListCard from "../components/campaigns/CampaignListCard";
+import { FadeInView, PressableScale } from "../components/campaigns/motion";
+import UnderlineTabs from "../components/campaigns/UnderlineTabs";
+import {
+  CAMPAIGN_FILTERS,
+  STAGE_PRESENTATION,
+  TEXT,
+  campaignCustomerStage,
+  UI,
+  campaignPurchaseOpen,
+  cleanDescription,
+  cleanTerms,
+  confirmCampaignAvailability,
+  formatShortDate,
+  nextCampaignRefresh,
+  productImageOf,
+  participatedInDraw,
+  publishedWinners,
+  rewardHeadline,
+  rewardImageOf,
+  rewardName,
+  rewardSpecs,
+  sameId,
+  selectedDrawStage,
+  serverOffsetFrom,
+  sortCampaignsForDisplay,
+  toneColors,
+  BRAND,
+} from "../components/campaigns/campaignUi";
 import { resolveImageUrl } from "../utils/resolveImageUrl";
 import * as pgTheme from "../theme";
+import { claimDrawWatch } from "../components/campaigns/liveDrawRegistry";
+import { useDrawEntered } from "../components/campaigns/campaignEntry";
 
-const FILTERS = [
-  { key: undefined, label: "All" },
-  { key: "ACTIVE", label: "Live" },
-  { key: "UPCOMING", label: "Upcoming" },
-  { key: "COMPLETED", label: "Ended" },
-];
+const PAGE_SIZE = 20;
 
-const HOW_IT_WORKS = [
-  { icon: "bag-check-outline", title: "1. Shop Eligible", sub: "Meet min weight" },
-  { icon: "ticket-outline", title: "2. Entry Minted", sub: "Auto-added on pay" },
-  { icon: "trophy-outline", title: "3. Win Gold", sub: "Fair lucky draw" },
-];
+// Product photo lookups by productId, kept for the app session so switching
+// campaigns or filters never re-requests an image we already resolved.
+const productImageCache = new Map();
 
-function formatCountdown(targetIso) {
-  if (!targetIso) return null;
-  const diff = Date.parse(targetIso) - Date.now();
-  if (!Number.isFinite(diff) || diff <= 0) return null;
-  const totalSec = Math.floor(diff / 1000);
-  const d = Math.floor(totalSec / 86400);
-  const h = Math.floor((totalSec % 86400) / 3600);
-  const m = Math.floor((totalSec % 3600) / 60);
-  const s = totalSec % 60;
-  return {
-    days: String(d).padStart(2, "0"),
-    hours: String(h).padStart(2, "0"),
-    mins: String(m).padStart(2, "0"),
-    secs: String(s).padStart(2, "0"),
-  };
-}
-
-function formatShortDate(iso) {
-  if (!iso) return "—";
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return "—";
-  return d.toLocaleDateString("en-IN", { day: "2-digit", month: "short" });
-}
-
-function humanStatus(raw) {
-  const s = String(raw || "").toUpperCase();
-  if (s === "ACTIVE" || s === "LIVE" || s === "OPEN" || s === "PURCHASE_OPEN") return "Live Now";
-  if (s === "UPCOMING" || s === "SCHEDULED") return "Starts Soon";
-  if (s === "COMPLETED" || s === "DRAW_COMPLETED") return "Ended";
-  if (s === "CLOSED" || s === "UNAVAILABLE") return "Closed";
-  return s ? s.replace(/_/g, " ") : "Active";
-}
-
-function cleanDescription(raw) {
-  if (!raw) return "";
-  return String(raw)
-    .replace(/\r\n/g, "\n")
-    .replace(/[\u{1F300}-\u{1FAFF}]/gu, "")
-    .replace(/[ \t]+/g, " ")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim();
-}
+// Polled responses carry the server clock (serverTime), which changes on every
+// call. Compare without such fields so an otherwise identical response keeps
+// the old object and React skips re-rendering the screen.
+const VOLATILE_KEYS = new Set(["serverTime", "generatedAt", "timestamp", "fetchedAt"]);
+const stableJson = (value) => {
+  try {
+    return JSON.stringify(value, (key, v) => (VOLATILE_KEYS.has(key) ? undefined : v));
+  } catch {
+    return null;
+  }
+};
+const keepIfSame = (next) => (prev) => {
+  const a = stableJson(prev);
+  return a !== null && a === stableJson(next) ? prev : next;
+};
+// Clock offset: ignore sub-second jitter between calls.
+const keepOffset = (next) => (prev) => (Math.abs((prev || 0) - next) < 1000 ? prev : next);
+const FAST_POLL_MS = 1500;
+const CALM_POLL_MS = 5000; // after ~15s with no change while waiting
+const CALM_AFTER = 10; // unchanged polls before slowing down
+// A draw still waiting for results this long after its draw time (results
+// delayed or never published) is checked once a minute instead of every few
+// seconds; any change brings back the normal rate.
+const STALE_DRAW_MS = 3 * 60 * 60 * 1000;
+const STALE_POLL_MS = 60 * 1000;
+// Participation and the participant list change rarely while a draw runs:
+// refreshed every 30s, and at once when the results change (a winner appears).
+const SIDE_REFRESH_MS = 30 * 1000;
 
 export default function PgCampaignsScreen({ navigation, route }) {
   const userId = useSelector(selectUserId);
   const dispatch = useDispatch();
+  const isFocused = useIsFocused();
+  // Polls pause while the app is in the background.
+  const appActive = useAppActive();
+  const appActiveRef = useRef(appActive);
+  appActiveRef.current = appActive;
+  const resumePollRef = useRef(null); // draw poll waiting for the app to come back
+  const drawCacheRef = useRef(new Map()); // `${campaignId}:${drawId}` → last loaded draw data
   const initialCampaignId = route?.params?.campaignId ?? null;
 
-  const [filter, setFilter] = useState(undefined);
+  // Same default as the website: open on the Active stage.
+  const [filter, setFilter] = useState(route?.params?.filter || "active");
   const [campaigns, setCampaigns] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [listError, setListError] = useState(false);
+  const [listPage, setListPage] = useState(0);
+  const [listLast, setListLast] = useState(true);
+  const [loadingMoreList, setLoadingMoreList] = useState(false);
+  // Server clock offset from the list response, and a 30s tick for "Closes in …".
+  const [listOffset, setListOffset] = useState(0);
+  const [listTick, setListTick] = useState(() => Date.now());
   const [selectedCampaignId, setSelectedCampaignId] = useState(initialCampaignId);
   const [detail, setDetail] = useState(null);
+  const [detailLoading, setDetailLoading] = useState(false);
+  const [detailError, setDetailError] = useState(false);
+  const [detailReloadKey, setDetailReloadKey] = useState(0);
+  const [clockOffset, setClockOffset] = useState(0);
+  const [nowTick, setNowTick] = useState(() => Date.now());
   const [eligibleProducts, setEligibleProducts] = useState([]);
   const [eligibleTotal, setEligibleTotal] = useState(0);
   const [eligiblePage, setEligiblePage] = useState(0);
   const [loadingMore, setLoadingMore] = useState(false);
+  const [loadMoreError, setLoadMoreError] = useState(false);
+  const [purchases, setPurchases] = useState([]);
+  const [purchasesLoading, setPurchasesLoading] = useState(false);
+  const [purchasesError, setPurchasesError] = useState(false);
+
+  // Per selected lucky draw
+  const [selectedDrawId, setSelectedDrawId] = useState(null);
+  const [drawLoading, setDrawLoading] = useState(false);
   const [participation, setParticipation] = useState(null);
+  // Entered this draw: what the server says now, or an entry it showed earlier
+  // (after the draw a non-winning entry shows as "processing").
+  const enteredSelected = useDrawEntered(
+    selectedCampaignId && selectedDrawId != null ? `${selectedCampaignId}:${selectedDrawId}` : null,
+    participatedInDraw(participation, selectedCampaignId, selectedDrawId),
+  );
   const [drawResults, setDrawResults] = useState(null);
-  const [detailLoading, setDetailLoading] = useState(false);
+  const [participants, setParticipants] = useState([]);
+  const [participantsTotal, setParticipantsTotal] = useState(0);
+  const [participantsPage, setParticipantsPage] = useState(0);
+  const [participantsLast, setParticipantsLast] = useState(true);
+  const [participantsError, setParticipantsError] = useState(false);
+  const [loadingMoreParticipants, setLoadingMoreParticipants] = useState(false);
+
   const [addingVariantId, setAddingVariantId] = useState(null);
   const [guestSheetVisible, setGuestSheetVisible] = useState(false);
-  const [showFullTerms, setShowFullTerms] = useState(false);
-  const [, setTick] = useState(0);
+  const [refreshing, setRefreshing] = useState(false);
+  const [productImageMap, setProductImageMap] = useState(() => Object.fromEntries(productImageCache));
 
-  const pulseAnim = useRef(new Animated.Value(1)).current;
-  const shimmerAnim = useRef(new Animated.Value(-1)).current;
+  // Guards against late responses after the filter, campaign or draw has changed.
+  const listRequestRef = useRef(0);
+  const selectedRef = useRef(selectedCampaignId);
+  selectedRef.current = selectedCampaignId;
+  const drawRef = useRef(selectedDrawId);
+  drawRef.current = selectedDrawId;
+  // A draw requested by the caller (e.g. "View draw details" from My Rewards).
+  const preferredDrawRef = useRef(route?.params?.drawId ?? null);
 
+  // Opening this screen again with new params (it may already be in the stack).
+  const routeCampaignId = route?.params?.campaignId ?? null;
+  const routeDrawId = route?.params?.drawId ?? null;
+  const routeOpenAt = route?.params?.openAt ?? null; // changes on every Home banner tap
   useEffect(() => {
-    const pulse = Animated.loop(
-      Animated.sequence([
-        Animated.timing(pulseAnim, {
-          toValue: 1.5,
-          duration: 850,
-          easing: Easing.inOut(Easing.ease),
-          useNativeDriver: true,
-        }),
-        Animated.timing(pulseAnim, {
-          toValue: 1,
-          duration: 850,
-          easing: Easing.inOut(Easing.ease),
-          useNativeDriver: true,
-        }),
-      ]),
-    );
-    const shimmer = Animated.loop(
-      Animated.sequence([
-        Animated.delay(1500),
-        Animated.timing(shimmerAnim, {
-          toValue: 1,
-          duration: 1200,
-          easing: Easing.inOut(Easing.ease),
-          useNativeDriver: true,
-        }),
-        Animated.timing(shimmerAnim, {
-          toValue: -1,
-          duration: 0,
-          useNativeDriver: true,
-        }),
-      ]),
-    );
-    pulse.start();
-    shimmer.start();
-    return () => {
-      pulse.stop();
-      shimmer.stop();
-    };
-  }, [pulseAnim, shimmerAnim]);
+    if (routeCampaignId == null) return;
+    preferredDrawRef.current = routeDrawId;
+    setSelectedCampaignId(routeCampaignId);
+    if (routeDrawId != null) setSelectedDrawId(routeDrawId);
+  }, [routeCampaignId, routeDrawId, routeOpenAt]);
+  // Opened as a list (Home banner with several live draws): show that tab, no campaign selected.
+  const routeListAt = route?.params?.listAt ?? null;
+  const routeFilter = route?.params?.filter ?? null;
+  useEffect(() => {
+    if (routeListAt == null || route?.params?.campaignId != null) return;
+    if (routeFilter) setFilter(routeFilter);
+    setSelectedCampaignId(null);
+  }, [routeListAt]); // eslint-disable-line react-hooks/exhaustive-deps
+  const lastDetailCampaignRef = useRef(null);
+  const scrollRef = useRef(null);
+  const productsYRef = useRef(0);
+  const resultsYRef = useRef(0);
+  // Latest draw time + server clock offset, read by the draw polling loop.
+  const drawAtRef = useRef(null);
+  const clockOffsetRef = useRef(0);
+  // Signed-in user's prizes: unclaimed-prize prompt and "View Winners" → My Prizes.
+  const [myPrizes, setMyPrizes] = useState([]);
+  const detailYRef = useRef(0);
+  const participantPagesRef = useRef(0);
 
+  // ── Campaign list (server-side stage filter, as on the website) ──
+  // The list only lists: a campaign's details load when the customer opens it.
   const loadList = useCallback(async () => {
+    const requestId = ++listRequestRef.current;
+    // Campaign endpoints need a login (401 for guests): show the sign-in prompt instead.
+    if (!userId) {
+      setCampaigns([]);
+      setListError(false);
+      setLoading(false);
+      return;
+    }
     setLoading(true);
+    setListError(false);
+    const startedAt = Date.now();
     try {
-      const res = await fetchCampaigns(0, 20, filter);
+      const res = await fetchCampaigns(0, PAGE_SIZE, filter);
+      if (requestId !== listRequestRef.current) return;
       const list = Array.isArray(res?.content) ? res.content : [];
       setCampaigns(list);
-      if (list.length > 0 && (!selectedCampaignId || !list.some((c) => (c.campaignId || c.id) === selectedCampaignId))) {
-        const preferred =
-          list.find((c) => String(c.displayStatus || c.status).toUpperCase() === "ACTIVE") || list[0];
-        setSelectedCampaignId(preferred.campaignId || preferred.id);
-      } else if (list.length === 0) {
-        setSelectedCampaignId(null);
-      }
+      setListPage(res?.number ?? 0);
+      setListLast(res?.last ?? true);
+      setListOffset(serverOffsetFrom(list[0]?.serverTime, startedAt));
+      setListTick(Date.now());
     } catch {
+      if (requestId !== listRequestRef.current) return;
       setCampaigns([]);
+      setListError(true);
     } finally {
-      setLoading(false);
+      if (requestId === listRequestRef.current) setLoading(false);
     }
-  }, [filter]);
+  }, [filter, userId]);
 
   useEffect(() => {
     loadList();
   }, [loadList]);
 
+  const loadMoreList = useCallback(async () => {
+    if (loadingMoreList || listLast) return;
+    const requestId = listRequestRef.current;
+    setLoadingMoreList(true);
+    try {
+      const res = await fetchCampaigns(listPage + 1, PAGE_SIZE, filter);
+      if (requestId !== listRequestRef.current) return;
+      const more = Array.isArray(res?.content) ? res.content : [];
+      setCampaigns((prev) => [
+        ...prev,
+        ...more.filter((c) => !prev.some((old) => sameId(old.campaignId ?? old.id, c.campaignId ?? c.id))),
+      ]);
+      setListPage(res?.number ?? listPage + 1);
+      setListLast(res?.last ?? true);
+    } catch {
+      // keep what is shown; the button stays for another try
+    } finally {
+      setLoadingMoreList(false);
+    }
+  }, [loadingMoreList, listLast, listPage, filter]);
+
+  const openCampaign = useCallback((c) => {
+    preferredDrawRef.current = null;
+    setSelectedCampaignId(c.campaignId ?? c.id);
+  }, []);
+
+  // Back from details always returns to the campaign list first.
+  const handleBack = useCallback(() => {
+    if (selectedCampaignId != null) {
+      setSelectedCampaignId(null);
+      return true;
+    }
+    navigation.goBack();
+    return true;
+  }, [selectedCampaignId, navigation]);
+
   useEffect(() => {
-    setShowFullTerms(false);
-    if (!selectedCampaignId) {
-      setDetail(null);
+    if (!isFocused || selectedCampaignId == null) return undefined;
+    const sub = BackHandler.addEventListener("hardwareBackPress", handleBack);
+    return () => sub.remove();
+  }, [isFocused, selectedCampaignId, handleBack]);
+
+  // This campaign's draws are watched here while the page is open (the
+  // app-wide Live Draw watcher leaves them to this page).
+  useEffect(() => {
+    if (!isFocused || selectedCampaignId == null) return undefined;
+    return claimDrawWatch(`campaign:${selectedCampaignId}`);
+  }, [isFocused, selectedCampaignId]);
+
+  // Keeps "Closes in …" on the list cards current.
+  useEffect(() => {
+    if (!isFocused || selectedCampaignId != null) return undefined;
+    setListTick(Date.now());
+    const id = setInterval(() => setListTick(Date.now()), 30000);
+    return () => clearInterval(id);
+  }, [isFocused, selectedCampaignId]);
+
+  const changeFilter = useCallback((value) => {
+    // Tapping the highlighted tab on a campaign's details returns to that tab's list.
+    if (value === filter) {
+      setSelectedCampaignId(null);
       return;
+    }
+    setSelectedCampaignId(null);
+    setFilter(value);
+  }, [filter]);
+
+  // ── Selected campaign: detail, products, my purchases ──
+  useEffect(() => {
+    const campaignChanged = !sameId(lastDetailCampaignRef.current, selectedCampaignId);
+    lastDetailCampaignRef.current = selectedCampaignId;
+    if (campaignChanged) {
+      // Clear the previous campaign's data at once so it is never shown under the new one.
+      setDetail(null);
+      setSelectedDrawId(null);
+      setEligibleProducts([]);
+      setEligibleTotal(0);
+      setEligiblePage(0);
+      setPurchases([]);
+    }
+    setLoadMoreError(false);
+    setDetailError(false);
+    if (!selectedCampaignId) {
+      setDetailLoading(false);
+      return undefined;
     }
     let alive = true;
     (async () => {
-      setDetailLoading(true);
+      setDetailLoading(campaignChanged);
+      const startedAt = Date.now();
       try {
         const [d, prods] = await Promise.all([
           fetchCampaignDetail(selectedCampaignId),
-          fetchCampaignEligibleProducts(selectedCampaignId, 0, 20).catch(() => ({ content: [] })),
+          fetchCampaignEligibleProducts(selectedCampaignId, 0, PAGE_SIZE).catch(() => ({ content: [] })),
         ]);
         if (!alive) return;
-        setDetail(d);
+        setDetail(keepIfSame(d));
+        setClockOffset(keepOffset(serverOffsetFrom(d?.serverTime, startedAt)));
+        setNowTick(Date.now());
         setEligibleProducts(Array.isArray(prods?.content) ? prods.content : []);
         setEligibleTotal(Number(prods?.totalElements ?? prods?.content?.length ?? 0));
         setEligiblePage(0);
-
-        const drawId = d?.currentDrawId;
-        if (userId) {
-          fetchMyParticipation(selectedCampaignId, drawId)
-            .then((p) => { if (alive) setParticipation(p); })
-            .catch(() => { if (alive) setParticipation(null); });
-        } else {
-          setParticipation(null);
-        }
-
-        if (drawId) {
-          fetchLuckyDrawResults(selectedCampaignId, drawId)
-            .then((r) => { if (alive) setDrawResults(r); })
-            .catch(() => { if (alive) setDrawResults(null); });
-        } else {
-          setDrawResults(null);
-        }
+        // Keep the chosen draw if it still exists, else the current draw (website rule).
+        const schedule = Array.isArray(d?.luckyDrawSchedule) ? d.luckyDrawSchedule : [];
+        const preferred = preferredDrawRef.current;
+        preferredDrawRef.current = null;
+        setSelectedDrawId((prev) => {
+          if (preferred != null && schedule.some((row) => sameId(row.drawId, preferred))) return preferred;
+          if (prev != null && schedule.some((row) => sameId(row.drawId, prev))) return prev;
+          return d?.currentDrawId ?? schedule[0]?.drawId ?? null;
+        });
       } catch {
-        if (alive) setDetail(null);
+        if (alive) {
+          setDetail(null);
+          setDetailError(true);
+        }
       } finally {
         if (alive) setDetailLoading(false);
       }
     })();
+
     return () => { alive = false; };
-  }, [selectedCampaignId, userId]);
+  }, [selectedCampaignId, userId, detailReloadKey]);
 
-  const statusUpper = String(detail?.displayStatus || detail?.status || "").toUpperCase();
-  const availUpper = String(detail?.participationAvailability || "").toUpperCase();
-  const isLive = statusUpper === "ACTIVE" && availUpper === "OPEN";
-  const isUpcoming = statusUpper === "UPCOMING";
-  const countdownTarget = isUpcoming ? detail?.purchaseStartsAt : detail?.purchaseEndsAt;
-
+  // ── My purchases for the opened campaign (own loader so Retry reloads only this) ──
+  const [purchasesReloadKey, setPurchasesReloadKey] = useState(0);
   useEffect(() => {
-    if (!countdownTarget || (!isLive && !isUpcoming)) return;
-    const id = setInterval(() => setTick((t) => t + 1), 1000);
-    return () => clearInterval(id);
-  }, [countdownTarget, isLive, isUpcoming]);
+    if (!userId || !selectedCampaignId) {
+      setPurchases([]);
+      setPurchasesError(false);
+      return undefined;
+    }
+    let alive = true;
+    const cid = selectedCampaignId;
+    setPurchasesLoading(true);
+    setPurchasesError(false);
+    fetchMyPurchases(cid)
+      .then((list) => { if (alive) setPurchases(Array.isArray(list) ? list : []); })
+      .catch((err) => {
+        if (!alive) return;
+        // The reason is shown only in development builds, to help diagnose server errors.
+        setPurchasesError(__DEV__ ? `${err?.status ?? ""} ${err?.message ?? ""}`.trim() || true : true);
+      })
+      .finally(() => { if (alive) setPurchasesLoading(false); });
+    return () => { alive = false; };
+  }, [selectedCampaignId, userId, detailReloadKey, purchasesReloadKey]);
+  const retryPurchases = useCallback(() => setPurchasesReloadKey((k) => k + 1), []);
 
-  const countdown = (isLive || isUpcoming) ? formatCountdown(countdownTarget) : null;
+  // The highlighted tab follows the opened campaign's stage (e.g. opened from Home).
+  useEffect(() => {
+    if (!detail) return;
+    const value = String(campaignCustomerStage(detail)).toLowerCase();
+    if (CAMPAIGN_FILTERS.some((f) => f.value === value)) setFilter(value);
+  }, [detail]);
 
-  const handleJoinWithProduct = async (prod) => {
+  // ── Re-check the campaign at each purchase-window boundary (≤30s), like the website ──
+  useEffect(() => {
+    if (!detail || !isFocused || !appActive) return undefined;
+    const delay = nextCampaignRefresh(detail, Date.now() + clockOffset);
+    const timer = setTimeout(async () => {
+      const cid = selectedRef.current;
+      const startedAt = Date.now();
+      try {
+        const d = await fetchCampaignDetail(cid);
+        if (!sameId(selectedRef.current, cid) || !d) return;
+        setDetail(keepIfSame(d));
+        setClockOffset(keepOffset(serverOffsetFrom(d.serverTime, startedAt)));
+      } catch {
+        // keep the last known detail; the next tick retries
+      } finally {
+        setNowTick(Date.now());
+      }
+    }, delay);
+    return () => clearTimeout(timer);
+  }, [detail, clockOffset, nowTick, isFocused, appActive]);
+
+  // ── Selected draw: my participation, published results, verified participants (polled) ──
+  useEffect(() => {
+    // Switching draws: show the last known data for that draw at once (no
+    // empty flash / re-layout), then refresh it in the background.
+    const cacheKey = `${selectedCampaignId}:${selectedDrawId}`;
+    const cached = drawCacheRef.current.get(cacheKey);
+    setParticipation(cached?.participation ?? null);
+    setDrawResults(cached?.results ?? null);
+    setParticipants(cached?.participants ?? []);
+    setParticipantsTotal(cached?.total ?? 0);
+    setParticipantsPage(0);
+    setParticipantsLast(cached?.last ?? true);
+    setParticipantsError(false);
+    participantPagesRef.current = 0;
+    if (!selectedCampaignId || selectedDrawId == null) {
+      setDrawLoading(false);
+      return undefined;
+    }
+    let alive = true;
+    let timer;
+    const cid = selectedCampaignId;
+    const drawId = selectedDrawId;
+    setDrawLoading(!cached);
+    let unchanged = 0; // polls in a row with the same results (server clock ignored)
+    let lastSig = null;
+    let sideAt = 0; // when participation + participants were last read
+    let lastPart = null;
+    const refresh = async () => {
+      // Results every time; participation + participants on the first check,
+      // every 30s, and right after the results change.
+      const readSide = () => Promise.all([
+        userId ? fetchMyParticipation(cid, drawId).catch(() => null) : Promise.resolve(null),
+        fetchPublicParticipants(cid, drawId, 0, PAGE_SIZE).catch(() => null),
+      ]);
+      const first = sideAt === 0;
+      // First check: all three together (no extra wait before the page fills).
+      const [res, firstSide] = await Promise.all([
+        fetchLuckyDrawResults(cid, drawId).catch(() => null),
+        first ? readSide() : Promise.resolve(null),
+      ]);
+      if (!alive) return;
+      const resSig = stableJson(res);
+      const withSide = first || Date.now() - sideAt >= SIDE_REFRESH_MS || (resSig !== null && resSig !== lastSig && lastSig !== null);
+      let part = null;
+      let pub = null;
+      if (withSide) {
+        sideAt = Date.now();
+        [part, pub] = firstSide || (await readSide());
+        if (!alive) return;
+        if (part) lastPart = part;
+      }
+      // Accept only responses for this exact campaign + draw.
+      if (part && (part.campaignId == null || sameId(part.campaignId, cid)) && (part.drawId == null || sameId(part.drawId, drawId))) {
+        setParticipation(keepIfSame(part));
+      }
+      if (res && sameId(res.campaignId, cid) && sameId(res.luckyDrawId, drawId)) setDrawResults(keepIfSame(res));
+      if (!withSide) {
+        // participants not re-read this time: keep what is shown
+      } else if (pub) {
+        const rows = Array.isArray(pub.content) ? pub.content : [];
+        if (participantPagesRef.current === 0) {
+          setParticipants(keepIfSame(rows));
+          setParticipantsLast(pub.last ?? true);
+        } else {
+          // Keep pages the user already loaded; refresh the first page in place.
+          const fresh = new Set(rows.map((r) => String(r.publicParticipantId)));
+          setParticipants((prev) => keepIfSame([...rows, ...prev.filter((r) => !fresh.has(String(r.publicParticipantId)))])(prev));
+        }
+        setParticipantsTotal(Number(pub.totalElements ?? rows.length));
+        setParticipantsError(false);
+      } else {
+        setParticipantsError(true);
+      }
+      setDrawLoading(false);
+      unchanged = resSig !== null && resSig === lastSig ? unchanged + 1 : 0;
+      lastSig = resSig;
+      {
+        const prev = drawCacheRef.current.get(cacheKey) || {};
+        const okPart = part && (part.campaignId == null || sameId(part.campaignId, cid)) && (part.drawId == null || sameId(part.drawId, drawId));
+        const okRes = res && sameId(res.campaignId, cid) && sameId(res.luckyDrawId, drawId);
+        drawCacheRef.current.set(cacheKey, {
+          participation: okPart ? part : prev.participation ?? null,
+          results: okRes ? res : prev.results ?? null,
+          participants: pub && Array.isArray(pub.content) ? pub.content : prev.participants ?? [],
+          total: pub ? Number(pub.totalElements ?? pub.content?.length ?? 0) : prev.total ?? 0,
+          last: pub ? pub.last ?? true : prev.last ?? true,
+        });
+      }
+      // Website polling rules: stop once the draw is final (blocked, cancelled,
+      // or completed with every winner published); poll every 1.5s once the
+      // draw is due or running; before that, wake up at the draw time (max 15s).
+      const status = String(res?.luckyDrawStatus || "").toUpperCase();
+      const terminal = Boolean(res) && (
+        status === "BLOCKED"
+        || status === "CANCELLED"
+        || (status === "COMPLETED" && Number(res?.winnersRemaining ?? 0) === 0)
+      );
+      if (!terminal && isFocused) {
+        const phase = status || String((part ?? lastPart)?.drawPhase || "").toUpperCase();
+        const now = Date.now() + clockOffsetRef.current;
+        const drawAtMs = Date.parse(drawAtRef.current || "");
+        const isDrawDue = Number.isFinite(drawAtMs) && now >= drawAtMs;
+        const fast = isDrawDue || ["DRAWING", "DRAW_PENDING", "FINALIZING", "FROZEN", "AWAITING_RESULTS"].includes(phase);
+        // Results long overdue (3h+ past the draw time): once a minute, unless the
+        // server says the draw is running right now.
+        const stale = Number.isFinite(drawAtMs) && now - drawAtMs > STALE_DRAW_MS && phase !== "DRAWING";
+        // Fast while waiting; calmer after ~15s with no change (back to fast on any change).
+        const delay = stale
+          ? STALE_POLL_MS
+          : fast
+          ? (unchanged >= CALM_AFTER && phase !== "DRAWING" ? CALM_POLL_MS : FAST_POLL_MS)
+          : Number.isFinite(drawAtMs) && drawAtMs > now
+            ? Math.min(Math.max(250, drawAtMs - now), 15000)
+            : 15000;
+        if (appActiveRef.current) timer = setTimeout(refresh, delay);
+        else resumePollRef.current = refresh; // continue when the app is back in front
+      }
+    };
+    refresh();
+    return () => { alive = false; clearTimeout(timer); resumePollRef.current = null; };
+  }, [selectedCampaignId, selectedDrawId, userId, detailReloadKey, isFocused]);
+
+  // Back in front: run the paused draw poll once (it reschedules itself).
+  useEffect(() => {
+    if (!appActive || !resumePollRef.current) return;
+    const run = resumePollRef.current;
+    resumePollRef.current = null;
+    run();
+  }, [appActive]);
+
+  // ── Product & prize photos: item's own image, else lookup by productId (as on the website) ──
+  const prizeSource = Array.isArray(detail?.rankRewards) ? detail.rankRewards : null;
+  useEffect(() => {
+    const missing = Array.from(
+      new Set(
+        [...eligibleProducts, ...(prizeSource || [])]
+          .filter((p) => !productImageOf(p))
+          .map((p) => p.productId || p.id)
+          .filter((pid) => pid != null && !productImageCache.has(pid)),
+      ),
+    );
+    if (missing.length === 0) return undefined;
+    let alive = true;
+    Promise.all(
+      missing.map((pid) =>
+        getProductImages(pid)
+          .then((imgs) => [pid, imgs ? imgs.frontViewUrl || imgs.topViewUrl || imgs.backViewUrl || null : null])
+          .catch(() => [pid, null]),
+      ),
+    ).then((pairs) => {
+      pairs.forEach(([pid, url]) => productImageCache.set(pid, url));
+      if (alive) setProductImageMap(Object.fromEntries(productImageCache));
+    });
+    return () => { alive = false; };
+  }, [eligibleProducts, prizeSource]);
+
+  // ── Derived display values ──
+  const serverNow = nowTick + clockOffset;
+  clockOffsetRef.current = clockOffset;
+  const schedule = useMemo(
+    () => (Array.isArray(detail?.luckyDrawSchedule) ? detail.luckyDrawSchedule : []),
+    [detail],
+  );
+  const selectedRow = useMemo(
+    () => schedule.find((row) => sameId(row.drawId, selectedDrawId)),
+    [schedule, selectedDrawId],
+  );
+  const stage = detail ? selectedDrawStage(detail, selectedRow, serverNow) : "COMPLETED";
+  drawAtRef.current = selectedRow?.scheduledDrawAt || detail?.currentScheduledDrawAt || null;
+  const purchaseOpenNow = detail ? campaignPurchaseOpen(detail, serverNow) : false;
+  const isCurrentDraw = detail != null && sameId(selectedDrawId, detail.currentDrawId);
+  const isOpen = purchaseOpenNow && stage === "ACTIVE" && isCurrentDraw;
+  const showDrawView = stage === "AWAITING_RESULTS" || stage === "COMPLETED";
+
+  const drawAt = selectedRow?.scheduledDrawAt || detail?.currentScheduledDrawAt;
+  const opensAt = selectedRow?.purchaseOpensAt || detail?.purchaseStartsAt;
+  const closesAt = selectedRow?.purchaseClosesAt || detail?.purchaseEndsAt;
+  const minGrams = detail?.minimumWeightGrams != null ? Number(detail.minimumWeightGrams) : null;
+  const configuredWinners = selectedRow?.configuredWinnerCount ?? detail?.configuredWinnerCount ?? null;
+
+  // Rewards belong to one draw; show them only for that draw.
+  const rankRewards = useMemo(() => {
+    if (!detail) return [];
+    if (detail.rewardDrawId != null && !sameId(detail.rewardDrawId, selectedDrawId)) return [];
+    return Array.isArray(detail.rankRewards) ? detail.rankRewards : [];
+  }, [detail, selectedDrawId]);
+
+  const winners = useMemo(
+    () => (detail ? publishedWinners(drawResults, detail.campaignId ?? selectedCampaignId, selectedDrawId) : []),
+    [drawResults, detail, selectedCampaignId, selectedDrawId],
+  );
+
+  const detailBanners = useMemo(() => {
+    const raw = Array.isArray(detail?.banners) && detail.banners.length > 0
+      ? [...detail.banners].sort((a, b) => (a.displayOrder ?? 0) - (b.displayOrder ?? 0))
+      : detail?.primaryBanner
+        ? [detail.primaryBanner]
+        : [];
+    return raw
+      .map((b) => ({ ...b, resolvedUrl: b?.url ? resolveImageUrl(b.url) : null }))
+      .filter((b) => Boolean(b.resolvedUrl));
+  }, [detail]);
+
+  const cleanedDesc = useMemo(() => cleanDescription(detail?.description), [detail]);
+  const termsText = useMemo(() => cleanTerms(detail?.termsAndConditions), [detail]);
+  const sortedCampaigns = useMemo(() => sortCampaignsForDisplay(campaigns), [campaigns]);
+
+  const howItWorks = useMemo(() => [
+    { icon: "bag-check-outline", text: "Choose from the eligible gold or silver products" },
+    {
+      icon: "scale-outline",
+      text: minGrams != null
+        ? `Purchase at least ${minGrams}g within the campaign window`
+        : "Complete a qualifying purchase within the campaign window",
+    },
+    { icon: "card-outline", text: "Complete checkout and payment verification" },
+    { icon: "ticket-outline", text: "Receive your verified lucky draw entry code" },
+    {
+      icon: "trophy-outline",
+      text: rankRewards.length > 0
+        ? `Watch the draw results and claim your prize — ${rewardHeadline(rankRewards)}`
+        : "Watch the draw results and claim your prize",
+    },
+  ], [minGrams, rankRewards]);
+
+  const prizes = useMemo(() => rankRewards.map((rw, idx) => {
+    const pid = rw.productId ?? rw.rewardProductId ?? null;
+    return {
+      key: String(rw.id || rw.rewardId || `${rw.rank}-${idx}`),
+      rank: rw.rank || rw.winningRank || idx + 1,
+      name: rewardName(rw),
+      specs: rewardSpecs(rw),
+      deliveryDate: rw.expectedDeliveryDate || null,
+      imageUri: rewardImageOf(rw) || (pid != null ? productImageMap[pid] : null) || null,
+      productId: pid,
+    };
+  }), [rankRewards, productImageMap]);
+  // Same rewards with the photo already found for the prize list, so the winner
+  // rows and popups show the actual prize image straight away.
+  const rewardsWithPhotos = useMemo(() => rankRewards.map((rw) => {
+    if (rewardImageOf(rw)) return rw;
+    const pid = rw.productId ?? rw.rewardProductId ?? null;
+    const url = pid != null ? productImageMap[pid] : null;
+    return url ? { ...rw, imageUrl: url } : rw;
+  }), [rankRewards, productImageMap]);
+
+  // ── Actions ──
+  const handleJoinWithProduct = useCallback(async (prod) => {
     if (!userId) {
       setGuestSheetVisible(true);
       return;
@@ -249,8 +685,18 @@ export default function PgCampaignsScreen({ navigation, route }) {
       Alert.alert("Unavailable", "Product variant is not available right now.");
       return;
     }
+    if (!isOpen || !prod.purchasable || prod.campaignEligible === false) {
+      Alert.alert("Unavailable", "This product is not currently purchasable for this campaign.");
+      return;
+    }
+    const drawAtRequest = drawRef.current;
     setAddingVariantId(variantId);
     try {
+      // Re-confirm with the server right before adding to cart (website rule).
+      const fresh = await confirmCampaignAvailability(detail.campaignId ?? selectedCampaignId, fetchCampaignDetail);
+      if (!sameId(fresh.currentDrawId, drawAtRequest)) {
+        throw new Error("The current draw has changed. Please refresh the campaign.");
+      }
       await addToCart(userId, productId, variantId, 1);
       const cart = await getCart(userId).catch(() => null);
       if (cart?.itemsInCart) dispatch(setCartCount(cart.itemsInCart.length));
@@ -260,501 +706,648 @@ export default function PgCampaignsScreen({ navigation, route }) {
     } finally {
       setAddingVariantId(null);
     }
-  };
+  }, [userId, isOpen, detail, dispatch, navigation, selectedCampaignId]);
 
-  const shimmerTranslate = shimmerAnim.interpolate({
-    inputRange: [-1, 1],
-    outputRange: [-220, 420],
-  });
+  // The details screen builds its page from route.params.product when the
+  // product endpoint doesn't return one (as Home/Search/Wishlist already pass).
+  const handleViewPrizeProduct = useCallback((prize) => {
+    if (prize?.productId == null) return;
+    navigation.navigate("PgProductDetails", {
+      productId: prize.productId,
+      product: {
+        id: prize.productId,
+        productId: prize.productId,
+        name: prize.name,
+        productName: prize.name,
+        imageUrl: prize.imageUri || "",
+      },
+    });
+  }, [navigation]);
+
+  const handleOpenProduct = useCallback((item) => {
+    const productId = item.productId || item.id;
+    if (!productId) return;
+    const variantId = item.variantId || item.productVariantId;
+    navigation.navigate("PgProductDetails", {
+      productId,
+      product: {
+        id: productId,
+        productId,
+        name: item.productName || item.name || "",
+        productName: item.productName || item.name || "",
+        imageUrl: productImageOf(item) || productImageMap[productId] || "",
+        description: item.description || "",
+        variants: variantId
+          ? [{
+            id: variantId,
+            price: item.price,
+            mrp: item.mrp,
+            purity: item.purityCode ?? item.purity,
+            weight: item.weightGrams,
+          }]
+          : [],
+      },
+    });
+  }, [navigation, productImageMap]);
 
   const handleLoadMoreProducts = async () => {
     if (!selectedCampaignId || loadingMore || eligibleProducts.length >= eligibleTotal) return;
+    const campaignAtRequest = selectedCampaignId;
     setLoadingMore(true);
+    setLoadMoreError(false);
     try {
       const next = eligiblePage + 1;
-      const res = await fetchCampaignEligibleProducts(selectedCampaignId, next, 20);
+      const res = await fetchCampaignEligibleProducts(campaignAtRequest, next, PAGE_SIZE);
+      if (selectedRef.current !== campaignAtRequest) return;
       const items = Array.isArray(res?.content) ? res.content : [];
       setEligibleProducts((prev) => [...prev, ...items]);
       setEligiblePage(next);
-    } catch {}
-    finally {
+    } catch {
+      if (selectedRef.current === campaignAtRequest) setLoadMoreError(true);
+    } finally {
       setLoadingMore(false);
     }
   };
 
-  const entryCount = participation?.entryCount ?? participation?.entriesCount ?? 0;
-  const boughtGrams = Number(participation?.totalEligibleWeightGrams ?? participation?.eligibleWeightGrams ?? 0);
-  const minGrams = Number(detail?.minimumWeightGrams ?? 0);
-  const progressPct = minGrams > 0 ? Math.min(100, Math.round((boughtGrams / minGrams) * 100)) : 0;
-  const rankRewards = Array.isArray(detail?.rankRewards) ? detail.rankRewards : Array.isArray(detail?.rewards) ? detail.rewards : [];
-  const detailBanners = (() => {
-    const raw = Array.isArray(detail?.banners) && detail.banners.length > 0
-      ? [...detail.banners].sort((a, b) => (a.displayOrder ?? 0) - (b.displayOrder ?? 0))
-      : detail?.primaryBanner
-        ? [detail.primaryBanner]
-        : [];
-    return raw
-      .map((b) => ({ ...b, resolvedUrl: b?.url ? resolveImageUrl(b.url) : null }))
-      .filter((b) => Boolean(b.resolvedUrl));
-  })();
-  const cleanedDesc = cleanDescription(detail?.description);
-  const shortDesc = cleanedDesc.length > 140 && !showFullTerms
-    ? `${cleanedDesc.slice(0, 140).trim()}...`
-    : cleanedDesc;
+  const handleLoadMoreParticipants = useCallback(async () => {
+    if (!selectedCampaignId || selectedDrawId == null || loadingMoreParticipants || participantsLast) return;
+    const cid = selectedCampaignId;
+    const drawId = selectedDrawId;
+    setLoadingMoreParticipants(true);
+    try {
+      const nextPage = participantsPage + 1;
+      const pub = await fetchPublicParticipants(cid, drawId, nextPage, PAGE_SIZE);
+      if (!sameId(selectedRef.current, cid) || !sameId(drawRef.current, drawId)) return;
+      const items = Array.isArray(pub?.content) ? pub.content : [];
+      setParticipants((prev) => {
+        const seen = new Set(prev.map((r) => String(r.publicParticipantId)));
+        return [...prev, ...items.filter((r) => !seen.has(String(r.publicParticipantId)))];
+      });
+      setParticipantsPage(nextPage);
+      participantPagesRef.current = nextPage;
+      setParticipantsLast(pub?.last ?? true);
+    } catch {
+      // the panel keeps its rows; the user can tap again
+    } finally {
+      setLoadingMoreParticipants(false);
+    }
+  }, [selectedCampaignId, selectedDrawId, loadingMoreParticipants, participantsLast, participantsPage]);
 
-  return (
-    <PgLayout
-      title="Campaigns & Lucky Draw"
-      showBack
-      onBack={() => navigation.goBack()}
-    >
-      <View style={styles.root}>
-        {/* ── Filter Bar ── */}
-        <View style={styles.filterBar}>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filterRow}>
-            {FILTERS.map((f) => {
-              const active = filter === f.key;
-              return (
-                <TouchableOpacity
-                  key={f.label}
-                  onPress={() => setFilter(f.key)}
-                  style={[styles.filterChip, active && styles.filterChipActive]}
-                  activeOpacity={0.8}
-                >
-                  <Text style={[styles.filterText, active && styles.filterTextActive]}>{f.label}</Text>
-                </TouchableOpacity>
-              );
-            })}
-          </ScrollView>
-          {userId && (
-            <TouchableOpacity
-              style={styles.headerRewardBtn}
-              onPress={() => navigation.navigate("PgRewards")}
-              activeOpacity={0.8}
-            >
-              <Ionicons name="trophy" size={14} color={pgTheme.colors.primary} />
-              <Text style={styles.headerRewardText}>Rewards</Text>
-            </TouchableOpacity>
-          )}
+  // Rewards for any draw of this campaign (for a live draw that isn't the selected
+  // chip): only when they belong to that draw, with the prize photos already found.
+  const rewardsForDraw = useCallback((did) => {
+    if (!detail || (detail.rewardDrawId != null && !sameId(detail.rewardDrawId, did))) return [];
+    const list = Array.isArray(detail.rankRewards) ? detail.rankRewards : [];
+    return list.map((rw) => {
+      if (rewardImageOf(rw)) return rw;
+      const pid = rw.productId ?? rw.rewardProductId ?? null;
+      const url = pid != null ? productImageMap[pid] : null;
+      return url ? { ...rw, imageUrl: url } : rw;
+    });
+  }, [detail, productImageMap]);
+  const viewDraw = useCallback((did) => setSelectedDrawId(did), []);
+
+  const openRewards = useCallback(() => navigation.navigate("PgRewards"), [navigation]);
+  const openSignIn = useCallback(() => setGuestSheetVisible(true), []);
+  const pendingDrawKeyRef = useRef(null);
+  const retryDetail = useCallback(() => setDetailReloadKey((k) => k + 1), []);
+  // Hero button: products while buying is open, otherwise the draw results.
+  const scrollToTarget = useCallback(() => {
+    const y = showDrawView ? resultsYRef.current : productsYRef.current;
+    scrollRef.current?.scrollTo({ y: Math.max(0, detailYRef.current + y - 8), animated: true });
+  }, [showDrawView]);
+
+  // A new tab or campaign always opens at the top, so its banner and title are visible.
+  useEffect(() => {
+    scrollRef.current?.scrollTo({ y: 0, animated: false });
+  }, [filter, selectedCampaignId]);
+
+  // ── Campaign list: cards rise in as they first become visible ──
+  const [seenCards, setSeenCards] = useState({});
+  // Cards that already rose in for this tab: shown at once when the list is
+  // rebuilt (coming back from a campaign), no empty flash while they replay.
+  const enteredRef = useRef(new Set());
+  useEffect(() => { setSeenCards({}); enteredRef.current = new Set(); }, [filter]);
+  const onViewableCards = useRef(({ viewableItems }) => {
+    viewableItems.forEach(({ key }) => enteredRef.current.add(key));
+    setSeenCards((prev) => {
+      let next = null;
+      viewableItems.forEach(({ key }) => { if (!prev[key]) (next ||= { ...prev })[key] = true; });
+      return next || prev;
+    });
+  }).current;
+  const cardViewability = useRef({ itemVisiblePercentThreshold: 10 }).current;
+
+  // Always ends the spinner, and keeps it up briefly: an instant true→false
+  // can leave Android's pull-to-refresh circle stuck over the banner.
+  const onRefresh = useCallback(async () => {
+    setRefreshing(true);
+    const startedAt = Date.now();
+    try {
+      await loadList();
+      setDetailReloadKey((k) => k + 1);
+    } finally {
+      const wait = Math.max(0, 500 - (Date.now() - startedAt));
+      setTimeout(() => setRefreshing(false), wait);
+    }
+  }, [loadList]);
+
+  useEffect(() => {
+    if (!userId || !isFocused) {
+      if (!userId) setMyPrizes([]);
+      return undefined;
+    }
+    let alive = true;
+    fetchMyPrizes(0, 50)
+      .then((res) => { if (alive) setMyPrizes(Array.isArray(res?.content) ? res.content : []); })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, [userId, isFocused, detailReloadKey]);
+
+  const unclaimedPrize = useMemo(() => myPrizes.find((p) => p.claimAvailable) ?? null, [myPrizes]);
+  const myWin = useMemo(
+    () => myPrizes.find((p) => sameId(p.campaignId, selectedCampaignId) && (selectedDrawId == null || sameId(p.drawId, selectedDrawId))) ?? null,
+    [myPrizes, selectedCampaignId, selectedDrawId],
+  );
+  const openMyPrizes = useCallback(() => navigation.navigate("PgRewards", { tab: "prizes" }), [navigation]);
+
+  // Website: on a finished draw, "View Winners" takes a winner straight to their prize.
+  const onHeroCta = useCallback(() => {
+    if (stage === "COMPLETED" && myWin) openMyPrizes();
+    else scrollToTarget();
+  }, [stage, myWin, openMyPrizes, scrollToTarget]);
+
+  // Hero call-to-action, as on the website.
+  const cta = useMemo(() => {
+    if (stage === "UPCOMING") return { label: "Opens Soon", disabled: true };
+    if (stage === "ACTIVE") {
+      return isOpen
+        ? { label: "Shop Eligible Products", disabled: false }
+        : { label: isCurrentDraw ? "Checking Availability…" : "Not Open for This Draw", disabled: true };
+    }
+    // Website: closed draws point to their results.
+    if (stage === "AWAITING_RESULTS") return { label: "View Draw Details", disabled: false, icon: "time-outline" };
+    if (stage === "COMPLETED") return { label: "View Winners", disabled: false, icon: "trophy-outline" };
+    return null;
+  }, [stage, isOpen, isCurrentDraw]);
+
+  // ── Render helpers ──
+  const renderFilterBar = () => (
+    <View style={styles.filterBar}>
+      <UnderlineTabs
+        style={styles.tabsFlex}
+        items={CAMPAIGN_FILTERS.map((f) => ({ key: f.value, label: f.label }))}
+        value={filter}
+        onChange={changeFilter}
+      />
+      {userId && (
+        <TouchableOpacity
+          style={styles.rewardsBtn}
+          onPress={openRewards}
+          activeOpacity={0.7}
+          hitSlop={8}
+          accessibilityRole="button"
+          accessibilityLabel={unclaimedPrize ? "My prizes, unclaimed prize waiting" : "My entries and prizes"}
+        >
+          <Text style={styles.rewardsText}>My prizes</Text>
+          {unclaimedPrize ? <View style={styles.prizeDot} /> : null}
+        </TouchableOpacity>
+      )}
+    </View>
+  );
+
+  const renderDrawSelector = () => {
+    if (schedule.length <= 1) return null;
+    return (
+      <View style={styles.section}>
+        <SectionHeader eyebrow="Choose a draw" title="Lucky draws" />
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.drawChips}>
+          {schedule.map((row) => {
+            const active = sameId(row.drawId, selectedDrawId);
+            const rowStage = selectedDrawStage(detail, row, serverNow);
+            const tc = toneColors(STAGE_PRESENTATION[rowStage].tone);
+            return (
+              <PressableScale
+                key={String(row.drawId)}
+                style={[styles.drawChip, active && styles.chipActive]}
+                onPress={() => setSelectedDrawId(row.drawId)}
+                accessibilityRole="button"
+                accessibilityState={{ selected: active }}
+              >
+                <Text style={[styles.drawChipTitle, active && styles.chipTitleActive]}>
+                  Draw {row.sequenceNumber ?? ""} · {formatShortDate(row.businessDate || row.scheduledDrawAt)}
+                </Text>
+                <Text style={[styles.chipStatus, { color: tc.fg }]}>{STAGE_PRESENTATION[rowStage].label}</Text>
+              </PressableScale>
+            );
+          })}
+        </ScrollView>
+      </View>
+    );
+  };
+
+  const renderProducts = () => (
+    <View style={styles.section}>
+      <SectionHeader
+        eyebrow="Buy any to enter"
+        title="Eligible products"
+        right={(
+          <Text style={styles.sectionCount}>
+            {eligibleTotal || eligibleProducts.length} {(eligibleTotal || eligibleProducts.length) === 1 ? "item" : "items"}
+          </Text>
+        )}
+      />
+      {eligibleProducts.length === 0 ? (
+        <View style={styles.inlineEmpty}>
+          <Text style={styles.mutedText}>No eligible products available for this campaign.</Text>
         </View>
+      ) : (
+        <View style={styles.productList}>
+          {eligibleProducts.map((item, i) => {
+            const pid = item.productId || item.id;
+            const vid = item.variantId || item.productVariantId;
+            return (
+              <EligibleProductCard
+                key={String(vid || pid || i)}
+                item={item}
+                imageUri={productImageOf(item) || productImageMap[pid] || null}
+                isOpen={isOpen}
+                busy={addingVariantId != null && addingVariantId === vid}
+                anyBusy={addingVariantId != null}
+                onOpen={handleOpenProduct}
+                onBuy={handleJoinWithProduct}
+                divider={i > 0}
+              />
+            );
+          })}
+        </View>
+      )}
+      {eligibleProducts.length < eligibleTotal && (
+        <TouchableOpacity style={styles.outlineBtn} onPress={handleLoadMoreProducts} disabled={loadingMore}>
+          {loadingMore ? (
+            <ActivityIndicator size="small" color={UI.brown} />
+          ) : (
+            <Text style={styles.outlineBtnText}>
+              {loadMoreError
+                ? "Couldn't load more — Tap to retry"
+                : `Load more (${eligibleTotal - eligibleProducts.length} remaining)`}
+            </Text>
+          )}
+        </TouchableOpacity>
+      )}
+    </View>
+  );
 
-        {loading ? (
-          <PgLoader label="Loading campaigns..." fullscreen={false} />
-        ) : campaigns.length === 0 ? (
-          <View style={styles.emptyBox}>
-            <View style={styles.emptyIconOrb}>
-              <Ionicons name="sparkles-outline" size={30} color={pgTheme.colors.brandGold} />
+  // Qualified in another draw of this campaign (the selected draw may show "Not
+  // started"): say so, so the customer knows they did take part. Display only.
+  const otherQualified = !participation?.entryCode
+    ? purchases.filter((p) => p?.drawId != null && !sameId(p.drawId, selectedDrawId)
+      && String(p.eligibilityContribution || "").toUpperCase() === "QUALIFYING")
+    : [];
+  const otherDates = [...new Set(otherQualified.map((p) => (p.drawBusinessDate ? formatShortDate(p.drawBusinessDate) : null)).filter(Boolean))];
+  const otherDrawNote = otherQualified.length
+    ? `You qualified for the ${otherDates.length ? otherDates.join(", ") : "earlier"} draw${otherDates.length > 1 ? "s" : ""} of this campaign. See My Entries & Prizes for your entry code.`
+    : null;
+
+  const renderParticipation = () => (
+    <ParticipationCard
+      signedIn={Boolean(userId)}
+      participation={participation}
+      minimum={minGrams}
+      loading={drawLoading}
+      purchaseWindowClosed={stage !== "ACTIVE"}
+      onOpenPrizes={openRewards}
+      onSignIn={openSignIn}
+      otherDrawNote={otherDrawNote}
+    />
+  );
+
+  // Live draw stage (website draw page): shown while the draw is pending, and for
+  // the wheel reveal when a winner is published while the customer is watching.
+  // Keep the stage mounted for a draw that was pending on screen, so a winner
+  // published at the very end still gets its wheel reveal after the stage flips.
+  const stageDrawKey = `${selectedCampaignId}:${selectedDrawId}`;
+  if (stage === "AWAITING_RESULTS") pendingDrawKeyRef.current = stageDrawKey;
+  const showDrawStage = stage === "AWAITING_RESULTS" || pendingDrawKeyRef.current === stageDrawKey;
+  const renderDrawStage = () => (showDrawStage ? (
+    <DrawStagePanel
+      drawKey={`${selectedCampaignId}:${selectedDrawId}`}
+      stage={stage}
+      drawAt={drawAt}
+      offset={clockOffset}
+      drawRowStatus={selectedRow?.drawStatus}
+      results={drawResults}
+      winners={winners}
+      participants={participants}
+      participantsTotal={participantsTotal}
+      loading={drawLoading}
+      onRefresh={retryDetail}
+      rewards={rewardsWithPhotos}
+      campaignName={detail?.campaignName || detail?.name}
+      myWin={myWin}
+      autoOpen={isFocused && !guestSheetVisible}
+      participated={enteredSelected}
+      onWinnerRevealed={retryDetail}
+      onClaimPrize={openMyPrizes}
+      onViewWinners={scrollToTarget}
+    />
+  ) : null);
+
+  const renderDrawResults = () => (
+    <DrawResultsPanel
+      drawKey={`${selectedCampaignId}:${selectedDrawId}`}
+      drawAt={drawAt}
+      configuredWinners={configuredWinners}
+      results={drawResults}
+      winners={winners}
+      participants={participants}
+      participantsTotal={participantsTotal}
+      participantsLoading={drawLoading}
+      participantsError={participantsError}
+      canLoadMore={!participantsLast}
+      loadingMore={loadingMoreParticipants}
+      onLoadMore={handleLoadMoreParticipants}
+      rewards={rewardsWithPhotos}
+      campaignName={detail?.campaignName || detail?.name}
+      myWin={myWin}
+      onClaimPrize={openMyPrizes}
+      participated={enteredSelected}
+      active={isFocused && appActive && !guestSheetVisible}
+      ready={!drawLoading}
+    />
+  );
+
+  const renderDetail = () => {
+    if (detailLoading) {
+      return (
+        <View style={styles.stateBox}>
+          <ActivityIndicator size="small" color={UI.brown} />
+          <Text style={styles.mutedText}>Loading campaign…</Text>
+        </View>
+      );
+    }
+    if (detailError) {
+      return (
+        <View style={styles.stateBox}>
+          <Ionicons name="cloud-offline-outline" size={26} color={UI.muted} />
+          <Text style={styles.stateTitle}>Couldn't load this campaign</Text>
+          <TouchableOpacity style={styles.retryBtn} onPress={retryDetail} activeOpacity={0.8}>
+            <Text style={styles.retryText}>Try again</Text>
+          </TouchableOpacity>
+        </View>
+      );
+    }
+    if (!detail) return null;
+
+    return (
+      <View style={styles.detailWrap} onLayout={(e) => { detailYRef.current = e.nativeEvent.layout.y; }}>
+        <CampaignOverviewCard
+          detail={detail}
+          banners={detailBanners}
+          stage={stage}
+          opensAt={opensAt}
+          closesAt={closesAt}
+          offset={clockOffset}
+          selfPickup={Boolean(detail.prizeCollectionMethods?.selfPickup)}
+          cta={cta}
+          onCta={onHeroCta}
+        />
+
+        {/* Another draw of this campaign published its result: Live Draw for participants */}
+        <OtherDrawLiveWatcher
+          campaignId={detail.campaignId ?? selectedCampaignId}
+          campaignName={detail.campaignName || detail.name}
+          schedule={schedule}
+          selectedDrawId={selectedDrawId}
+          active={isFocused && appActive}
+          autoOpen={!guestSheetVisible}
+          rewardsForDraw={rewardsForDraw}
+          onClaimPrize={openMyPrizes}
+          onViewDraw={viewDraw}
+        />
+
+        {(() => {
+          const facts = (
+            <CampaignFactsCard
+              opensAt={opensAt}
+              closesAt={closesAt}
+              minGrams={minGrams}
+              eligibilityMode={detail.eligibilityMode}
+              winners={configuredWinners}
+              drawAt={drawAt}
+              availabilityMessage={stage === "ACTIVE" ? detail.availabilityMessage : null}
+              sponsorName={detail.sponsorName}
+              sponsorDetails={detail.sponsorDetails}
+            />
+          );
+          const prizeList = <PrizeList prizes={prizes} onViewProduct={handleViewPrizeProduct} />;
+          // Verified participants of the selected draw (already loaded above).
+          const strip = participants.length ? (
+            <ParticipantsMarquee participants={participants} total={participantsTotal} active={isFocused && appActive} />
+          ) : null;
+          const sections = [
+            ["draws", renderDrawSelector()],
+            ["facts", facts],
+            ...(showDrawView
+              ? [["stage", renderDrawStage()], ["strip", strip], ["results", renderDrawResults()], ["prizes", prizeList], ["progress", userId ? renderParticipation() : null]]
+              : [["strip", strip], ["products", renderProducts()], ["progress", renderParticipation()], ["prizes", prizeList]]),
+            // My purchases only after a successful response: a failed request hides the section.
+            ["purchases", userId && !purchasesError && !purchasesLoading ? <MyPurchasesPanel purchases={purchases} loading={false} error={false} onRetry={retryPurchases} selectedDrawId={selectedDrawId} /> : null],
+          ].filter(([, node]) => node);
+          // Sections show at once (no fade/slide while scrolling — testers saw it as blur/jumping).
+          return sections.map(([key, node]) => (
+            <View
+              key={key}
+              onLayout={(e) => {
+                const y = e.nativeEvent.layout.y;
+                if (key === "products") productsYRef.current = y;
+                if (key === "results") resultsYRef.current = y;
+              }}
+            >
+              {node}
             </View>
-            <Text style={styles.emptyTitle}>No Campaigns Right Now</Text>
-            <Text style={styles.emptyDesc}>
-              Switch filter or check back soon for upcoming gold & silver lucky draws.
+          ));
+        })()}
+
+        <View style={styles.collapsibles}>
+          <Text style={styles.groupLabel}>Good to know</Text>
+          <View style={styles.groupBox}><View style={styles.groupInner}>
+          {showDrawView && (
+            <CollapsibleSection icon="bag-handle-outline" title="Eligible products" summary={`${eligibleTotal || eligibleProducts.length} items in this campaign`}>
+              {renderProducts()}
+            </CollapsibleSection>
+          )}
+
+          <CollapsibleSection icon="help-circle-outline" title="How to participate" summary={`${howItWorks.length} simple steps to enter`}>
+            <View style={styles.steps}>
+              {howItWorks.map((step, i) => (
+                <View key={step.icon} style={styles.step}>
+                  <View style={styles.stepNum}>
+                    <Text style={styles.stepNumText}>{i + 1}</Text>
+                  </View>
+                  <Text style={styles.stepText}>{step.text}</Text>
+                  <Ionicons name={step.icon} size={17} color={UI.gold} />
+                </View>
+              ))}
+            </View>
+          </CollapsibleSection>
+
+          {cleanedDesc ? (
+            <CollapsibleSection
+              icon="information-circle-outline"
+              title="About this campaign"
+              summary={cleanedDesc.split("\n")[0]}
+            >
+              <Text style={styles.rulesText}>{cleanedDesc}</Text>
+            </CollapsibleSection>
+          ) : null}
+
+          {termsText ? (
+            <CollapsibleSection
+              icon="document-text-outline"
+              title="Terms & Conditions"
+              summary="Eligibility, draw rules and prize delivery"
+            >
+              <Text style={styles.rulesText}>{termsText}</Text>
+            </CollapsibleSection>
+          ) : null}
+          </View></View>
+        </View>
+      </View>
+    );
+  };
+
+  const renderBody = () => {
+    if (!userId) {
+      return (
+        <View style={styles.emptyBox}>
+          <View style={styles.emptyIcon}>
+            <Ionicons name="trophy-outline" size={26} color={UI.gold} />
+          </View>
+          <Text style={styles.stateTitle}>Sign in to view lucky draws</Text>
+          <Text style={styles.emptyDesc}>
+            Log in to see live gold & silver campaigns, buy eligible products and get your entry code.
+          </Text>
+          <TouchableOpacity style={styles.retryBtn} onPress={openSignIn} activeOpacity={0.8} accessibilityRole="button">
+            <Text style={styles.retryText}>Sign in</Text>
+          </TouchableOpacity>
+        </View>
+      );
+    }
+    const unclaimedBanner = unclaimedPrize ? (
+      <FadeInView style={styles.unclaimedWrap}>
+        <PressableScale style={styles.unclaimed} onPress={openMyPrizes} accessibilityRole="button">
+          <View style={styles.unclaimedIcon}>
+            <Ionicons name="gift" size={17} color="#FFFFFF" />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.unclaimedTitle}>You have an unclaimed prize!</Text>
+            <Text style={styles.unclaimedSub} numberOfLines={1}>
+              {[unclaimedPrize.rewardProductName, unclaimedPrize.winningRank != null ? `Rank #${unclaimedPrize.winningRank}` : null].filter(Boolean).join(" · ")}
             </Text>
           </View>
-        ) : (
-          <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
-            {/* ── Campaign Selector Carousel ── */}
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.campaignTabs}>
-              {campaigns.map((c) => {
-                const cid = c.campaignId || c.id;
-                const active = cid === selectedCampaignId;
-                const cStatus = String(c.displayStatus || c.status || "ACTIVE").toUpperCase();
-                const cLive = cStatus === "ACTIVE";
-                return (
-                  <TouchableOpacity
-                    key={String(cid)}
-                    style={[styles.campaignTab, active && styles.campaignTabActive]}
-                    onPress={() => setSelectedCampaignId(cid)}
-                    activeOpacity={0.85}
-                  >
-                    <View style={styles.tabTopRow}>
-                      <View style={[styles.tabStatusPill, active && styles.tabStatusPillActive]}>
-                        {cLive && <View style={styles.liveDotSmall} />}
-                        <Text style={[styles.tabStatusText, active && { color: "#F7D57A" }]}>
-                          {humanStatus(cStatus)}
-                        </Text>
-                      </View>
-                      {c.minimumWeightGrams != null && (
-                        <Text style={[styles.tabMinWeight, active && { color: "#E8DAC5" }]}>
-                          Min {c.minimumWeightGrams}g
-                        </Text>
-                      )}
-                    </View>
-                    <Text style={[styles.campaignTitle, active && { color: "#FFFFFF" }]} numberOfLines={2}>
-                      {c.campaignName || c.name}
-                    </Text>
-                  </TouchableOpacity>
-                );
-              })}
-            </ScrollView>
+          <View style={styles.unclaimedBtn}>
+            <Text style={styles.unclaimedBtnText}>Claim</Text>
+            <Ionicons name="arrow-forward" size={13} color="#F3D9A0" />
+          </View>
+        </PressableScale>
+      </FadeInView>
+    ) : null;
 
-            {detailLoading ? (
-              <ActivityIndicator size="small" color={pgTheme.colors.primary} style={{ marginTop: 32 }} />
-            ) : detail ? (
-              <View style={styles.detailWrap}>
-                {/* ── Campaign Banner Image(s) ── */}
-                {detailBanners.length > 0 && (
-                  <FadeSlideIn delay={15}>
-                    <ScrollView
-                      horizontal
-                      pagingEnabled={detailBanners.length > 1}
-                      showsHorizontalScrollIndicator={false}
-                      contentContainerStyle={{ gap: 10 }}
-                    >
-                      {detailBanners.map((b, idx) => (
-                        <Image
-                          key={String(b.bannerId || idx)}
-                          source={{ uri: b.resolvedUrl }}
-                          style={styles.bannerHeroImg}
-                          resizeMode="cover"
-                          accessibilityLabel={b.altText || detail.campaignName || "Campaign banner"}
-                        />
-                      ))}
-                    </ScrollView>
-                  </FadeSlideIn>
-                )}
+    // ── Details of the chosen campaign ──
+    if (selectedCampaignId != null) {
+      return (
+        <ScrollView
+          ref={scrollRef}
+          contentContainerStyle={styles.scroll}
+          showsVerticalScrollIndicator={false}
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={UI.brown} colors={[UI.brown]} />}
+        >
+          {renderDetail()}
+        </ScrollView>
+      );
+    }
 
-                {/* ── Hero Campaign Card ── */}
-                <FadeSlideIn delay={30}>
-                  <LinearGradient
-                    colors={["#2B1D13", "#3D291A", "#573B25"]}
-                    start={{ x: 0, y: 0 }}
-                    end={{ x: 1, y: 1 }}
-                    style={styles.heroCard}
-                  >
-                    <Animated.View
-                      pointerEvents="none"
-                      style={[
-                        styles.shimmerBeam,
-                        { transform: [{ translateX: shimmerTranslate }, { rotate: "18deg" }] },
-                      ]}
-                    />
-
-                    <View style={styles.heroBadgeRow}>
-                      <View style={styles.heroStatusBadge}>
-                        <View style={styles.dotWrap}>
-                          {isLive && (
-                            <Animated.View style={[styles.dotHalo, { transform: [{ scale: pulseAnim }] }]} />
-                          )}
-                          <View style={[styles.dotCore, isLive ? styles.dotLive : styles.dotMuted]} />
-                        </View>
-                        <Text style={styles.heroStatusText}>
-                          {isLive ? "LIVE · ENTRIES OPEN" : isUpcoming ? "UPCOMING DRAW" : "CAMPAIGN ENDED"}
-                        </Text>
-                      </View>
-
-                      {detail.minimumWeightGrams != null && (
-                        <View style={styles.heroRuleBadge}>
-                          <Text style={styles.heroRuleText}>Min {detail.minimumWeightGrams}g</Text>
-                        </View>
-                      )}
-                    </View>
-
-                    <Text style={styles.heroTitle}>{detail.campaignName || detail.name}</Text>
-
-                    {/* Countdown blocks when active/upcoming */}
-                    {countdown ? (
-                      <View style={styles.countdownWrap}>
-                        <Text style={styles.countdownLabel}>
-                          {isUpcoming ? "OPENS IN" : "CLOSES IN"}
-                        </Text>
-                        <View style={styles.countdownRow}>
-                          {[
-                            { val: countdown.days, unit: "D" },
-                            { val: countdown.hours, unit: "H" },
-                            { val: countdown.mins, unit: "M" },
-                            { val: countdown.secs, unit: "S" },
-                          ].map((blk) => (
-                            <View key={blk.unit} style={styles.timeBox}>
-                              <Text style={styles.timeVal}>{blk.val}</Text>
-                              <Text style={styles.timeUnit}>{blk.unit}</Text>
-                            </View>
-                          ))}
-                        </View>
-                      </View>
-                    ) : (
-                      <View style={styles.windowDatesRow}>
-                        <Ionicons name="calendar-outline" size={14} color="#E8DAC5" />
-                        <Text style={styles.windowDatesText}>
-                          Window: {formatShortDate(detail.purchaseStartsAt)} – {formatShortDate(detail.purchaseEndsAt)}
-                        </Text>
-                      </View>
-                    )}
-
-                    {/* User Participation & Qualification Progress */}
-                    <View style={styles.entryBanner}>
-                      <View style={{ flex: 1, gap: 8 }}>
-                        <View style={styles.entryLeft}>
-                          <Ionicons name="ticket" size={18} color="#F7D57A" />
-                          <View style={{ flex: 1 }}>
-                            <Text style={styles.entryTitle}>
-                              {userId ? `Your Entries: ${entryCount}` : "Sign in to track entries"}
-                            </Text>
-                            <Text style={styles.entrySub}>
-                              {entryCount > 0
-                                ? "Qualified! You're in the lucky draw."
-                                : isLive
-                                  ? minGrams > 0
-                                    ? `Buy ${Math.max(0, minGrams - boughtGrams).toFixed(1)}g more to qualify`
-                                    : "Buy any eligible product below to enter"
-                                  : "Check Rewards for draw outcomes"}
-                            </Text>
-                          </View>
-                          {userId && (
-                            <TouchableOpacity
-                              style={styles.entryActionBtn}
-                              onPress={() => navigation.navigate("PgRewards")}
-                            >
-                              <Text style={styles.entryActionText}>My Prizes</Text>
-                            </TouchableOpacity>
-                          )}
-                        </View>
-                        {userId && minGrams > 0 && (
-                          <View style={{ gap: 4 }}>
-                            <View style={styles.progressTrack}>
-                              <View style={[styles.progressFill, { width: `${progressPct}%` }]} />
-                            </View>
-                            <Text style={styles.progressLabel}>
-                              {boughtGrams.toFixed(1)}g / {minGrams}g minimum weight
-                            </Text>
-                          </View>
-                        )}
-                      </View>
-                    </View>
-                  </LinearGradient>
-                </FadeSlideIn>
-
-                {/* ── How It Works 3-Step Visual Guide ── */}
-                <FadeSlideIn delay={80}>
-                  <View style={styles.sectionCard}>
-                    <Text style={styles.cardHeading}>How It Works</Text>
-                    <View style={styles.stepsRow}>
-                      {HOW_IT_WORKS.map((step, i) => (
-                        <View key={step.title} style={styles.stepCol}>
-                          <View style={styles.stepIconOrb}>
-                            <Ionicons name={step.icon} size={18} color={pgTheme.colors.primary} />
-                          </View>
-                          <Text style={styles.stepTitle}>{step.title}</Text>
-                          <Text style={styles.stepSub}>{step.sub}</Text>
-                          {i < HOW_IT_WORKS.length - 1 && <View style={styles.stepConnector} />}
-                        </View>
-                      ))}
-                    </View>
-                  </View>
-                </FadeSlideIn>
-
-                {/* ── Prizes You Can Win ── */}
-                {rankRewards.length > 0 && (
-                  <FadeSlideIn delay={100}>
-                    <View style={styles.sectionCard}>
-                      <View style={styles.cardHeadingRow}>
-                        <Ionicons name="gift-outline" size={16} color={pgTheme.colors.brandGold} />
-                        <Text style={styles.cardHeading}>Prizes You Can Win</Text>
-                      </View>
-                      {rankRewards.map((rw, idx) => (
-                        <View
-                          key={String(rw.id || rw.rank || idx)}
-                          style={[styles.winnerRow, idx > 0 && styles.scheduleRowBorder]}
-                        >
-                          <View style={styles.winnerLeft}>
-                            <View style={styles.rankBadge}>
-                              <Text style={styles.rankText}>#{rw.rank || rw.winningRank || idx + 1}</Text>
-                            </View>
-                            <Text style={styles.winnerName}>
-                              {rw.rewardProductName || rw.prizeName || "Gold / Silver Reward"}
-                            </Text>
-                          </View>
-                          <Text style={styles.winnerPrize}>
-                            {rw.rewardWeightGrams ? `${rw.rewardWeightGrams}g` : ""}
-                            {rw.rewardQuantity && rw.rewardQuantity > 1 ? ` × ${rw.rewardQuantity}` : ""}
-                          </Text>
-                        </View>
-                      ))}
-                    </View>
-                  </FadeSlideIn>
-                )}
-
-                {/* ── Campaign Details (Clean & Expandable) ── */}
-                {cleanedDesc ? (
-                  <FadeSlideIn delay={120}>
-                    <View style={styles.sectionCard}>
-                      <Text style={styles.cardHeading}>Campaign Rules & Offer</Text>
-                      <Text style={styles.detailDesc}>{shortDesc}</Text>
-                      {cleanedDesc.length > 140 && (
-                        <TouchableOpacity
-                          onPress={() => setShowFullTerms((v) => !v)}
-                          style={styles.readMoreBtn}
-                        >
-                          <Text style={styles.readMoreText}>
-                            {showFullTerms ? "Show Less" : "Read Full Details & T&C"}
-                          </Text>
-                          <Ionicons
-                            name={showFullTerms ? "chevron-up" : "chevron-down"}
-                            size={14}
-                            color={pgTheme.colors.primary}
-                          />
-                        </TouchableOpacity>
-                      )}
-                    </View>
-                  </FadeSlideIn>
-                ) : null}
-
-                {/* ── Draw Schedule Timeline ── */}
-                {Array.isArray(detail.luckyDrawSchedule) && detail.luckyDrawSchedule.length > 0 && (
-                  <FadeSlideIn delay={150}>
-                    <View style={styles.sectionCard}>
-                      <Text style={styles.cardHeading}>Draw Schedule</Text>
-                      {detail.luckyDrawSchedule.map((row, idx) => (
-                        <View
-                          key={String(row.drawId || idx)}
-                          style={[styles.scheduleRow, idx > 0 && styles.scheduleRowBorder]}
-                        >
-                          <View style={{ flex: 1 }}>
-                            <Text style={styles.scheduleTitle}>
-                              {row.drawName || `Draw #${row.drawId || idx + 1}`}
-                            </Text>
-                            <Text style={styles.scheduleMeta}>
-                              {formatShortDate(row.purchaseOpensAt)} – {formatShortDate(row.purchaseClosesAt)}
-                            </Text>
-                          </View>
-                          <View style={styles.scheduleBadge}>
-                            <Text style={styles.scheduleBadgeText}>
-                              {humanStatus(row.drawStatus || "SCHEDULED")}
-                            </Text>
-                          </View>
-                        </View>
-                      ))}
-                    </View>
-                  </FadeSlideIn>
-                )}
-
-                {/* ── Lucky Draw Winners ── */}
-                {drawResults?.winners?.length > 0 && (
-                  <FadeSlideIn delay={180}>
-                    <View style={styles.sectionCard}>
-                      <View style={styles.cardHeadingRow}>
-                        <Ionicons name="trophy" size={16} color={pgTheme.colors.brandGold} />
-                        <Text style={styles.cardHeading}>Lucky Draw Winners</Text>
-                      </View>
-                      {drawResults.winners.slice(0, 5).map((w, idx) => (
-                        <View
-                          key={String(w.winnerId || idx)}
-                          style={[styles.winnerRow, idx > 0 && styles.scheduleRowBorder]}
-                        >
-                          <View style={styles.winnerLeft}>
-                            <View style={styles.rankBadge}>
-                              <Text style={styles.rankText}>#{idx + 1}</Text>
-                            </View>
-                            <Text style={styles.winnerName}>{w.winnerName || w.customerName || "Winner"}</Text>
-                          </View>
-                          <Text style={styles.winnerPrize}>{w.prizeTitle || w.prizeName || "Gold Prize"}</Text>
-                        </View>
-                      ))}
-                    </View>
-                  </FadeSlideIn>
-                )}
-
-                {/* ── Eligible Products ── */}
-                <FadeSlideIn delay={200}>
-                  <View style={{ gap: 10 }}>
-                    <View style={styles.productsHeaderRow}>
-                      <Text style={styles.sectionTitle}>Eligible Products</Text>
-                      <Text style={styles.productsCount}>{eligibleProducts.length} items</Text>
-                    </View>
-
-                    {eligibleProducts.length === 0 ? (
-                      <View style={styles.sectionCard}>
-                        <Text style={styles.emptyDesc}>No eligible products listed for this campaign.</Text>
-                      </View>
-                    ) : (
-                      <FlatList
-                        data={eligibleProducts}
-                        scrollEnabled={false}
-                        keyExtractor={(item, i) => String(item.variantId || item.productId || i)}
-                        contentContainerStyle={{ gap: 10 }}
-                        renderItem={({ item }) => {
-                          const vid = item.variantId || item.productVariantId;
-                          const busy = addingVariantId === vid;
-                          const canBuy = Boolean(item.purchasable) && isLive;
-                          const priceNum = Number(item.price);
-                          return (
-                            <TouchableOpacity
-                              style={styles.productCard}
-                              activeOpacity={0.85}
-                              onPress={() => {
-                                if (item.productId || item.id) {
-                                  navigation.navigate("PgProductDetails", {
-                                    productId: item.productId || item.id,
-                                  });
-                                }
-                              }}
-                            >
-                              <View style={{ flex: 1, gap: 6 }}>
-                                <Text style={styles.productName} numberOfLines={2}>
-                                  {item.productName || item.name}
-                                </Text>
-                                <View style={styles.productChips}>
-                                  {[item.metalType, item.purity, item.weightGrams ? `${item.weightGrams}g` : null]
-                                    .filter(Boolean)
-                                    .map((tag) => (
-                                      <View key={String(tag)} style={styles.productChip}>
-                                        <Text style={styles.productChipText}>{tag}</Text>
-                                      </View>
-                                    ))}
-                                  <View style={[styles.stockPill, !item.purchasable && styles.stockPillOut]}>
-                                    <Text style={[styles.stockPillText, !item.purchasable && styles.stockPillOutText]}>
-                                      {item.purchasable ? "In Stock" : "Out of Stock"}
-                                    </Text>
-                                  </View>
-                                </View>
-                                {Number.isFinite(priceNum) && priceNum > 0 && (
-                                  <Text style={styles.productPrice}>
-                                    ₹{priceNum.toLocaleString("en-IN", { maximumFractionDigits: 2 })}
-                                  </Text>
-                                )}
-                              </View>
-                              <TouchableOpacity
-                                style={[styles.joinBtn, (!canBuy || busy) && styles.joinBtnDisabled]}
-                                disabled={!canBuy || busy}
-                                onPress={() => handleJoinWithProduct(item)}
-                                activeOpacity={0.85}
-                              >
-                                {busy ? (
-                                  <ActivityIndicator size="small" color="#FFFFFF" />
-                                ) : (
-                                  <>
-                                    <Text style={styles.joinBtnText}>
-                                      {!item.purchasable ? "Sold Out" : !isLive ? "Closed" : "Buy & Enter"}
-                                    </Text>
-                                    {canBuy && <Ionicons name="arrow-forward" size={13} color="#FFFFFF" />}
-                                  </>
-                                )}
-                              </TouchableOpacity>
-                            </TouchableOpacity>
-                          );
-                        }}
-                      />
-                    )}
-                    {eligibleProducts.length < eligibleTotal && (
-                      <TouchableOpacity
-                        style={styles.loadMoreBtn}
-                        onPress={handleLoadMoreProducts}
-                        disabled={loadingMore}
-                      >
-                        {loadingMore ? (
-                          <ActivityIndicator size="small" color={pgTheme.colors.primary} />
-                        ) : (
-                          <Text style={styles.loadMoreText}>
-                            Load More ({eligibleTotal - eligibleProducts.length} remaining)
-                          </Text>
-                        )}
-                      </TouchableOpacity>
-                    )}
-                  </View>
-                </FadeSlideIn>
-              </View>
-            ) : null}
-          </ScrollView>
+    // ── Campaign list ──
+    if (loading && !refreshing) {
+      return <PgLoader label="Loading campaigns..." fullscreen={false} />;
+    }
+    if (listError) {
+      return (
+        <View style={styles.emptyBox}>
+          <View style={styles.emptyIcon}>
+            <Ionicons name="cloud-offline-outline" size={26} color={UI.gold} />
+          </View>
+          <Text style={styles.stateTitle}>Couldn't load campaigns</Text>
+          <Text style={styles.emptyDesc}>Campaigns are unavailable right now. Please try again in a moment.</Text>
+          <TouchableOpacity style={styles.retryBtn} onPress={loadList} activeOpacity={0.8}>
+            <Text style={styles.retryText}>Try again</Text>
+          </TouchableOpacity>
+        </View>
+      );
+    }
+    if (campaigns.length === 0) {
+      return (
+        <View style={styles.emptyBox}>
+          <View style={styles.emptyIcon}>
+            <Ionicons name="sparkles-outline" size={26} color={UI.gold} />
+          </View>
+          <Text style={styles.stateTitle}>No campaigns here right now</Text>
+          <Text style={styles.emptyDesc}>
+            Try another tab or check back soon for upcoming gold & silver lucky draws.
+          </Text>
+        </View>
+      );
+    }
+    const listNow = listTick + listOffset;
+    return (
+      <FlatList
+        data={sortedCampaigns}
+        keyExtractor={(c) => String(c.campaignId ?? c.id)}
+        renderItem={({ item, index }) => (
+          <FadeInView
+            replayKey={filter}
+            play={Boolean(seenCards[String(item.campaignId ?? item.id)])}
+            skip={enteredRef.current.has(String(item.campaignId ?? item.id))}
+            delay={index < 6 ? index * 60 : 0}
+            distance={18}
+          >
+            <CampaignListCard campaign={item} now={listNow} onOpen={openCampaign} />
+          </FadeInView>
         )}
+        extraData={`${listNow}:${Object.keys(seenCards).length}`}
+        onViewableItemsChanged={onViewableCards}
+        viewabilityConfig={cardViewability}
+        contentContainerStyle={styles.listContent}
+        ItemSeparatorComponent={ListGap}
+        showsVerticalScrollIndicator={false}
+        initialNumToRender={6}
+        windowSize={7}
+        ListHeaderComponent={(
+          <>
+            {unclaimedBanner}
+            <Text style={styles.listCaption}>
+              {campaigns.length} {campaigns.length === 1 ? "campaign" : "campaigns"} · All times in IST
+            </Text>
+          </>
+        )}
+        ListFooterComponent={!listLast ? (
+          <TouchableOpacity style={styles.outlineBtn} onPress={loadMoreList} disabled={loadingMoreList}>
+            {loadingMoreList
+              ? <ActivityIndicator size="small" color={UI.brown} />
+              : <Text style={styles.outlineBtnText}>Load more campaigns</Text>}
+          </TouchableOpacity>
+        ) : null}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={UI.brown} colors={[UI.brown]} />}
+      />
+    );
+  };
+
+  return (
+    <PgLayout title="Campaigns & Lucky Draw" showBack onBack={handleBack} headerBg={BRAND.deep}>
+      <View style={styles.root}>
+        {selectedCampaignId == null && !!userId && renderFilterBar()}
+        {renderBody()}
       </View>
 
       <GuestLoginSheet
@@ -766,309 +1359,117 @@ export default function PgCampaignsScreen({ navigation, route }) {
   );
 }
 
+const ListGap = () => <View style={{ height: 10 }} />;
+
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: pgTheme.colors.background },
-  headerRewardBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 5,
-    marginRight: pgTheme.space.lg,
-    paddingHorizontal: 11,
-    paddingVertical: 7,
-    borderRadius: 20,
-    backgroundColor: pgTheme.colors.champagne,
-    borderWidth: 1,
-    borderColor: pgTheme.colors.primaryBorder,
-  },
-  headerRewardText: { fontSize: 12, fontWeight: "700", color: pgTheme.colors.primary },
+  root: { flex: 1, backgroundColor: UI.page },
+  scroll: { paddingBottom: pgTheme.space.xxl + 8 },
+  prizeDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: UI.danger },
+  unclaimedWrap: { paddingHorizontal: pgTheme.space.lg, paddingTop: 12 },
+  unclaimed: { flexDirection: "row", alignItems: "center", gap: 10, padding: 12, borderRadius: 12, borderWidth: 1, borderColor: UI.creamLine, backgroundColor: UI.goldSoft },
+  unclaimedIcon: { width: 36, height: 36, borderRadius: 18, backgroundColor: UI.goldBright, alignItems: "center", justifyContent: "center" },
+  unclaimedTitle: { fontSize: 13, fontWeight: "600", color: BRAND.deep },
+  unclaimedSub: { fontSize: 11, color: UI.body, marginTop: 1 },
+  unclaimedBtn: { flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 12, height: 32, borderRadius: 10, backgroundColor: UI.green },
+  unclaimedBtnText: { fontSize: 12, fontWeight: "600", color: "#F3D9A0" },
+
+  // Stage tabs: compact underline tabs on white (same as Home)
   filterBar: {
     flexDirection: "row",
     alignItems: "center",
-    justifyContent: "space-between",
-    paddingVertical: pgTheme.space.sm,
-    borderBottomWidth: 1,
-    borderBottomColor: pgTheme.colors.divider,
-    backgroundColor: pgTheme.colors.bg,
-  },
-  filterRow: { paddingHorizontal: pgTheme.space.lg, gap: 8 },
-  filterChip: {
-    paddingHorizontal: 15,
-    paddingVertical: 7,
-    borderRadius: 20,
-    borderWidth: 1,
-    borderColor: pgTheme.colors.border,
-    backgroundColor: pgTheme.colors.bgSubtle,
-  },
-  filterChipActive: { backgroundColor: pgTheme.colors.primary, borderColor: pgTheme.colors.primary },
-  filterText: { fontSize: 12, fontWeight: "700", color: pgTheme.colors.textMuted },
-  filterTextActive: { color: pgTheme.colors.onPrimary },
-
-  scroll: { paddingBottom: pgTheme.space.xxl },
-  campaignTabs: { paddingHorizontal: pgTheme.space.lg, gap: 10, paddingTop: 14, paddingBottom: 6 },
-  campaignTab: {
-    width: 195,
-    padding: 12,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: pgTheme.colors.border,
-    backgroundColor: pgTheme.colors.bg,
-    gap: 8,
-  },
-  campaignTabActive: {
-    backgroundColor: "#38271B",
-    borderColor: "#B8860B",
-    shadowColor: "#2B1D13",
-    shadowOpacity: 0.18,
-    shadowRadius: 8,
-    shadowOffset: { width: 0, height: 4 },
-    elevation: 3,
-  },
-  tabTopRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 6 },
-  tabStatusPill: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
-    paddingHorizontal: 7,
-    paddingVertical: 3,
-    borderRadius: 10,
-    backgroundColor: pgTheme.colors.primaryTint,
-  },
-  tabStatusPillActive: { backgroundColor: "rgba(255, 255, 255, 0.12)" },
-  liveDotSmall: { width: 6, height: 6, borderRadius: 3, backgroundColor: "#4ADE80" },
-  tabStatusText: { fontSize: 10, fontWeight: "800", color: pgTheme.colors.goldInk, letterSpacing: 0.5 },
-  tabMinWeight: { fontSize: 11, fontWeight: "600", color: pgTheme.colors.textMuted },
-  campaignTitle: { fontSize: 14, fontWeight: "700", color: pgTheme.colors.text, lineHeight: 19 },
-
-  detailWrap: { paddingHorizontal: pgTheme.space.lg, paddingTop: 10, gap: 14 },
-  bannerHeroImg: {
-    width: 328,
-    height: 170,
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: pgTheme.colors.primaryBorder,
-    backgroundColor: pgTheme.colors.bgSubtle,
-  },
-  heroCard: {
-    borderRadius: 18,
-    padding: 16,
-    borderWidth: 1,
-    borderColor: "rgba(212, 175, 55, 0.45)",
-    overflow: "hidden",
     gap: 12,
+    paddingHorizontal: pgTheme.space.lg,
+    backgroundColor: "#FFFFFF",
   },
-  shimmerBeam: {
-    position: "absolute",
-    top: -40,
-    bottom: -40,
-    width: 80,
-    backgroundColor: "rgba(255, 224, 140, 0.08)",
-  },
-  heroBadgeRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 },
-  heroStatusBadge: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 7,
-    backgroundColor: "rgba(255,255,255,0.12)",
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 20,
-  },
-  dotWrap: { width: 10, height: 10, alignItems: "center", justifyContent: "center" },
-  dotHalo: { position: "absolute", width: 10, height: 10, borderRadius: 5, backgroundColor: "rgba(74,222,128,0.45)" },
-  dotCore: { width: 6, height: 6, borderRadius: 3 },
-  dotLive: { backgroundColor: "#4ADE80" },
-  dotMuted: { backgroundColor: "#E8DAC5" },
-  heroStatusText: { fontSize: 10, fontWeight: "800", color: "#F7D57A", letterSpacing: 0.8 },
-  heroRuleBadge: {
-    backgroundColor: "rgba(247, 213, 122, 0.2)",
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: "rgba(247, 213, 122, 0.4)",
-  },
-  heroRuleText: { fontSize: 11, fontWeight: "700", color: "#F7D57A" },
-  heroTitle: { fontSize: 20, fontWeight: "700", color: "#FFFFFF", lineHeight: 26 },
-  countdownWrap: { gap: 6 },
-  countdownLabel: { fontSize: 10, fontWeight: "700", color: "#E8DAC5", letterSpacing: 1 },
-  countdownRow: { flexDirection: "row", gap: 8 },
-  timeBox: {
-    backgroundColor: "rgba(0, 0, 0, 0.28)",
-    borderWidth: 1,
-    borderColor: "rgba(212, 175, 55, 0.35)",
-    borderRadius: 10,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    alignItems: "center",
-    minWidth: 46,
-  },
-  timeVal: { fontSize: 16, fontWeight: "800", color: "#FFFFFF", fontVariant: ["tabular-nums"] },
-  timeUnit: { fontSize: 9, fontWeight: "700", color: "#F7D57A" },
-  windowDatesRow: { flexDirection: "row", alignItems: "center", gap: 6 },
-  windowDatesText: { fontSize: 12, fontWeight: "500", color: "#E8DAC5" },
+  tabsFlex: { flex: 1 },
+  rewardsBtn: { flexDirection: "row", alignItems: "center", gap: 4, paddingLeft: 10, marginLeft: 2, borderLeftWidth: StyleSheet.hairlineWidth, borderLeftColor: UI.line, alignSelf: "center", minHeight: 28 },
+  rewardsText: { fontSize: 13, fontWeight: "600", color: UI.green },
 
-  entryBanner: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: 10,
-    backgroundColor: "rgba(255, 255, 255, 0.09)",
-    borderRadius: 12,
-    padding: 12,
-    borderWidth: 1,
-    borderColor: "rgba(255, 255, 255, 0.14)",
-  },
-  entryLeft: { flexDirection: "row", alignItems: "center", gap: 10, flex: 1 },
-  entryTitle: { fontSize: 13, fontWeight: "700", color: "#FFFFFF" },
-  entrySub: { fontSize: 11, color: "#E8DAC5" },
-  entryActionBtn: {
-    backgroundColor: "#F7D57A",
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 10,
-  },
-  entryActionText: { fontSize: 11, fontWeight: "800", color: "#2B1D13" },
+  // Campaign list
+  listContent: { paddingHorizontal: pgTheme.space.lg, paddingBottom: pgTheme.space.xxl + 8 },
+  listCaption: { fontSize: 12, color: UI.muted, paddingTop: 14, paddingBottom: 10 },
 
-  sectionCard: {
+  // Draw selector
+  chipActive: { borderColor: UI.goldBright, backgroundColor: UI.goldSoft },
+  chipStatus: { fontSize: 11, fontWeight: "600" },
+  chipTitleActive: { color: UI.ink, fontWeight: "600" },
+  drawChips: { gap: 8 },
+  drawChip: {
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: UI.line,
+    backgroundColor: "#FFFFFF",
+    gap: 3,
+  },
+  drawChipTitle: { fontSize: 12, fontWeight: "600", color: UI.body },
+
+  // Detail
+  detailWrap: { paddingHorizontal: pgTheme.space.lg, paddingTop: 14, gap: 24 },
+  section: { gap: 12 },
+  sectionCount: { fontSize: 12, color: UI.muted },
+  productList: { borderWidth: 1, borderColor: UI.line, borderRadius: 12, paddingHorizontal: 12 },
+  inlineEmpty: {
     padding: 14,
-    borderRadius: 14,
+    borderRadius: 12,
     borderWidth: 1,
-    borderColor: pgTheme.colors.border,
-    backgroundColor: pgTheme.colors.bg,
-    gap: 10,
+    borderColor: UI.line,
+    alignItems: "center",
   },
-  cardHeadingRow: { flexDirection: "row", alignItems: "center", gap: 6 },
-  cardHeading: { fontSize: 14, fontWeight: "700", color: pgTheme.colors.text },
-  stepsRow: { flexDirection: "row", justifyContent: "space-between", gap: 8, paddingTop: 4 },
-  stepCol: { flex: 1, alignItems: "center", gap: 4 },
-  stepIconOrb: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    backgroundColor: pgTheme.colors.champagne,
+  outlineBtn: {
+    height: 40,
+    borderRadius: 10,
     borderWidth: 1,
     borderColor: pgTheme.colors.primaryBorder,
     alignItems: "center",
     justifyContent: "center",
+    backgroundColor: UI.card,
   },
-  stepTitle: { fontSize: 12, fontWeight: "700", color: pgTheme.colors.text, textAlign: "center" },
-  stepSub: { fontSize: 11, color: pgTheme.colors.textMuted, textAlign: "center" },
-  stepConnector: {
-    position: "absolute",
-    top: 19,
-    right: -12,
-    width: 16,
-    height: 1.5,
-    backgroundColor: pgTheme.colors.primaryBorder,
-  },
+  outlineBtnText: { fontSize: 13, fontWeight: "600", color: UI.brown },
 
-  detailDesc: { fontSize: 13, color: pgTheme.colors.textSecondary, lineHeight: 20 },
-  readMoreBtn: { flexDirection: "row", alignItems: "center", gap: 4, alignSelf: "flex-start" },
-  readMoreText: { fontSize: 12, fontWeight: "700", color: pgTheme.colors.primary },
-
-  scheduleRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingVertical: 8 },
-  scheduleRowBorder: { borderTopWidth: 1, borderTopColor: pgTheme.colors.divider },
-  scheduleTitle: { fontSize: 13, fontWeight: "600", color: pgTheme.colors.text },
-  scheduleMeta: { fontSize: 11, color: pgTheme.colors.textMuted, marginTop: 2 },
-  scheduleBadge: {
-    backgroundColor: pgTheme.colors.primaryTint,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 8,
-  },
-  scheduleBadgeText: { fontSize: 10, fontWeight: "700", color: pgTheme.colors.goldInk },
-
-  winnerRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingVertical: 8 },
-  winnerLeft: { flexDirection: "row", alignItems: "center", gap: 8 },
-  rankBadge: {
+  collapsibles: { gap: 10 },
+  // Good to know: one light container whose rows are split by hairlines.
+  groupBox: { borderWidth: 1, borderColor: UI.line, borderRadius: 12, paddingHorizontal: 14, overflow: "hidden" },
+  groupInner: { marginTop: -1 },
+  groupLabel: { ...TEXT.title, marginBottom: 2 },
+  steps: { gap: 10 },
+  step: { flexDirection: "row", alignItems: "center", gap: 12 },
+  stepNum: {
     width: 24,
     height: 24,
     borderRadius: 12,
-    backgroundColor: pgTheme.colors.champagne,
+    backgroundColor: UI.goldSoft,
     alignItems: "center",
     justifyContent: "center",
   },
-  rankText: { fontSize: 11, fontWeight: "800", color: pgTheme.colors.goldInk },
-  winnerName: { fontSize: 13, fontWeight: "600", color: pgTheme.colors.text },
-  winnerPrize: { fontSize: 13, fontWeight: "700", color: pgTheme.colors.brandGold },
+  stepNumText: { fontSize: 12, fontWeight: "600", color: UI.gold },
+  stepText: { flex: 1, fontSize: 13, lineHeight: 18, color: UI.body },
+  rulesText: { fontSize: 13, lineHeight: 20, color: UI.body },
 
-  productsHeaderRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
-  sectionTitle: { fontSize: 16, fontWeight: "700", color: pgTheme.colors.text },
-  productsCount: { fontSize: 12, fontWeight: "600", color: pgTheme.colors.textMuted },
-  productCard: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: 12,
-    padding: 14,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: pgTheme.colors.border,
-    backgroundColor: pgTheme.colors.bg,
-  },
-  productName: { fontSize: 14, fontWeight: "700", color: pgTheme.colors.text },
-  productChips: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
-  productChip: {
-    backgroundColor: pgTheme.colors.bgSubtle,
-    paddingHorizontal: 7,
-    paddingVertical: 3,
-    borderRadius: 6,
-    borderWidth: 1,
-    borderColor: pgTheme.colors.border,
-  },
-  productChipText: { fontSize: 11, fontWeight: "600", color: pgTheme.colors.textSecondary },
-  stockPill: {
-    backgroundColor: pgTheme.colors.successTint,
-    paddingHorizontal: 7,
-    paddingVertical: 3,
-    borderRadius: 6,
-  },
-  stockPillText: { fontSize: 11, fontWeight: "700", color: pgTheme.colors.success },
-  stockPillOut: { backgroundColor: pgTheme.colors.bgSubtle },
-  stockPillOutText: { color: pgTheme.colors.textMuted },
-  productPrice: { fontSize: 15, fontWeight: "700", color: pgTheme.colors.cardPrice },
-  joinBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 5,
-    backgroundColor: pgTheme.colors.primary,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
+  // States
+  stateBox: { alignItems: "center", gap: 10, paddingVertical: 40, paddingHorizontal: 24 },
+  stateTitle: { fontSize: 15, fontWeight: "600", color: UI.ink, textAlign: "center" },
+  mutedText: { fontSize: 13, color: UI.muted, textAlign: "center" },
+  retryBtn: {
+    marginTop: 4,
+    paddingHorizontal: 20,
+    height: 38,
     borderRadius: 10,
-  },
-  joinBtnDisabled: { backgroundColor: pgTheme.colors.textDisabled, opacity: 0.7 },
-  joinBtnText: { fontSize: 12, fontWeight: "700", color: "#FFFFFF" },
-
-  emptyBox: { alignItems: "center", padding: 40, gap: 10 },
-  emptyIconOrb: {
-    width: 60,
-    height: 60,
-    borderRadius: 30,
-    backgroundColor: pgTheme.colors.champagne,
     alignItems: "center",
     justifyContent: "center",
+    backgroundColor: UI.green,
   },
-  emptyTitle: { fontSize: 16, fontWeight: "700", color: pgTheme.colors.text },
-  emptyDesc: { fontSize: 13, color: pgTheme.colors.textMuted, textAlign: "center", lineHeight: 19 },
-  progressTrack: {
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: "rgba(255, 255, 255, 0.16)",
-    overflow: "hidden",
-  },
-  progressFill: {
-    height: "100%",
-    borderRadius: 3,
-    backgroundColor: "#F7D57A",
-  },
-  progressLabel: { fontSize: 11, color: "#E8DAC5", fontWeight: "600" },
-  loadMoreBtn: {
-    paddingVertical: 11,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: pgTheme.colors.primaryBorder,
-    backgroundColor: pgTheme.colors.champagne,
+  retryText: { fontSize: 13, fontWeight: "600", color: "#FFFFFF" },
+  emptyBox: { alignItems: "center", padding: 40, gap: 8, marginTop: 30 },
+  emptyIcon: {
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    backgroundColor: UI.goldSoft,
     alignItems: "center",
+    justifyContent: "center",
+    marginBottom: 4,
   },
-  loadMoreText: { fontSize: 12, fontWeight: "700", color: pgTheme.colors.primary },
+  emptyDesc: { fontSize: 13, color: UI.muted, textAlign: "center", lineHeight: 19 },
 });

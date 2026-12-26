@@ -1,9 +1,8 @@
-
 /**
  * ═══════════════════════════════════════════════════════════════════════════
  * PHYSICAL GOLD API SERVICE - PRODUCTION READY
  * ═══════════════════════════════════════════════════════════════════════════
- * 
+ *
  * Features:
  * ✅ No manual token passing
  * ✅ Auto token injection via apiClient
@@ -11,7 +10,7 @@
  * ✅ Input validation
  * ✅ Comprehensive error handling
  * ✅ JSDoc documentation
- * 
+ *
  * Usage:
  * const categories = await getMainCategories();
  * const products = await getProducts(categoryId);
@@ -19,25 +18,33 @@
  * ═══════════════════════════════════════════════════════════════════════════
  */
 
-import { apiGet, apiPost, apiPut, apiPatch, apiDelete, extractData, ApiError } from '../../services/apiClient';
-import { SESSION_EXPIRED } from '../../constants/authConstants';
-import { PHYSICAL_GOLD_BASE_URL, BASE_URL } from '../../constants/api';
-import { resolveImageUrl } from '../utils/resolveImageUrl';
-import { logger } from '../../utils/logger';
+import {
+  apiGet,
+  apiPost,
+  apiPut,
+  apiPatch,
+  apiDelete,
+  extractData,
+  ApiError,
+} from "../../services/apiClient";
+import { SESSION_EXPIRED } from "../../constants/authConstants";
+import { PHYSICAL_GOLD_BASE_URL, BASE_URL } from "../../constants/api";
+import { resolveImageUrl } from "../utils/resolveImageUrl";
+import { logger } from "../../utils/logger";
 
 // ─────────────────────────────────────────────────────────────────────────
 // VALIDATION HELPERS
 // ─────────────────────────────────────────────────────────────────────────
 
-const validateId = (id, fieldName = 'ID') => {
+const validateId = (id, fieldName = "ID") => {
   if (!id) throw new Error(`${fieldName} is required`);
-  if (typeof id !== 'number' && typeof id !== 'string') {
+  if (typeof id !== "number" && typeof id !== "string") {
     throw new Error(`${fieldName} must be a number or string`);
   }
 };
 
 const validateUserId = (userId) => {
-  if (!userId) throw new Error('User ID is required');
+  if (!userId) throw new Error("User ID is required");
 };
 
 /**
@@ -56,11 +63,11 @@ const ensureSession = (response) => {
 };
 
 const validatePagination = (page, limit) => {
-  if (page && (typeof page !== 'number' || page < 1)) {
-    throw new Error('Page must be a positive number');
+  if (page && (typeof page !== "number" || page < 1)) {
+    throw new Error("Page must be a positive number");
   }
-  if (limit && (typeof limit !== 'number' || limit < 1 || limit > 100)) {
-    throw new Error('Limit must be between 1 and 100');
+  if (limit && (typeof limit !== "number" || limit < 1 || limit > 100)) {
+    throw new Error("Limit must be between 1 and 100");
   }
 };
 
@@ -78,12 +85,15 @@ export const getMainCategories = async (userId) => {
   // the guest read key automatically whenever there's no logged-in token,
   // so this just needs to skip the userId param rather than send it empty.
   try {
-    const response = await apiGet(`${PHYSICAL_GOLD_BASE_URL}/admin/categories/parents`, {
-      params: userId ? { userId } : {},
-    });
+    const response = await apiGet(
+      `${PHYSICAL_GOLD_BASE_URL}/admin/categories/parents`,
+      {
+        params: userId ? { userId } : {},
+      },
+    );
     return extractData(response) || [];
   } catch (error) {
-    logger.error('[PhysicalGoldApi] getMainCategories failed:', error.message);
+    logger.error("[PhysicalGoldApi] getMainCategories failed:", error.message);
     throw error;
   }
 };
@@ -94,15 +104,15 @@ export const getMainCategories = async (userId) => {
  * @returns {Promise<Array>} List of subcategories
  */
 export const getSubCategories = async (parentId) => {
-  validateId(parentId, 'Parent ID');
+  validateId(parentId, "Parent ID");
 
   try {
     const response = await apiGet(
-      `${PHYSICAL_GOLD_BASE_URL}/admin/categories/${parentId}/subcategories`
+      `${PHYSICAL_GOLD_BASE_URL}/admin/categories/${parentId}/subcategories`,
     );
     return extractData(response) || [];
   } catch (error) {
-    logger.error('[PhysicalGoldApi] getSubCategories failed:', error.message);
+    logger.error("[PhysicalGoldApi] getSubCategories failed:", error.message);
     throw error;
   }
 };
@@ -113,12 +123,12 @@ export const getSubCategories = async (parentId) => {
  * @returns {Promise<Object|null>} Image URLs object { frontViewurl, topViewUrl, leftViewUrl, rightViewUrl, backViewUrl, bottomViewUrl, expriesIn } or null
  */
 export const getCategoryImages = async (categoryId) => {
-  validateId(categoryId, 'Category ID');
+  validateId(categoryId, "Category ID");
 
   try {
     const response = await apiGet(
       `${PHYSICAL_GOLD_BASE_URL}/admin/categories/getImageForProduct`,
-      { params: { categoryId } }
+      { params: { categoryId } },
     );
 
     const data = extractData(response);
@@ -134,7 +144,9 @@ export const getCategoryImages = async (categoryId) => {
       expiresIn: data?.expriesIn || 3600,
     };
   } catch (error) {
-    logger.warn(`[PhysicalGoldApi] Category images not found for ID: ${categoryId}`);
+    logger.warn(
+      `[PhysicalGoldApi] Category images not found for ID: ${categoryId}`,
+    );
     return null;
   }
 };
@@ -162,18 +174,21 @@ export const getCategoryImage = async (categoryId) => {
  * @returns {Promise<Object>} { items, total, page, limit }
  */
 export const getProducts = async (subCategoryId, page = 1, limit = 20) => {
-  validateId(subCategoryId, 'Subcategory ID');
+  validateId(subCategoryId, "Subcategory ID");
   validatePagination(page, limit);
 
   try {
     // ✅ CORRECT: Use /api/oxygold-api/products/getAllProduct with categoryId query param
-    const response = await apiGet(`${PHYSICAL_GOLD_BASE_URL}/products/getAllProduct`, {
-      params: {
-        categoryId: subCategoryId,
-        page,
-        limit,
+    const response = await apiGet(
+      `${PHYSICAL_GOLD_BASE_URL}/products/getAllProduct`,
+      {
+        params: {
+          categoryId: subCategoryId,
+          page,
+          limit,
+        },
       },
-    });
+    );
 
     const data = extractData(response);
 
@@ -184,7 +199,7 @@ export const getProducts = async (subCategoryId, page = 1, limit = 20) => {
       limit,
     };
   } catch (error) {
-    logger.error('[PhysicalGoldApi] getProducts failed:', error.message);
+    logger.error("[PhysicalGoldApi] getProducts failed:", error.message);
     throw error;
   }
 };
@@ -195,13 +210,15 @@ export const getProducts = async (subCategoryId, page = 1, limit = 20) => {
  * @returns {Promise<Object>} Product details
  */
 export const getProductDetails = async (productId) => {
-  validateId(productId, 'Product ID');
+  validateId(productId, "Product ID");
 
   try {
-    const response = await apiGet(`${PHYSICAL_GOLD_BASE_URL}/products/${productId}`);
+    const response = await apiGet(
+      `${PHYSICAL_GOLD_BASE_URL}/products/${productId}`,
+    );
     return extractData(response);
   } catch (error) {
-    logger.error('[PhysicalGoldApi] getProductDetails failed:', error.message);
+    logger.error("[PhysicalGoldApi] getProductDetails failed:", error.message);
     throw error;
   }
 };
@@ -215,13 +232,18 @@ export const getProductDetails = async (productId) => {
  * @returns {Promise<{id, name, description, image, variants: Array<{variantId, size, weight, purity, price}>}|null>}
  */
 export const getProductWithVariants = async (productId) => {
-  validateId(productId, 'Product ID');
+  validateId(productId, "Product ID");
 
   try {
-    const response = await apiGet(`${PHYSICAL_GOLD_BASE_URL}/admin/categories/products/${productId}`);
+    const response = await apiGet(
+      `${PHYSICAL_GOLD_BASE_URL}/admin/categories/products/${productId}`,
+    );
     return extractData(response) || null;
   } catch (error) {
-    logger.error('[PhysicalGoldApi] getProductWithVariants failed:', error.message);
+    logger.error(
+      "[PhysicalGoldApi] getProductWithVariants failed:",
+      error.message,
+    );
     throw error;
   }
 };
@@ -233,16 +255,20 @@ export const getProductWithVariants = async (productId) => {
  * @returns {Promise<{ similarProducts: Array, exploreMoreProducts: Array }>}
  */
 export const getProductRecommendations = async (productId) => {
-  validateId(productId, 'Product ID');
+  validateId(productId, "Product ID");
 
   try {
-    const response = await apiGet(`${PHYSICAL_GOLD_BASE_URL}/products/${productId}/recommendations`);
+    const response = await apiGet(
+      `${PHYSICAL_GOLD_BASE_URL}/products/${productId}/recommendations`,
+    );
     const data = extractData(response) || {};
     const mapItem = (item) => ({
       id: item.id,
       productName: item.name || item.productName,
-      imageUrl: resolveImageUrl(item.frontViewurl || item.imageUrl) || '',
-      priceRange: item.priceRange || (item.price ? `₹${Number(item.price).toLocaleString('en-IN')}` : ''),
+      imageUrl: resolveImageUrl(item.frontViewurl || item.imageUrl) || "",
+      priceRange:
+        item.priceRange ||
+        (item.price ? `₹${Number(item.price).toLocaleString("en-IN")}` : ""),
       description: item.description,
       subCategoryId: item.categoryId,
       categoryName: item.categoryName,
@@ -254,7 +280,10 @@ export const getProductRecommendations = async (productId) => {
       exploreMoreProducts: (data.exploreMoreProducts || []).map(mapItem),
     };
   } catch (error) {
-    logger.error('[PhysicalGoldApi] getProductRecommendations failed:', error.message);
+    logger.error(
+      "[PhysicalGoldApi] getProductRecommendations failed:",
+      error.message,
+    );
     return { similarProducts: [], exploreMoreProducts: [] };
   }
 };
@@ -265,12 +294,12 @@ export const getProductRecommendations = async (productId) => {
  * @returns {Promise<Object|null>} Image URLs object { frontViewurl, topViewUrl, leftViewUrl, rightViewUrl, backViewUrl, bottomViewUrl, expriesIn } or null
  */
 export const getProductImages = async (productId) => {
-  validateId(productId, 'Product ID');
+  validateId(productId, "Product ID");
 
   try {
     const response = await apiGet(
       `${PHYSICAL_GOLD_BASE_URL}/admin/categories/getImageForProduct`,
-      { params: { productId } }
+      { params: { productId } },
     );
 
     const data = extractData(response);
@@ -286,7 +315,9 @@ export const getProductImages = async (productId) => {
       expiresIn: data?.expriesIn || 3600,
     };
   } catch (error) {
-    logger.warn(`[PhysicalGoldApi] Product images not found for ID: ${productId}`);
+    logger.warn(
+      `[PhysicalGoldApi] Product images not found for ID: ${productId}`,
+    );
     return null;
   }
 };
@@ -312,7 +343,7 @@ export const getProductImage = async (productId) => {
  * @returns {Promise<Array>} List of variants
  */
 export const getProductVariants = async (productId) => {
-  validateId(productId, 'Product ID');
+  validateId(productId, "Product ID");
 
   // /productvariants/getVariantByProduct errors ("Invalid number format")
   // for every caller regardless of auth or URL variant tried — confirmed
@@ -327,8 +358,14 @@ export const getProductVariants = async (productId) => {
     let mrpByVariantId = {};
     if (data?.name) {
       try {
-        const searchRes = await searchAllProducts({ q: data.name, productType: 'PHYSICAL', pageSize: 5 });
-        const match = (searchRes?.results || []).find((r) => String(r.id) === String(productId));
+        const searchRes = await searchAllProducts({
+          q: data.name,
+          productType: "PHYSICAL",
+          pageSize: 5,
+        });
+        const match = (searchRes?.results || []).find(
+          (r) => String(r.id) === String(productId),
+        );
         (match?.variants || []).forEach((v) => {
           if (v?.id != null && v?.mrp) mrpByVariantId[String(v.id)] = v.mrp;
         });
@@ -345,7 +382,7 @@ export const getProductVariants = async (productId) => {
       stockQuantity: v.stockQuantity ?? 1,
     }));
   } catch (error) {
-    logger.error('[PhysicalGoldApi] getProductVariants failed:', error.message);
+    logger.error("[PhysicalGoldApi] getProductVariants failed:", error.message);
     throw error;
   }
 };
@@ -357,15 +394,18 @@ export const getProductVariants = async (productId) => {
  * @returns {Promise<Object|null>} { variantPrice, gstPercentage, gstAmount, makingPercentage, makingAmount, totalAmount }
  */
 export const getVariantPriceBreakup = async (variantId) => {
-  validateId(variantId, 'Variant ID');
+  validateId(variantId, "Variant ID");
 
   try {
     const response = await apiGet(
-      `${PHYSICAL_GOLD_BASE_URL}/admin/categories/variants/${variantId}/price-breakup`
+      `${PHYSICAL_GOLD_BASE_URL}/admin/categories/variants/${variantId}/price-breakup`,
     );
     return extractData(response) || null;
   } catch (error) {
-    logger.error('[PhysicalGoldApi] getVariantPriceBreakup failed:', error.message);
+    logger.error(
+      "[PhysicalGoldApi] getVariantPriceBreakup failed:",
+      error.message,
+    );
     throw error;
   }
 };
@@ -376,12 +416,12 @@ export const getVariantPriceBreakup = async (variantId) => {
  * @returns {Promise<Object|null>} Image URLs object { frontViewurl, topViewUrl, leftViewUrl, rightViewUrl, backViewUrl, bottomViewUrl, expriesIn } or null
  */
 export const getVariantImages = async (variantId) => {
-  validateId(variantId, 'Variant ID');
+  validateId(variantId, "Variant ID");
 
   try {
     const response = await apiGet(
       `${PHYSICAL_GOLD_BASE_URL}/admin/categories/getImageForProduct`,
-      { params: { variantId } }
+      { params: { variantId } },
     );
 
     const data = extractData(response);
@@ -397,7 +437,9 @@ export const getVariantImages = async (variantId) => {
       expiresIn: data?.expriesIn || 3600,
     };
   } catch (error) {
-    logger.warn(`[PhysicalGoldApi] Variant images not found for ID: ${variantId}`);
+    logger.warn(
+      `[PhysicalGoldApi] Variant images not found for ID: ${variantId}`,
+    );
     return null;
   }
 };
@@ -425,46 +467,94 @@ export const getVariantImage = async (variantId) => {
  *   ratePerKm based on that address's coordinates (matches the web app).
  * @returns {Promise<Object>} Cart data with items
  */
-export const getCart = async (userId, addressId) => {
+const fetchCartOnce = async (userId, addressId) => {
   validateUserId(userId);
 
   try {
     // GET /api/oxygold-api/cart/customer-cart-info?customerId={userId}&addressId={addressId}
     const params = { customerId: userId };
-    if (addressId !== undefined && addressId !== null && addressId !== '') {
+    if (addressId !== undefined && addressId !== null && addressId !== "") {
       params.addressId = addressId;
     }
-    const response = await apiGet(`${PHYSICAL_GOLD_BASE_URL}/cart/customer-cart-info`, { params });
+    const response = await apiGet(
+      `${PHYSICAL_GOLD_BASE_URL}/cart/customer-cart-info`,
+      { params },
+    );
     const data = extractData(response);
-    const handlingCharges = data?.totalHandlingCharges ?? data?.totalHandlingCharge ??
-      data?.handlingCharges ?? data?.handlingCharge ?? data?.totalHandlingFee ?? data?.handlingFee;
-    const handlingAmount = handlingCharges == null || handlingCharges === '' ? null : Number(handlingCharges);
+    const handlingCharges =
+      data?.totalHandlingCharges ??
+      data?.totalHandlingCharge ??
+      data?.handlingCharges ??
+      data?.handlingCharge ??
+      data?.totalHandlingFee ??
+      data?.handlingFee;
+    const handlingAmount =
+      handlingCharges == null || handlingCharges === ""
+        ? null
+        : Number(handlingCharges);
     return {
       itemsInCart: data?.itemsInCart || [],
       totalCartValue: data?.totalCartValue || 0,
       totalGstCharges: data?.totalGstCharges || 0,
       totalMakingCharges:
-        data?.totalMakingCharges ?? data?.totalMakingCharge ?? data?.makingCharges ?? 0,
-      totalHandlingCharges: Number.isFinite(handlingAmount) ? handlingAmount : null,
+        data?.totalMakingCharges ??
+        data?.totalMakingCharge ??
+        data?.makingCharges ??
+        0,
+      totalHandlingCharges: Number.isFinite(handlingAmount)
+        ? handlingAmount
+        : null,
       totalPayableAmount: data?.totalPayableAmount || 0,
       totalItemsInCart: data?.totalItemsInCart || 0,
       totalCartItemWeight: data?.totalCartItemWeight || 0,
       deliveryFee: data?.deliveryFee || 0,
       deliveryDistanceKm: data?.deliveryDistanceKm ?? null,
       ratePerKm: data?.ratePerKm ?? null,
-      totalDiscountAmount: Number(data?.totalDiscountAmount ?? data?.discountAmount ?? 0) || 0,
-      totalDiscountPercentage: Number(data?.totalDiscountPercentage ?? data?.discountPercentage ?? 0) || 0,
+      totalDiscountAmount:
+        Number(data?.totalDiscountAmount ?? data?.discountAmount ?? 0) || 0,
+      totalDiscountPercentage:
+        Number(
+          data?.totalDiscountPercentage ?? data?.discountPercentage ?? 0,
+        ) || 0,
     };
   } catch (error) {
     if (error.status === 404) {
       return {
-        itemsInCart: [], totalCartValue: 0, totalGstCharges: 0, totalMakingCharges: 0, totalHandlingCharges: null,
-        totalPayableAmount: 0, totalItemsInCart: 0, deliveryFee: 0, deliveryDistanceKm: null, ratePerKm: null,
+        itemsInCart: [],
+        totalCartValue: 0,
+        totalGstCharges: 0,
+        totalMakingCharges: 0,
+        totalHandlingCharges: null,
+        totalPayableAmount: 0,
+        totalItemsInCart: 0,
+        deliveryFee: 0,
+        deliveryDistanceKm: null,
+        ratePerKm: null,
       };
     }
-    logger.error('[PhysicalGoldApi] getCart failed:', error.response?.data?.message || error.message);
+    logger.error(
+      "[PhysicalGoldApi] getCart failed:",
+      error.response?.data?.message || error.message,
+    );
     throw error;
   }
+};
+
+// Identical cart reads that overlap (header badge, product button, similar
+// cards…) share one request. Every cart-changing call clears this first, so a
+// read made after a change never receives an answer from before it.
+const cartInflight = new Map();
+export const clearCartInflight = () => cartInflight.clear();
+
+export const getCart = (userId, addressId) => {
+  const key = `${userId}|${addressId ?? ""}`;
+  const hit = cartInflight.get(key);
+  if (hit) return hit;
+  const request = fetchCartOnce(userId, addressId).finally(() => {
+    if (cartInflight.get(key) === request) cartInflight.delete(key);
+  });
+  cartInflight.set(key, request);
+  return request;
 };
 
 /**
@@ -475,13 +565,19 @@ export const getCart = async (userId, addressId) => {
  * @param {number} quantity - Quantity (default: 1)
  * @returns {Promise<Object>} Updated cart item
  */
-export const addToCart = async (userId, productId, productVariantId, quantity = 1) => {
+export const addToCart = async (
+  userId,
+  productId,
+  productVariantId,
+  quantity = 1,
+) => {
+  clearCartInflight();
   validateUserId(userId);
-  validateId(productId, 'Product ID');
-  validateId(productVariantId, 'Variant ID');
+  validateId(productId, "Product ID");
+  validateId(productVariantId, "Variant ID");
 
   if (!quantity || quantity < 1) {
-    throw new Error('Quantity must be at least 1');
+    throw new Error("Quantity must be at least 1");
   }
 
   try {
@@ -491,17 +587,15 @@ export const addToCart = async (userId, productId, productVariantId, quantity = 
       productVariantId: Number(productVariantId),
       quantity: Number(quantity),
     };
-    
+
     const url = `${PHYSICAL_GOLD_BASE_URL}/cart/AddItemToCart`;
-    
-    
+
     // POST /api/oxygold-api/cart/AddItemToCart
     const response = await apiPost(url, payload);
-    
-    
+
     return extractData(response);
   } catch (error) {
-    logger.error('[PhysicalGoldApi] addToCart failed:', error);
+    logger.error("[PhysicalGoldApi] addToCart failed:", error);
     throw error;
   }
 };
@@ -513,24 +607,32 @@ export const addToCart = async (userId, productId, productVariantId, quantity = 
  * @param {number} quantity - Quantity to add (default: 1)
  * @returns {Promise<Object>} Updated cart item
  */
-export const incrementCartItem = async (userId, productVariantId, quantity = 1) => {
+export const incrementCartItem = async (
+  userId,
+  productVariantId,
+  quantity = 1,
+) => {
+  clearCartInflight();
   validateUserId(userId);
-  validateId(productVariantId, 'Variant ID');
+  validateId(productVariantId, "Variant ID");
 
   if (!quantity || quantity < 1) {
-    throw new Error('Quantity must be at least 1');
+    throw new Error("Quantity must be at least 1");
   }
 
   try {
     // POST /api/oxygold-api/cart/AddItemToCart (increments if exists)
-    const response = await apiPost(`${PHYSICAL_GOLD_BASE_URL}/cart/AddItemToCart`, {
-      userId,
-      productVariantId,
-      quantity,
-    });
+    const response = await apiPost(
+      `${PHYSICAL_GOLD_BASE_URL}/cart/AddItemToCart`,
+      {
+        userId,
+        productVariantId,
+        quantity,
+      },
+    );
     return extractData(response);
   } catch (error) {
-    logger.error('[PhysicalGoldApi] incrementCartItem failed:', error.message);
+    logger.error("[PhysicalGoldApi] incrementCartItem failed:", error.message);
     throw error;
   }
 };
@@ -542,24 +644,32 @@ export const incrementCartItem = async (userId, productVariantId, quantity = 1) 
  * @param {number} quantity - Quantity to remove (default: 1)
  * @returns {Promise<Object>} Updated cart item
  */
-export const decrementCartItem = async (userId, productVariantId, quantity = 1) => {
+export const decrementCartItem = async (
+  userId,
+  productVariantId,
+  quantity = 1,
+) => {
+  clearCartInflight();
   validateUserId(userId);
-  validateId(productVariantId, 'Variant ID');
+  validateId(productVariantId, "Variant ID");
 
   if (!quantity || quantity < 1) {
-    throw new Error('Quantity must be at least 1');
+    throw new Error("Quantity must be at least 1");
   }
 
   try {
     // POST /api/oxygold-api/cart/decrementCartItems
-    const response = await apiPost(`${PHYSICAL_GOLD_BASE_URL}/cart/decrementCartItems`, {
-      userId,
-      productVariantId,
-      quantity,
-    });
+    const response = await apiPost(
+      `${PHYSICAL_GOLD_BASE_URL}/cart/decrementCartItems`,
+      {
+        userId,
+        productVariantId,
+        quantity,
+      },
+    );
     return extractData(response);
   } catch (error) {
-    logger.error('[PhysicalGoldApi] decrementCartItem failed:', error.message);
+    logger.error("[PhysicalGoldApi] decrementCartItem failed:", error.message);
     throw error;
   }
 };
@@ -571,17 +681,21 @@ export const decrementCartItem = async (userId, productVariantId, quantity = 1) 
  * @returns {Promise<Object>} { status, message }
  */
 export const removeFromCart = async (cartId, userId) => {
-  validateId(cartId, 'Cart ID');
+  clearCartInflight();
+  validateId(cartId, "Cart ID");
   validateUserId(userId);
 
   try {
     // ✅ CORRECT: DELETE /api/oxygold-api/cart/{cartId}?userId={userId}
-    const response = await apiDelete(`${PHYSICAL_GOLD_BASE_URL}/cart/${cartId}`, {
-      params: { userId },
-    });
+    const response = await apiDelete(
+      `${PHYSICAL_GOLD_BASE_URL}/cart/${cartId}`,
+      {
+        params: { userId },
+      },
+    );
     return extractData(response);
   } catch (error) {
-    logger.error('[PhysicalGoldApi] removeFromCart failed:', error.message);
+    logger.error("[PhysicalGoldApi] removeFromCart failed:", error.message);
     throw error;
   }
 };
@@ -597,27 +711,30 @@ export const removeFromCart = async (cartId, userId) => {
  * @returns {Promise<Object>} { orderId, status, totalAmount }
  */
 export const placeOrder = async (userId, orderData) => {
+  clearCartInflight();
   validateUserId(userId);
-  if (!orderData || typeof orderData !== 'object') {
-    throw new Error('Order data is required');
+  if (!orderData || typeof orderData !== "object") {
+    throw new Error("Order data is required");
   }
 
   try {
-    const response = ensureSession(await apiPost(`${PHYSICAL_GOLD_BASE_URL}/order/create`, {
-      userId,
-      ...orderData,
-    }));
+    const response = ensureSession(
+      await apiPost(`${PHYSICAL_GOLD_BASE_URL}/order/create`, {
+        userId,
+        ...orderData,
+      }),
+    );
 
     const data = extractData(response);
 
     return {
       orderId: data?.orderId || data?.id,
-      status: data?.status || 'pending',
+      status: data?.status || "pending",
       totalAmount: data?.totalAmount || data?.total || 0,
       timestamp: data?.timestamp || new Date().toISOString(),
     };
   } catch (error) {
-    logger.error('[PhysicalGoldApi] placeOrder failed:', error.message);
+    logger.error("[PhysicalGoldApi] placeOrder failed:", error.message);
     throw error;
   }
 };
@@ -632,14 +749,16 @@ export const getUserOrders = async (userId) => {
 
   try {
     // ✅ CORRECT: GET /api/oxygold-api/order/user/{userId}
-    const response = await apiGet(`${PHYSICAL_GOLD_BASE_URL}/order/user/${userId}`);
+    const response = await apiGet(
+      `${PHYSICAL_GOLD_BASE_URL}/order/user/${userId}`,
+    );
     const data = extractData(response);
     return Array.isArray(data) ? data : data?.items || [];
   } catch (error) {
     if (error.status === 404) {
       return [];
     }
-    logger.error('[PhysicalGoldApi] getUserOrders failed:', error.message);
+    logger.error("[PhysicalGoldApi] getUserOrders failed:", error.message);
     throw error;
   }
 };
@@ -653,20 +772,26 @@ export const getUserOrders = async (userId) => {
  * @returns {Promise<Object|null>} Tracking data, or null if not available yet
  */
 export const getOrderDeliveryTracking = async (orderId, userId) => {
-  validateId(orderId, 'Order ID');
+  validateId(orderId, "Order ID");
   validateUserId(userId);
 
   try {
-    const response = await apiGet(`${PHYSICAL_GOLD_BASE_URL}/admin/delivery/order/${orderId}`, {
-      headers: { 'X-User-Id': String(userId) },
-    });
+    const response = await apiGet(
+      `${PHYSICAL_GOLD_BASE_URL}/admin/delivery/order/${orderId}`,
+      {
+        headers: { "X-User-Id": String(userId) },
+      },
+    );
     return extractData(response);
   } catch (error) {
     if (error.status === 404) {
       // Tracking simply doesn't exist yet for this order (e.g. not shipped) — not an error state.
       return null;
     }
-    logger.error('[PhysicalGoldApi] getOrderDeliveryTracking failed:', error.message);
+    logger.error(
+      "[PhysicalGoldApi] getOrderDeliveryTracking failed:",
+      error.message,
+    );
     throw error;
   }
 };
@@ -677,17 +802,21 @@ export const getOrderDeliveryTracking = async (orderId, userId) => {
  * @returns {Promise<Object>} Order details
  */
 export const getOrderDetails = async (orderId) => {
-  validateId(orderId, 'Order ID');
+  validateId(orderId, "Order ID");
 
   try {
-    const response = await apiGet(`${PHYSICAL_GOLD_BASE_URL}/order/viewOrder/${orderId}`);
+    const response = await apiGet(
+      `${PHYSICAL_GOLD_BASE_URL}/order/viewOrder/${orderId}`,
+    );
     return extractData(response);
   } catch (error) {
     if (error?.status === 404) {
-      const fallback = await apiGet(`${PHYSICAL_GOLD_BASE_URL}/order/${orderId}`);
+      const fallback = await apiGet(
+        `${PHYSICAL_GOLD_BASE_URL}/order/${orderId}`,
+      );
       return extractData(fallback);
     }
-    logger.error('[PhysicalGoldApi] getOrderDetails failed:', error.message);
+    logger.error("[PhysicalGoldApi] getOrderDetails failed:", error.message);
     throw error;
   }
 };
@@ -698,13 +827,15 @@ export const getOrderDetails = async (orderId) => {
  * @returns {Promise<Object>} { status, message }
  */
 export const cancelOrder = async (orderId) => {
-  validateId(orderId, 'Order ID');
+  validateId(orderId, "Order ID");
 
   try {
-    const response = ensureSession(await apiPost(`${PHYSICAL_GOLD_BASE_URL}/order/${orderId}/cancel`, {}));
+    const response = ensureSession(
+      await apiPost(`${PHYSICAL_GOLD_BASE_URL}/order/${orderId}/cancel`, {}),
+    );
     return extractData(response);
   } catch (error) {
-    logger.error('[PhysicalGoldApi] cancelOrder failed:', error.message);
+    logger.error("[PhysicalGoldApi] cancelOrder failed:", error.message);
     throw error;
   }
 };
@@ -719,24 +850,28 @@ export const cancelOrder = async (orderId) => {
  * @returns {Promise<Object>} Created order
  */
 export const createOrder = async (orderData) => {
+  clearCartInflight();
   if (!orderData?.userId) {
-    throw new Error('User ID is required');
+    throw new Error("User ID is required");
   }
-  if (!orderData?.addressId) {
-    throw new Error('Address ID is required');
+  // Self-pickup orders carry no address (website checkout); delivery needs one.
+  const selfPickup = String(orderData?.collectionType || "").toUpperCase() === "SELF_PICKUP";
+  if (!selfPickup && !orderData?.addressId) {
+    throw new Error("Address ID is required");
   }
   if (!orderData?.paymentMode) {
-    throw new Error('Payment mode is required');
+    throw new Error("Payment mode is required");
   }
 
   try {
-    
     // ✅ CORRECT: POST /api/oxygold-api/order/createOrder
     // Backend automatically fetches cart items for the user
-    const response = ensureSession(await apiPost(`${PHYSICAL_GOLD_BASE_URL}/order/createOrder`, orderData));
+    const response = ensureSession(
+      await apiPost(`${PHYSICAL_GOLD_BASE_URL}/order/createOrder`, orderData),
+    );
     return extractData(response);
   } catch (error) {
-    logger.error('[PhysicalGoldApi] createOrder failed:', error);
+    logger.error("[PhysicalGoldApi] createOrder failed:", error);
     throw error;
   }
 };
@@ -748,14 +883,19 @@ export const createOrder = async (orderData) => {
  * @returns {Promise<Object>} Confirmed order
  */
 export const confirmOrder = async (orderId, paymentData = {}) => {
-  validateId(orderId, 'Order ID');
+  validateId(orderId, "Order ID");
 
   try {
     // ✅ CORRECT: POST /api/oxygold-api/order/{orderId}/confirmOrders
-    const response = ensureSession(await apiPost(`${PHYSICAL_GOLD_BASE_URL}/order/${orderId}/confirmOrders`, paymentData));
+    const response = ensureSession(
+      await apiPost(
+        `${PHYSICAL_GOLD_BASE_URL}/order/${orderId}/confirmOrders`,
+        paymentData,
+      ),
+    );
     return extractData(response);
   } catch (error) {
-    logger.error('[PhysicalGoldApi] confirmOrder failed:', error.message);
+    logger.error("[PhysicalGoldApi] confirmOrder failed:", error.message);
     throw error;
   }
 };
@@ -768,17 +908,20 @@ export const confirmOrder = async (orderId, paymentData = {}) => {
  * @returns {Promise<Object>} Payment verification result
  */
 export const paymentWebhook = async (orderIdOrTxnId) => {
-  if (!orderIdOrTxnId) throw new Error('Order ID or Transaction ID is required');
+  if (!orderIdOrTxnId)
+    throw new Error("Order ID or Transaction ID is required");
   try {
     // ✅ CORRECT: POST /api/oxygold-api/digital-gold/payments/webhook?order_id={txnId}
-    const response = ensureSession(await apiPost(
-      `${PHYSICAL_GOLD_BASE_URL}/digital-gold/payments/webhook`,
-      {},
-      { params: { order_id: orderIdOrTxnId } }
-    ));
+    const response = ensureSession(
+      await apiPost(
+        `${PHYSICAL_GOLD_BASE_URL}/digital-gold/payments/webhook`,
+        {},
+        { params: { order_id: orderIdOrTxnId } },
+      ),
+    );
     return extractData(response);
   } catch (error) {
-    logger.error('[PhysicalGoldApi] paymentWebhook failed:', error);
+    logger.error("[PhysicalGoldApi] paymentWebhook failed:", error);
     throw error;
   }
 };
@@ -794,13 +937,20 @@ export const paymentWebhook = async (orderIdOrTxnId) => {
  */
 export const getAvailableCoupons = async () => {
   try {
-    const response = await apiGet(`${PHYSICAL_GOLD_BASE_URL}/coupons/available`);
+    const response = await apiGet(
+      `${PHYSICAL_GOLD_BASE_URL}/coupons/available`,
+    );
     if (response?.success === false) return [];
     const data = extractData(response);
     const list = Array.isArray(data) ? data : [];
-    return list.filter((c) => c && (c.active === undefined || c.active === true));
+    return list.filter(
+      (c) => c && (c.active === undefined || c.active === true),
+    );
   } catch (error) {
-    logger.error('[PhysicalGoldApi] getAvailableCoupons failed:', error.message);
+    logger.error(
+      "[PhysicalGoldApi] getAvailableCoupons failed:",
+      error.message,
+    );
     return [];
   }
 };
@@ -813,17 +963,28 @@ export const getAvailableCoupons = async () => {
  * @throws {Error} with the backend's reason when the coupon isn't valid.
  */
 export const applyCoupon = async (couponCode) => {
-  const code = String(couponCode || '').trim().toUpperCase();
-  if (!code) throw new Error('Please enter a coupon code.');
+  clearCartInflight();
+  const code = String(couponCode || "")
+    .trim()
+    .toUpperCase();
+  if (!code) throw new Error("Please enter a coupon code.");
   try {
-    const response = await apiPost(`${PHYSICAL_GOLD_BASE_URL}/coupons/apply`, { couponCode: code });
+    const response = await apiPost(`${PHYSICAL_GOLD_BASE_URL}/coupons/apply`, {
+      couponCode: code,
+    });
     if (response?.success === false) {
-      throw new Error(response?.message || 'Invalid or ineligible coupon code.');
+      throw new Error(
+        response?.message || "Invalid or ineligible coupon code.",
+      );
     }
     return extractData(response);
   } catch (error) {
     // Prefer the backend's own reason ("Minimum order ₹…", "Expired", …).
-    throw new Error(error?.data?.message || error?.message || 'Invalid or ineligible coupon code.');
+    throw new Error(
+      error?.data?.message ||
+        error?.message ||
+        "Invalid or ineligible coupon code.",
+    );
   }
 };
 
@@ -837,7 +998,7 @@ export const applyCoupon = async (couponCode) => {
 // in-flight request, and once an order's invoice exists (generated now, or
 // reported as already existing) later calls don't POST again.
 const _invoiceInFlight = new Map(); // orderId → Promise
-const _invoiceDone = new Set();     // orderIds with an existing invoice
+const _invoiceDone = new Set(); // orderIds with an existing invoice
 
 /**
  * True when generateInvoice failed only because the invoice already exists.
@@ -849,17 +1010,22 @@ export const isInvoiceAlreadyExistsError = (error) => {
   if (!error) return false;
   if (error.status === 409) return true;
   const text = [error.message, error?.data?.message, error?.data?.error]
-    .filter((t) => typeof t === 'string')
-    .join(' ');
+    .filter((t) => typeof t === "string")
+    .join(" ");
   return /already\s+(exists?|generated|created)/i.test(text);
 };
 
 export const generateInvoice = async (orderId) => {
-  validateId(orderId, 'Order ID');
+  validateId(orderId, "Order ID");
   const key = String(orderId);
 
   if (_invoiceDone.has(key)) {
-    return { success: true, message: 'Invoice already generated', invoiceNumber: null, alreadyGenerated: true };
+    return {
+      success: true,
+      message: "Invoice already generated",
+      invoiceNumber: null,
+      alreadyGenerated: true,
+    };
   }
   if (_invoiceInFlight.has(key)) return _invoiceInFlight.get(key);
 
@@ -882,25 +1048,24 @@ export const generateInvoice = async (orderId) => {
 const generateInvoiceRequest = async (orderId) => {
   try {
     const url = `${PHYSICAL_GOLD_BASE_URL}/invoices/generate-from-order/${orderId}`;
-    
+
     // ✅ CORRECT: POST /api/oxygold-api/invoices/generate-from-order/{orderId}
     const response = ensureSession(await apiPost(url, {}));
-    
-    
+
     const data = extractData(response);
-    
+
     // If backend returns empty response, treat as success
     if (!data || (data.success && !data.invoiceNumber)) {
-      return { 
-        success: true, 
-        message: 'Invoice generated',
-        invoiceNumber: null 
+      return {
+        success: true,
+        message: "Invoice generated",
+        invoiceNumber: null,
       };
     }
-    
+
     return data;
   } catch (error) {
-    logger.error('[PhysicalGoldApi] generateInvoice failed:', error);
+    logger.error("[PhysicalGoldApi] generateInvoice failed:", error);
     throw error;
   }
 };
@@ -911,7 +1076,7 @@ const generateInvoiceRequest = async (orderId) => {
  * @returns {string} Invoice preview URL
  */
 export const getInvoicePreviewUrl = (orderNumber) => {
-  if (!orderNumber) throw new Error('Order number is required');
+  if (!orderNumber) throw new Error("Order number is required");
   const url = `${PHYSICAL_GOLD_BASE_URL}/invoices/${orderNumber}/pdf/preview`;
   return url;
 };
@@ -922,7 +1087,7 @@ export const getInvoicePreviewUrl = (orderNumber) => {
  * @returns {string} Invoice download URL
  */
 export const getInvoicePdfUrl = (orderNumber) => {
-  if (!orderNumber) throw new Error('Order number is required');
+  if (!orderNumber) throw new Error("Order number is required");
   const url = `${PHYSICAL_GOLD_BASE_URL}/invoices/${orderNumber}/pdf`;
   return url;
 };
@@ -941,12 +1106,15 @@ export const getUserProfile = async (userId) => {
 
   try {
     // ✅ CORRECT: Use query parameter format ?userId={userId}
-    const response = await apiGet(`${PHYSICAL_GOLD_BASE_URL}/auth/getUserBasedOnUserId`, {
-      params: { userId },
-    });
+    const response = await apiGet(
+      `${PHYSICAL_GOLD_BASE_URL}/auth/getUserBasedOnUserId`,
+      {
+        params: { userId },
+      },
+    );
     return extractData(response);
   } catch (error) {
-    logger.error('[PhysicalGoldApi] getUserProfile failed:', error.message);
+    logger.error("[PhysicalGoldApi] getUserProfile failed:", error.message);
     throw error;
   }
 };
@@ -958,15 +1126,18 @@ export const getUserProfile = async (userId) => {
  */
 export const saveUserProfile = async (profileData) => {
   if (!profileData?.userId) {
-    throw new Error('User ID is required in profile data');
+    throw new Error("User ID is required in profile data");
   }
 
   try {
     // ✅ CORRECT: POST to /api/oxygold-api/auth/saveUserProfile with full payload
-    const response = await apiPost(`${PHYSICAL_GOLD_BASE_URL}/auth/saveUserProfile`, profileData);
+    const response = await apiPost(
+      `${PHYSICAL_GOLD_BASE_URL}/auth/saveUserProfile`,
+      profileData,
+    );
     return extractData(response);
   } catch (error) {
-    logger.error('[PhysicalGoldApi] saveUserProfile failed:', error.message);
+    logger.error("[PhysicalGoldApi] saveUserProfile failed:", error.message);
     throw error;
   }
 };
@@ -981,7 +1152,7 @@ export const logout = async () => {
     const response = await apiPost(`${PHYSICAL_GOLD_BASE_URL}/auth/logout`, {});
     return extractData(response);
   } catch (error) {
-    logger.error('[PhysicalGoldApi] logout failed:', error.message);
+    logger.error("[PhysicalGoldApi] logout failed:", error.message);
     throw error;
   }
 };
@@ -996,10 +1167,12 @@ export const getUserAddresses = async (userId) => {
 
   try {
     // ✅ CORRECT: GET /api/oxygold-api/auth/addresses/{userId}
-    const response = await apiGet(`${PHYSICAL_GOLD_BASE_URL}/auth/addresses/${userId}`);
+    const response = await apiGet(
+      `${PHYSICAL_GOLD_BASE_URL}/auth/addresses/${userId}`,
+    );
     return extractData(response) || [];
   } catch (error) {
-    logger.error('[PhysicalGoldApi] getUserAddresses failed:', error.message);
+    logger.error("[PhysicalGoldApi] getUserAddresses failed:", error.message);
     throw error;
   }
 };
@@ -1011,15 +1184,18 @@ export const getUserAddresses = async (userId) => {
  */
 export const addAddress = async (addressData) => {
   if (!addressData?.userId) {
-    throw new Error('User ID is required');
+    throw new Error("User ID is required");
   }
 
   try {
     // ✅ CORRECT: PATCH /api/oxygold-api/auth/addAddress (for new addresses)
-    const response = await apiPatch(`${PHYSICAL_GOLD_BASE_URL}/auth/addAddress`, addressData);
+    const response = await apiPatch(
+      `${PHYSICAL_GOLD_BASE_URL}/auth/addAddress`,
+      addressData,
+    );
     return extractData(response);
   } catch (error) {
-    logger.error('[PhysicalGoldApi] addAddress failed:', error.message);
+    logger.error("[PhysicalGoldApi] addAddress failed:", error.message);
     throw error;
   }
 };
@@ -1031,16 +1207,19 @@ export const addAddress = async (addressData) => {
  */
 export const updateAddress = async (addressData) => {
   if (!addressData?.userId || !addressData?.id) {
-    throw new Error('User ID and Address ID are required');
+    throw new Error("User ID and Address ID are required");
   }
 
   try {
     // ✅ CORRECT: PATCH /api/oxygold-api/auth/addAddress (same endpoint/method as
     // addAddress — matches the web app, which updates by PATCHing with `id` set)
-    const response = await apiPatch(`${PHYSICAL_GOLD_BASE_URL}/auth/addAddress`, addressData);
+    const response = await apiPatch(
+      `${PHYSICAL_GOLD_BASE_URL}/auth/addAddress`,
+      addressData,
+    );
     return extractData(response);
   } catch (error) {
-    logger.error('[PhysicalGoldApi] updateAddress failed:', error.message);
+    logger.error("[PhysicalGoldApi] updateAddress failed:", error.message);
     throw error;
   }
 };
@@ -1053,14 +1232,16 @@ export const updateAddress = async (addressData) => {
  */
 export const deleteAddress = async (userId, addressId) => {
   validateUserId(userId);
-  validateId(addressId, 'Address ID');
+  validateId(addressId, "Address ID");
 
   try {
     // ✅ CORRECT: DELETE /api/oxygold-api/order/{userId}/{addressId}
-    const response = await apiDelete(`${PHYSICAL_GOLD_BASE_URL}/order/${userId}/${addressId}`);
+    const response = await apiDelete(
+      `${PHYSICAL_GOLD_BASE_URL}/order/${userId}/${addressId}`,
+    );
     return extractData(response);
   } catch (error) {
-    logger.error('[PhysicalGoldApi] deleteAddress failed:', error.message);
+    logger.error("[PhysicalGoldApi] deleteAddress failed:", error.message);
     throw error;
   }
 };
@@ -1079,7 +1260,7 @@ export const getWalletBalance = async (userId) => {
 
   try {
     const url = `${PHYSICAL_GOLD_BASE_URL}/wallet/getWallet/${userId}`;
-    
+
     // ✅ CORRECT: Use PHYSICAL_GOLD_BASE_URL + path parameter
     const response = await apiGet(url);
     return extractData(response);
@@ -1088,7 +1269,7 @@ export const getWalletBalance = async (userId) => {
     if (error.status === 404) {
       return { balance: 0 };
     }
-    logger.error('[PhysicalGoldApi] getWalletBalance failed:', error);
+    logger.error("[PhysicalGoldApi] getWalletBalance failed:", error);
     throw error;
   }
 };
@@ -1106,9 +1287,12 @@ export const getWalletTransactions = async (userId, page = 1, limit = 20) => {
 
   try {
     // ✅ CORRECT: Use PHYSICAL_GOLD_BASE_URL + path parameter
-    const response = await apiGet(`${PHYSICAL_GOLD_BASE_URL}/wallet/${userId}/transactions`, {
-      params: { page, limit },
-    });
+    const response = await apiGet(
+      `${PHYSICAL_GOLD_BASE_URL}/wallet/${userId}/transactions`,
+      {
+        params: { page, limit },
+      },
+    );
     const data = extractData(response);
 
     return {
@@ -1118,7 +1302,10 @@ export const getWalletTransactions = async (userId, page = 1, limit = 20) => {
       limit,
     };
   } catch (error) {
-    logger.error('[PhysicalGoldApi] getWalletTransactions failed:', error.message);
+    logger.error(
+      "[PhysicalGoldApi] getWalletTransactions failed:",
+      error.message,
+    );
     throw error;
   }
 };
@@ -1135,20 +1322,24 @@ export const getWalletTransactions = async (userId, page = 1, limit = 20) => {
  * @returns {Promise<Object>} Wishlist item data
  */
 export const addToWishlist = async (userId, productId, productVariantId) => {
+  wishlistInflight.clear();
   validateUserId(userId);
-  validateId(productId, 'Product ID');
-  validateId(productVariantId, 'Variant ID');
+  validateId(productId, "Product ID");
+  validateId(productVariantId, "Variant ID");
 
   try {
     // ✅ CORRECT: POST /api/oxygold-api/cart/addToWishlist
-    const response = await apiPost(`${PHYSICAL_GOLD_BASE_URL}/cart/addToWishlist`, {
-      userId,
-      productId,
-      productVariantId,
-    });
+    const response = await apiPost(
+      `${PHYSICAL_GOLD_BASE_URL}/cart/addToWishlist`,
+      {
+        userId,
+        productId,
+        productVariantId,
+      },
+    );
     return extractData(response);
   } catch (error) {
-    logger.error('[PhysicalGoldApi] addToWishlist failed:', error.message);
+    logger.error("[PhysicalGoldApi] addToWishlist failed:", error.message);
     throw error;
   }
 };
@@ -1158,28 +1349,41 @@ export const addToWishlist = async (userId, productId, productVariantId) => {
  * @param {number} userId - User ID
  * @returns {Promise<Array>} List of wishlist items
  */
-export const getWishlist = async (userId) => {
+const fetchWishlistOnce = async (userId) => {
   validateUserId(userId);
 
   try {
     const url = `${PHYSICAL_GOLD_BASE_URL}/cart/wishlistByUserId/${userId}`;
-    
+
     // ✅ CORRECT: GET /api/oxygold-api/cart/wishlistByUserId/{userId}
     const response = await apiGet(url);
-    
-    
+
     const data = extractData(response);
-    
-    
+
     const result = Array.isArray(data) ? data : data?.items || [];
     return result;
   } catch (error) {
     if (error.status === 404) {
       return [];
     }
-    logger.error('[PhysicalGoldApi] getWishlist failed:', error);
+    logger.error("[PhysicalGoldApi] getWishlist failed:", error);
     throw error;
   }
+};
+
+// Overlapping reads of the same wishlist (Home hearts + tab badge) share one
+// request; adding or removing an item clears it first.
+const wishlistInflight = new Map();
+
+export const getWishlist = (userId) => {
+  const key = String(userId);
+  const hit = wishlistInflight.get(key);
+  if (hit) return hit;
+  const request = fetchWishlistOnce(userId).finally(() => {
+    if (wishlistInflight.get(key) === request) wishlistInflight.delete(key);
+  });
+  wishlistInflight.set(key, request);
+  return request;
 };
 
 /**
@@ -1188,19 +1392,19 @@ export const getWishlist = async (userId) => {
  * @returns {Promise<Object>} { status, message }
  */
 export const removeFromWishlist = async (wishlistId) => {
-  validateId(wishlistId, 'Wishlist ID');
+  wishlistInflight.clear();
+  validateId(wishlistId, "Wishlist ID");
 
   try {
     const url = `${PHYSICAL_GOLD_BASE_URL}/cart/removeToWishlist/${wishlistId}`;
-    
+
     // ✅ CORRECT: POST /api/oxygold-api/cart/removeToWishlist/{wishlistId}
     // Backend doesn't support DELETE, uses POST instead
     const response = await apiPost(url, {});
-    
-    
+
     return extractData(response);
   } catch (error) {
-    logger.error('[PhysicalGoldApi] removeFromWishlist failed:', error);
+    logger.error("[PhysicalGoldApi] removeFromWishlist failed:", error);
     throw error;
   }
 };
@@ -1224,26 +1428,24 @@ export const getProductAllImages = async (productId) => {
  * @param {string} imageType - Image type: 'MODEL' or 'AMAZON' (default: 'MODEL')
  * @returns {Promise<Object>} { generatedImageUrl, originalImageUrl, imageType }
  */
-export const generateModelImage = async (imageUrl, imageType = 'MODEL') => {
-  if (!imageUrl) throw new Error('Image URL is required');
-  if (!['MODEL', 'AMAZON'].includes(imageType)) {
-    throw new Error('Image type must be MODEL or AMAZON');
+export const generateModelImage = async (imageUrl, imageType = "MODEL") => {
+  if (!imageUrl) throw new Error("Image URL is required");
+  if (!["MODEL", "AMAZON"].includes(imageType)) {
+    throw new Error("Image type must be MODEL or AMAZON");
   }
 
   try {
     const encodedImageUrl = encodeURIComponent(imageUrl);
     const endpoint = `${PHYSICAL_GOLD_BASE_URL}/auth/generate-modelImage?imageUrl=${encodedImageUrl}&imageType=${imageType}`;
-    
 
     const response = await apiPost(endpoint, {});
-
 
     const data = extractData(response);
 
     // API returns direct URL string
     return data;
   } catch (error) {
-    logger.error('[generateModelImage] Error:', error);
+    logger.error("[generateModelImage] Error:", error);
     throw error;
   }
 };
@@ -1273,8 +1475,8 @@ export const generateModelImage = async (imageUrl, imageType = 'MODEL') => {
 export const searchAllProducts = async (searchParams) => {
   try {
     const params = {
-      q: searchParams.q || '',
-      productType: searchParams.productType || 'PHYSICAL',
+      q: searchParams.q || "",
+      productType: searchParams.productType || "PHYSICAL",
       page: searchParams.page || 0,
       pageSize: searchParams.pageSize || 20,
     };
@@ -1287,16 +1489,17 @@ export const searchAllProducts = async (searchParams) => {
     if (searchParams.maxPrice) params.maxPrice = searchParams.maxPrice;
     if (searchParams.minWeight) params.minWeight = searchParams.minWeight;
     if (searchParams.maxWeight) params.maxWeight = searchParams.maxWeight;
-    if (searchParams.inStock !== undefined) params.inStock = searchParams.inStock;
+    if (searchParams.inStock !== undefined)
+      params.inStock = searchParams.inStock;
     if (searchParams.sortBy) params.sortBy = searchParams.sortBy;
-
 
     // Confirmed via direct testing against the real server: this route is
     // under /api/oxygold-api/search/products. The old ${BASE_URL} version
     // (missing that segment) 404'd on every call, silently — offers/mrp
     // never had a working source because of this.
-    const response = await apiGet(`${PHYSICAL_GOLD_BASE_URL}/search/products`, { params });
-
+    const response = await apiGet(`${PHYSICAL_GOLD_BASE_URL}/search/products`, {
+      params,
+    });
 
     const data = extractData(response);
 
@@ -1307,7 +1510,7 @@ export const searchAllProducts = async (searchParams) => {
       facets: data?.facets || null,
     };
   } catch (error) {
-    logger.error('[PhysicalGoldApi] searchAllProducts failed:', error.message);
+    logger.error("[PhysicalGoldApi] searchAllProducts failed:", error.message);
     throw error;
   }
 };
@@ -1322,10 +1525,12 @@ export const searchAllProducts = async (searchParams) => {
  */
 export const getOxygoldRates = async () => {
   try {
-    const response = await apiGet(`${BASE_URL}/product-service/all-different-gold-rates`);
+    const response = await apiGet(
+      `${BASE_URL}/product-service/all-different-gold-rates`,
+    );
     const list = extractData(response);
     const rows = Array.isArray(list) ? list : [];
-    const oxy = rows.find((r) => r?.companyName === 'OXYGOLD.AI');
+    const oxy = rows.find((r) => r?.companyName === "OXYGOLD.AI");
     if (!oxy) return null;
     return {
       gold24k: Number(oxy.rate24kt) || 0,
@@ -1345,11 +1550,13 @@ export const getOxygoldRates = async () => {
  */
 export const getAllGoldRates = async () => {
   try {
-    const response = await apiGet(`${BASE_URL}/product-service/all-different-gold-rates`);
+    const response = await apiGet(
+      `${BASE_URL}/product-service/all-different-gold-rates`,
+    );
     const list = extractData(response);
     return Array.isArray(list) ? list : [];
   } catch (error) {
-    logger.error('[PhysicalGoldApi] getAllGoldRates failed:', error.message);
+    logger.error("[PhysicalGoldApi] getAllGoldRates failed:", error.message);
     throw error;
   }
 };
@@ -1366,13 +1573,16 @@ export const getAllGoldRates = async () => {
  */
 export const writeQuery = async ({ userId, query, email }) => {
   validateUserId(userId);
-  if (!query?.trim()) throw new Error('Query is required');
+  if (!query?.trim()) throw new Error("Query is required");
   try {
-    const response = await apiPost(`${PHYSICAL_GOLD_BASE_URL}/helpdesk/writeQuery`, {
-      userId,
-      query,
-      email,
-    });
+    const response = await apiPost(
+      `${PHYSICAL_GOLD_BASE_URL}/helpdesk/writeQuery`,
+      {
+        userId,
+        query,
+        email,
+      },
+    );
     const data = extractData(response);
     return {
       ticketId: data?.ticketId,
@@ -1380,7 +1590,7 @@ export const writeQuery = async ({ userId, query, email }) => {
       randomTicketId: data?.randomTicketId,
     };
   } catch (error) {
-    logger.error('[PhysicalGoldApi] writeQuery failed:', error.message);
+    logger.error("[PhysicalGoldApi] writeQuery failed:", error.message);
     throw error;
   }
 };
@@ -1390,21 +1600,29 @@ export const writeQuery = async ({ userId, query, email }) => {
  * @param {{ userId: number, queryStatus: 'PENDING'|'COMPLETED'|'CANCELLED', page?: number, size?: number }} params
  * @returns {Promise<Array<Object>>}
  */
-export const getAllQueries = async ({ userId, queryStatus, page = 0, size = 20 }) => {
+export const getAllQueries = async ({
+  userId,
+  queryStatus,
+  page = 0,
+  size = 20,
+}) => {
   validateUserId(userId);
   try {
-    const response = await apiPost(`${PHYSICAL_GOLD_BASE_URL}/helpdesk/getAllQueries`, {
-      userId,
-      queryStatus,
-      page,
-      size,
-    });
+    const response = await apiPost(
+      `${PHYSICAL_GOLD_BASE_URL}/helpdesk/getAllQueries`,
+      {
+        userId,
+        queryStatus,
+        page,
+        size,
+      },
+    );
     const data = extractData(response);
     if (Array.isArray(data)) return data;
     if (Array.isArray(data?.content)) return data.content;
     return [];
   } catch (error) {
-    logger.error('[PhysicalGoldApi] getAllQueries failed:', error.message);
+    logger.error("[PhysicalGoldApi] getAllQueries failed:", error.message);
     throw error;
   }
 };
@@ -1415,13 +1633,16 @@ export const getAllQueries = async ({ userId, queryStatus, page = 0, size = 20 }
  * @param {number} userId
  */
 export const cancelQuery = async (queryId, userId) => {
-  validateId(queryId, 'Query ID');
+  validateId(queryId, "Query ID");
   validateUserId(userId);
   try {
-    const response = await apiPost(`${PHYSICAL_GOLD_BASE_URL}/helpdesk/cancelQuery/${queryId}`, { userId });
+    const response = await apiPost(
+      `${PHYSICAL_GOLD_BASE_URL}/helpdesk/cancelQuery/${queryId}`,
+      { userId },
+    );
     return extractData(response);
   } catch (error) {
-    logger.error('[PhysicalGoldApi] cancelQuery failed:', error.message);
+    logger.error("[PhysicalGoldApi] cancelQuery failed:", error.message);
     throw error;
   }
 };
@@ -1434,38 +1655,38 @@ export const cancelQuery = async (queryId, userId) => {
  * @param {number} queryId - writeQuery's `ticketId`
  * @param {{ uri: string, name: string, type: string }} file - RN image-picker asset shape
  */
-const uploadMultipart = async (url, file, defaultName = 'upload.jpg') => {
-  if (!file?.uri) throw new Error('File is required');
-  const { getAccessToken } = await import('../../services/apiClient');
+const uploadMultipart = async (url, file, defaultName = "upload.jpg") => {
+  if (!file?.uri) throw new Error("File is required");
+  const { getAccessToken } = await import("../../services/apiClient");
   const token = getAccessToken();
 
   const formData = new FormData();
-  formData.append('file', {
+  formData.append("file", {
     uri: file.uri,
     name: file.name || defaultName,
-    type: file.type || 'image/jpeg',
+    type: file.type || "image/jpeg",
   });
 
   const response = await fetch(url, {
-    method: 'POST',
+    method: "POST",
     headers: {
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      Accept: 'application/json',
+      Accept: "application/json",
     },
     body: formData,
   });
   const data = await response.json().catch(() => null);
   if (!response.ok || data?.success === false) {
-    throw new Error(data?.message || data?.error || 'Failed to upload file');
+    throw new Error(data?.message || data?.error || "Failed to upload file");
   }
   return data;
 };
 
 export const uploadQueryScreenshot = async (userId, queryId, file) => {
   validateUserId(userId);
-  validateId(queryId, 'Query ID');
+  validateId(queryId, "Query ID");
   const url = `${PHYSICAL_GOLD_BASE_URL}/helpdesk/multiUploadQueryScreenShot?userId=${userId}&queryId=${queryId}&fileType=IMAGE`;
-  return uploadMultipart(url, file, 'screenshot.jpg');
+  return uploadMultipart(url, file, "screenshot.jpg");
 };
 
 // ═════════════════════════════════════════════════════════════════════════
@@ -1480,7 +1701,9 @@ export const saveUserConsent = async ({ mobileConsent, emailConsent }) => {
     }),
   );
   if (response?.success === false) {
-    throw new Error(response?.message || 'Unable to save consent. Please try again.');
+    throw new Error(
+      response?.message || "Unable to save consent. Please try again.",
+    );
   }
   return response;
 };
@@ -1488,24 +1711,29 @@ export const saveUserConsent = async ({ mobileConsent, emailConsent }) => {
 export const verifyPan = async ({ pan, firstName, lastName }) => {
   const response = ensureSession(
     await apiPost(`${PHYSICAL_GOLD_BASE_URL}/auth/verifyPan`, {
-      pan: String(pan || '').trim().toUpperCase(),
-      firstName: String(firstName || '').trim(),
-      lastName: String(lastName || '').trim(),
+      pan: String(pan || "")
+        .trim()
+        .toUpperCase(),
+      firstName: String(firstName || "").trim(),
+      lastName: String(lastName || "").trim(),
     }),
   );
   if (response?.success === false) {
-    throw new Error(response?.message || 'PAN verification failed');
+    throw new Error(response?.message || "PAN verification failed");
   }
   return extractData(response) ?? response;
 };
 
 export const retryOrderPayment = async (orderId) => {
-  validateId(orderId, 'Order ID');
+  validateId(orderId, "Order ID");
   const response = ensureSession(
-    await apiPost(`${PHYSICAL_GOLD_BASE_URL}/order/${orderId}/retry-payment`, {}),
+    await apiPost(
+      `${PHYSICAL_GOLD_BASE_URL}/order/${orderId}/retry-payment`,
+      {},
+    ),
   );
   if (response?.success === false) {
-    throw new Error(response?.message || 'Failed to retry payment');
+    throw new Error(response?.message || "Failed to retry payment");
   }
   return extractData(response) ?? response;
 };
@@ -1517,7 +1745,7 @@ export const retryOrderPayment = async (orderId) => {
 export const uploadWalletDocument = async (userId, file) => {
   validateUserId(userId);
   const url = `${PHYSICAL_GOLD_BASE_URL}/wallet/uploadDocument?userId=${encodeURIComponent(userId)}`;
-  return uploadMultipart(url, file, 'wallet-utr-proof.jpg');
+  return uploadMultipart(url, file, "wallet-utr-proof.jpg");
 };
 
 export const saveWalletUtrDetails = async (payload) => {
@@ -1526,7 +1754,7 @@ export const saveWalletUtrDetails = async (payload) => {
     await apiPost(`${PHYSICAL_GOLD_BASE_URL}/wallet/saveUtrDetails`, payload),
   );
   if (response?.success === false) {
-    throw new Error(response?.message || 'Failed to save UTR details');
+    throw new Error(response?.message || "Failed to save UTR details");
   }
   return extractData(response) ?? response;
 };
@@ -1534,7 +1762,9 @@ export const saveWalletUtrDetails = async (payload) => {
 export const fetchWalletUtrDetails = async (userId) => {
   validateUserId(userId);
   const response = ensureSession(
-    await apiGet(`${PHYSICAL_GOLD_BASE_URL}/wallet/getUerUtrDetail?userId=${encodeURIComponent(userId)}`),
+    await apiGet(
+      `${PHYSICAL_GOLD_BASE_URL}/wallet/getUerUtrDetail?userId=${encodeURIComponent(userId)}`,
+    ),
   );
   return extractData(response) || [];
 };
@@ -1543,75 +1773,90 @@ export const fetchWalletUtrDetails = async (userId) => {
 // RATINGS & REVIEWS
 // ═════════════════════════════════════════════════════════════════════════
 
-export const createRating = async ({ orderItemId, rating, title, reviewText }) => {
+export const createRating = async ({
+  orderItemId,
+  rating,
+  title,
+  reviewText,
+}) => {
   const response = ensureSession(
     await apiPost(`${PHYSICAL_GOLD_BASE_URL}/ratings`, {
       orderItemId: Number(orderItemId),
       rating: Number(rating),
-      title: String(title || '').trim(),
-      reviewText: String(reviewText || '').trim(),
+      title: String(title || "").trim(),
+      reviewText: String(reviewText || "").trim(),
     }),
   );
   if (response?.success === false) {
-    throw new Error(response?.message || 'Failed to submit review');
+    throw new Error(response?.message || "Failed to submit review");
   }
   return extractData(response) ?? response;
 };
 
 export const updateRating = async (ratingId, { rating, title, reviewText }) => {
-  validateId(ratingId, 'Rating ID');
+  validateId(ratingId, "Rating ID");
   const response = ensureSession(
     await apiPut(`${PHYSICAL_GOLD_BASE_URL}/ratings/${ratingId}`, {
       rating: Number(rating),
-      title: String(title || '').trim(),
-      reviewText: String(reviewText || '').trim(),
+      title: String(title || "").trim(),
+      reviewText: String(reviewText || "").trim(),
     }),
   );
   if (response?.success === false) {
-    throw new Error(response?.message || 'Failed to update review');
+    throw new Error(response?.message || "Failed to update review");
   }
   return extractData(response) ?? response;
 };
 
 export const fetchMyRatings = async (page = 0, size = 20) => {
   const response = ensureSession(
-    await apiGet(`${PHYSICAL_GOLD_BASE_URL}/ratings/my?page=${page}&size=${size}&sortBy=createdAt&direction=DESC`),
+    await apiGet(
+      `${PHYSICAL_GOLD_BASE_URL}/ratings/my?page=${page}&size=${size}&sortBy=createdAt&direction=DESC`,
+    ),
   );
   return extractData(response) ?? { content: [], totalElements: 0 };
 };
 
 export const uploadRatingMedia = async (ratingId, file, displayOrder = 0) => {
-  validateId(ratingId, 'Rating ID');
-  const isVideo = String(file?.type || '').startsWith('video/');
-  const url = `${PHYSICAL_GOLD_BASE_URL}/ratings/${ratingId}/media?mediaType=${isVideo ? 'VIDEO' : 'IMAGE'}&displayOrder=${displayOrder}`;
-  return uploadMultipart(url, file, isVideo ? 'review.mp4' : 'review.jpg');
+  validateId(ratingId, "Rating ID");
+  const isVideo = String(file?.type || "").startsWith("video/");
+  const url = `${PHYSICAL_GOLD_BASE_URL}/ratings/${ratingId}/media?mediaType=${isVideo ? "VIDEO" : "IMAGE"}&displayOrder=${displayOrder}`;
+  return uploadMultipart(url, file, isVideo ? "review.mp4" : "review.jpg");
 };
 
 export const fetchProductRatings = async (productId, params = {}) => {
-  validateId(productId, 'Product ID');
+  validateId(productId, "Product ID");
   const qs = new URLSearchParams({
     ...(params.rating !== undefined ? { rating: String(params.rating) } : {}),
-    ...(params.verifiedPurchase !== undefined ? { verifiedPurchase: String(params.verifiedPurchase) } : {}),
+    ...(params.verifiedPurchase !== undefined
+      ? { verifiedPurchase: String(params.verifiedPurchase) }
+      : {}),
     ...(params.search ? { search: params.search } : {}),
     page: String(params.page ?? 0),
     size: String(params.size ?? 10),
-    sortBy: params.sortBy ?? 'createdAt',
-    direction: params.direction ?? 'DESC',
+    sortBy: params.sortBy ?? "createdAt",
+    direction: params.direction ?? "DESC",
   }).toString();
-  const response = await apiGet(`${PHYSICAL_GOLD_BASE_URL}/ratings/product/${productId}?${qs}`);
-  return extractData(response) ?? { content: [], totalElements: 0, totalPages: 0 };
+  const response = await apiGet(
+    `${PHYSICAL_GOLD_BASE_URL}/ratings/product/${productId}?${qs}`,
+  );
+  return (
+    extractData(response) ?? { content: [], totalElements: 0, totalPages: 0 }
+  );
 };
 
-export const voteRating = async (ratingId, voteType = 'HELPFUL') => {
-  validateId(ratingId, 'Rating ID');
+export const voteRating = async (ratingId, voteType = "HELPFUL") => {
+  validateId(ratingId, "Rating ID");
   const response = ensureSession(
-    await apiPost(`${PHYSICAL_GOLD_BASE_URL}/ratings/${ratingId}/helpful`, { voteType }),
+    await apiPost(`${PHYSICAL_GOLD_BASE_URL}/ratings/${ratingId}/helpful`, {
+      voteType,
+    }),
   );
   return extractData(response) ?? response;
 };
 
 export const removeRatingVote = async (ratingId) => {
-  validateId(ratingId, 'Rating ID');
+  validateId(ratingId, "Rating ID");
   const response = ensureSession(
     await apiDelete(`${PHYSICAL_GOLD_BASE_URL}/ratings/${ratingId}/helpful`),
   );
@@ -1623,52 +1868,73 @@ export const removeRatingVote = async (ratingId) => {
 // ═════════════════════════════════════════════════════════════════════════
 
 export const fetchCampaigns = async (page = 0, size = 20, filter) => {
-  const params = new URLSearchParams({ page: String(page), size: String(size) });
-  if (filter) params.set('filter', filter);
-  const response = await apiGet(`${PHYSICAL_GOLD_BASE_URL}/campaigns?${params.toString()}`);
-  return extractData(response) ?? { content: [], totalElements: 0, totalPages: 0 };
+  const params = new URLSearchParams({
+    page: String(page),
+    size: String(size),
+  });
+  if (filter) params.set("filter", filter);
+  const response = await apiGet(
+    `${PHYSICAL_GOLD_BASE_URL}/campaigns?${params.toString()}`,
+  );
+  return (
+    extractData(response) ?? { content: [], totalElements: 0, totalPages: 0 }
+  );
 };
 
 export const fetchCampaignDetail = async (campaignId) => {
-  validateId(campaignId, 'Campaign ID');
-  const response = await apiGet(`${PHYSICAL_GOLD_BASE_URL}/campaigns/${campaignId}`);
+  validateId(campaignId, "Campaign ID");
+  const response = await apiGet(
+    `${PHYSICAL_GOLD_BASE_URL}/campaigns/${campaignId}`,
+  );
   return extractData(response);
 };
 
 export const fetchMyParticipation = async (campaignId, luckyDrawId) => {
-  validateId(campaignId, 'Campaign ID');
-  const qs = luckyDrawId ? `?luckyDrawId=${luckyDrawId}` : '';
+  validateId(campaignId, "Campaign ID");
+  const qs = luckyDrawId ? `?luckyDrawId=${luckyDrawId}` : "";
   const response = ensureSession(
-    await apiGet(`${PHYSICAL_GOLD_BASE_URL}/campaigns/${campaignId}/my-participation${qs}`),
+    await apiGet(
+      `${PHYSICAL_GOLD_BASE_URL}/campaigns/${campaignId}/my-participation${qs}`,
+    ),
   );
   return extractData(response);
 };
 
 export const fetchMyPurchases = async (campaignId) => {
-  validateId(campaignId, 'Campaign ID');
+  validateId(campaignId, "Campaign ID");
   const response = ensureSession(
-    await apiGet(`${PHYSICAL_GOLD_BASE_URL}/campaigns/${campaignId}/my-purchases`),
+    await apiGet(
+      `${PHYSICAL_GOLD_BASE_URL}/campaigns/${campaignId}/my-purchases`,
+    ),
   );
   const data = extractData(response);
-  return Array.isArray(data) ? data : data?.content ?? [];
+  return Array.isArray(data) ? data : (data?.content ?? []);
 };
 
 export const fetchMyEntries = async (page = 0, size = 20) => {
   const response = ensureSession(
-    await apiGet(`${PHYSICAL_GOLD_BASE_URL}/campaigns/my-entries?page=${page}&size=${size}`),
+    await apiGet(
+      `${PHYSICAL_GOLD_BASE_URL}/campaigns/my-entries?page=${page}&size=${size}`,
+    ),
   );
   return extractData(response) ?? { content: [], totalElements: 0 };
 };
 
 export const fetchMyPrizes = async (page = 0, size = 20) => {
   const response = ensureSession(
-    await apiGet(`${PHYSICAL_GOLD_BASE_URL}/campaigns/my-prizes?page=${page}&size=${size}`),
+    await apiGet(
+      `${PHYSICAL_GOLD_BASE_URL}/campaigns/my-prizes?page=${page}&size=${size}`,
+    ),
   );
   return extractData(response) ?? { content: [], totalElements: 0 };
 };
 
-export const fetchCampaignEligibleProducts = async (campaignId, page = 0, size = 20) => {
-  validateId(campaignId, 'Campaign ID');
+export const fetchCampaignEligibleProducts = async (
+  campaignId,
+  page = 0,
+  size = 20,
+) => {
+  validateId(campaignId, "Campaign ID");
   const response = await apiGet(
     `${PHYSICAL_GOLD_BASE_URL}/campaigns/${campaignId}/eligible-products?page=${page}&size=${size}`,
   );
@@ -1676,30 +1942,50 @@ export const fetchCampaignEligibleProducts = async (campaignId, page = 0, size =
 };
 
 export const fetchLuckyDrawResults = async (campaignId, luckyDrawId) => {
-  validateId(campaignId, 'Campaign ID');
-  validateId(luckyDrawId, 'Lucky Draw ID');
+  validateId(campaignId, "Campaign ID");
+  validateId(luckyDrawId, "Lucky Draw ID");
   const response = await apiGet(
     `${PHYSICAL_GOLD_BASE_URL}/campaigns/${campaignId}/lucky-draws/${luckyDrawId}/results`,
   );
   return extractData(response);
 };
 
+// Masked public participant list for one lucky draw (same endpoint the website uses).
+export const fetchPublicParticipants = async (
+  campaignId,
+  luckyDrawId,
+  page = 0,
+  size = 20,
+) => {
+  validateId(campaignId, "Campaign ID");
+  validateId(luckyDrawId, "Lucky Draw ID");
+  const response = await apiGet(
+    `${PHYSICAL_GOLD_BASE_URL}/campaigns/${campaignId}/lucky-draws/${luckyDrawId}/participants?page=${page}&size=${size}`,
+  );
+  return extractData(response) ?? { content: [], totalElements: 0 };
+};
+
 export const fetchPrizeDetail = async (winnerId, addressId) => {
-  validateId(winnerId, 'Winner ID');
-  const qs = addressId ? `?addressId=${addressId}` : '';
+  validateId(winnerId, "Winner ID");
+  const qs = addressId ? `?addressId=${addressId}` : "";
   const response = ensureSession(
-    await apiGet(`${PHYSICAL_GOLD_BASE_URL}/campaigns/my-prizes/${winnerId}${qs}`),
+    await apiGet(
+      `${PHYSICAL_GOLD_BASE_URL}/campaigns/my-prizes/${winnerId}${qs}`,
+    ),
   );
   return extractData(response);
 };
 
 export const claimPrize = async (winnerId, payload) => {
-  validateId(winnerId, 'Winner ID');
+  validateId(winnerId, "Winner ID");
   const response = ensureSession(
-    await apiPost(`${PHYSICAL_GOLD_BASE_URL}/campaigns/my-prizes/${winnerId}/claim`, payload),
+    await apiPost(
+      `${PHYSICAL_GOLD_BASE_URL}/campaigns/my-prizes/${winnerId}/claim`,
+      payload,
+    ),
   );
   if (response?.success === false) {
-    throw new Error(response?.message || 'Failed to claim prize');
+    throw new Error(response?.message || "Failed to claim prize");
   }
   return extractData(response) ?? response;
 };

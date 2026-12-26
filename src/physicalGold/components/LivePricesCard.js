@@ -4,7 +4,8 @@ import { StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
 
-const GOLD_GRADIENT = [pgTheme.colors.bg, pgTheme.colors.champagne];
+// Plain white so it reads apart from the champagne Lucky Draw banner below it.
+const GOLD_GRADIENT = [pgTheme.colors.bg, pgTheme.colors.bg];
 const MUTED_ON_GOLD = "#5E5142";
 
 // Metal names in the "Our Price Today" rates — gold for gold, silver for silver.
@@ -111,6 +112,12 @@ const LivePricesCard = memo(({
           <Ionicons name="chevron-forward" size={14} color={MUTED_ON_GOLD} />
         </View>
       </View>
+      {ratesUnavailable && !goldRate.price && !gold22kRate.price && !silverRate.price ? (
+        <View style={styles.unavailableRow}>
+          <Ionicons name="cloud-offline-outline" size={15} color={MUTED_ON_GOLD} />
+          <Text style={styles.unavailableText}>Live rates are unavailable right now. Tap to view all rates.</Text>
+        </View>
+      ) : (
       <View style={styles.ratesRow}>
         {[
           { label: "Gold 24K", rate: goldRate, decimals: 0, color: GOLD_LABEL, dot: pgTheme.colors.metallicGold },
@@ -141,6 +148,7 @@ const LivePricesCard = memo(({
           </React.Fragment>
         ))}
       </View>
+      )}
      </LinearGradient>
     </TouchableOpacity>
   </View>
@@ -192,6 +200,15 @@ const styles = StyleSheet.create({
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: pgTheme.colors.primaryBorder,
   },
+  unavailableRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: pgTheme.space.sm,
+    paddingTop: pgTheme.space.sm,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: pgTheme.colors.divider,
+  },
+  unavailableText: { flex: 1, fontSize: pgTheme.type.small.fontSize, color: MUTED_ON_GOLD },
   rateDivider: {
     width: StyleSheet.hairlineWidth,
     alignSelf: "stretch",

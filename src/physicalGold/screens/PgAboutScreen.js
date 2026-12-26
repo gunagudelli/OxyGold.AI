@@ -90,11 +90,11 @@ export default function PgAboutScreen({ navigation }) {
 
 const styles = StyleSheet.create({
   content: { padding: pgTheme.space.lg },
-  brand: { backgroundColor: pgTheme.colors.chrome, borderRadius: 14, minHeight: 76, alignItems: "center", justifyContent: "center" },
+  brand: { backgroundColor: pgTheme.colors.chrome, borderRadius: 12, minHeight: 76, alignItems: "center", justifyContent: "center" },
   logo: { width: 168, height: 29, maxWidth: "90%" },
   intro: { color: pgTheme.colors.textMuted, fontSize: pgTheme.type.label.fontSize, lineHeight: 21, marginTop: 14 },
   heading: { color: pgTheme.colors.text, fontSize: pgTheme.type.title.fontSize, fontWeight: "700", marginTop: pgTheme.space.xl, marginBottom: 9 },
-  panel: { borderWidth: 1, borderColor: pgTheme.colors.border, borderRadius: 14, overflow: "hidden" },
+  panel: { borderWidth: 1, borderColor: pgTheme.colors.border, borderRadius: 12, overflow: "hidden" },
   expanded: { backgroundColor: pgTheme.colors.bgSubtle, paddingStart: pgTheme.space.md },
   copyright: { color: pgTheme.colors.textMuted, fontSize: pgTheme.type.caption.fontSize, lineHeight: 16, textAlign: "center", marginTop: 20 },
 });

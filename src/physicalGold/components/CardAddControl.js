@@ -20,11 +20,12 @@ function CardAddControl({
   const homeRaisedButton = homeStyle && !lightActions && styles.homeRaisedButton;
   const secondaryBorder = lightActions && styles.lightSecondary;
   const addInk = lightActions ? colors.goldInk : colors.addToCart;
-  const buyInk = lightActions ? colors.goldInk : BUY_INK;
+  // Home ("light"): Add outlined in gold, Buy now solid brown; title case.
+  const buyInk = lightActions ? colors.buyNowInk : BUY_INK;
   if (outOfStock) {
     return (
       <View style={[styles.box, styles.soldOut, homeButton]} accessible accessibilityLabel={`${name}: sold out`}>
-        <Text style={styles.soldOutText}>SOLD OUT</Text>
+        <Text style={[styles.soldOutText, lightActions && styles.lightSoldOut]}>{lightActions ? "Sold out" : "SOLD OUT"}</Text>
       </View>
     );
   }
@@ -76,7 +77,7 @@ function CardAddControl({
           ? <ActivityIndicator size="small" color={addInk} />
           : (
             <View style={[styles.addRow, homeStyle && styles.homeAddRow]}>
-              <Text style={[styles.addText, homeStyle && styles.homeButtonText, lightActions && styles.lightInk]} numberOfLines={1} adjustsFontSizeToFit={homeStyle}>{split ? "ADD" : "ADD TO CART"}</Text>
+              <Text style={[styles.addText, homeStyle && styles.homeButtonText, lightActions && styles.lightInk]} numberOfLines={1} adjustsFontSizeToFit={homeStyle}>{lightActions ? (split ? "Add" : "Add to cart") : split ? "ADD" : "ADD TO CART"}</Text>
               <Ionicons name="bag-handle-outline" size={homeStyle ? 13 : 15} color={addInk} />
             </View>
           )}
@@ -101,7 +102,7 @@ function CardAddControl({
       >
         {buyingNow
           ? <ActivityIndicator size="small" color={buyInk} />
-          : <Text style={[styles.buyText, homeStyle && styles.homeButtonText, lightActions && styles.lightInk]} numberOfLines={1} adjustsFontSizeToFit={homeStyle}>BUY NOW</Text>}
+          : <Text style={[styles.buyText, homeStyle && styles.homeButtonText, lightActions && styles.lightBuyText]} numberOfLines={1} adjustsFontSizeToFit={homeStyle}>{lightActions ? "Buy now" : "BUY NOW"}</Text>}
       </Pressable>
     </View>
   );
@@ -113,7 +114,7 @@ const styles = StyleSheet.create({
   box: {
     height: H,
     width: "100%",
-    borderRadius: H / 2, // pill
+    borderRadius: 10,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -128,22 +129,24 @@ const styles = StyleSheet.create({
     elevation: 1,
   },
   homeRaisedButton: {
-    shadowOpacity: 0.13,
+    shadowOpacity: 0.08,
     shadowRadius: 3,
     shadowOffset: { width: 0, height: 2 },
     elevation: 2,
   },
   homeAddRow: { maxWidth: "100%", gap: 3 },
-  homeButtonText: { flexShrink: 1, fontSize: 11, letterSpacing: 0.2 },
+  homeButtonText: { flexShrink: 1, fontSize: 12, letterSpacing: 0.2 },
   // Both outlined on white: ADD = gold, BUY NOW = maroon.
-  add: { backgroundColor: colors.bg, borderWidth: 1.5, borderColor: colors.addToCart },
-  buy: { backgroundColor: colors.bg, borderWidth: 1.5, borderColor: BUY_INK },
-  lightPrimary: { backgroundColor: colors.offerBg, borderWidth: 1, borderColor: colors.primaryBorder },
-  lightSecondary: { borderWidth: 1, borderColor: colors.goldAccent },
-  lightInk: { color: colors.goldInk },
+  add: { backgroundColor: colors.bg, borderWidth: 1, borderColor: colors.addToCart },
+  buy: { backgroundColor: colors.bg, borderWidth: 1, borderColor: BUY_INK },
+  // Buy now: maroon (same as Checkout / Place Order).
+  lightPrimary: { backgroundColor: colors.checkoutCta, borderWidth: 1, borderColor: colors.checkoutCta, shadowOpacity: 0, elevation: 0 },
+  lightSecondary: { borderWidth: 1, borderColor: colors.goldAccent, shadowOpacity: 0, elevation: 0 },
+  lightInk: { color: colors.goldInk, letterSpacing: 0 },
+  lightBuyText: { color: colors.buyNowInk, letterSpacing: 0, fontWeight: "700" },
   addRow: { flexDirection: "row", alignItems: "center", gap: 5 },
-  addText: { fontSize: 12, fontWeight: "700", letterSpacing: 0.6, color: colors.addToCart },
-  buyText: { fontSize: 12, fontWeight: "700", letterSpacing: 0.6, color: BUY_INK },
+  addText: { fontSize: 12, fontWeight: "600", letterSpacing: 0.6, color: colors.addToCart },
+  buyText: { fontSize: 12, fontWeight: "600", letterSpacing: 0.6, color: BUY_INK },
   pressed: { opacity: 0.85 },
   disabled: { opacity: 0.5 },
   stepper: {
@@ -158,9 +161,10 @@ const styles = StyleSheet.create({
   homeStepBtn: { flex: 1, width: "auto" },
   qtyBox: { flex: 1, alignItems: "center" },
   homeQtyBox: { minWidth: 15 },
-  qty: { fontSize: 14, fontWeight: "700", color: colors.addToCart },
+  qty: { fontSize: 14, fontWeight: "600", color: colors.addToCart },
   soldOut: { backgroundColor: colors.bgSubtle, borderWidth: 1, borderColor: colors.border },
   soldOutText: { fontSize: 12, fontWeight: "600", letterSpacing: 0.8, color: colors.cardMuted },
+  lightSoldOut: { fontSize: 13, letterSpacing: 0 },
 });
 
 export default memo(CardAddControl);

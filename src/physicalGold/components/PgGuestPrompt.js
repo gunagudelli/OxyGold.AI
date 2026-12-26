@@ -41,8 +41,8 @@ const s = StyleSheet.create({
   },
   title: { fontSize: pgTheme.type.heading.fontSize, fontWeight: "600", color: pgTheme.colors.text, marginBottom: 6, textAlign: "center" },
   subtitle: { fontSize: pgTheme.type.body.fontSize, color: pgTheme.colors.textMuted, textAlign: "center", lineHeight: 19, marginBottom: 22 },
-  btn: { backgroundColor: pgTheme.colors.buyNowBg, borderRadius: 24, paddingHorizontal: 48, paddingVertical: pgTheme.space.md },
-  btnText: { color: pgTheme.colors.buyNowInk, fontSize: pgTheme.type.price.fontSize, fontWeight: "600" },
+  btn: { backgroundColor: pgTheme.colors.buyNowBg, borderRadius: 10, minHeight: 46, justifyContent: "center", paddingHorizontal: 40, paddingVertical: pgTheme.space.sm },
+  btnText: { color: pgTheme.colors.buyNowInk, fontSize: 14, fontWeight: "600" },
 });
 
 export default PgGuestPrompt;

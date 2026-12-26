@@ -18,9 +18,11 @@ import {
 } from "react-native";
 import { useSelector, useDispatch } from "react-redux";
 import { Ionicons } from "@expo/vector-icons";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { selectUserId } from "../../store/authSlice";
 import { setCartCount } from "../../store/cartSlice";
 import SimilarProducts from "../components/SimilarProducts";
+import UnderlineTabs from "../components/campaigns/UnderlineTabs";
 import useCartQuantities from "../hooks/useCartQuantities";
 import useVariantPriceBreakup from "../hooks/useVariantPriceBreakup";
 import PgLayout from "../components/PgLayout";
@@ -40,7 +42,6 @@ import {
   removeRatingVote,
 } from "../api/physicalGoldApi";
 import { performanceMonitor } from "../../utils/performanceMonitor";
-import { useApiCall } from "../../hooks/useApiCall";
 import { withPrice } from "../utils/productPrice";
 import { formatProductName, formatPurity } from "../utils/productCardContent";
 import { logger } from '../../utils/logger';
@@ -96,6 +97,13 @@ const SectionHeader = ({ title }) => (
 );
 
 // ─── Spec Row ─────────────────────────────────────────────────────────────────
+// Same text as the website's "Shipping & Returns" tab.
+const SHIPPING_POINTS = [
+  { icon: "car-outline", title: "Free Shipping", desc: "Complimentary insured shipping on all orders above ₹50,000 across India." },
+  { icon: "refresh-outline", title: "No Exchange", desc: "Gold and silver products are not eligible for exchange once delivered." },
+  { icon: "cube-outline", title: "Not Returnable", desc: "Precious metal orders are final sale and cannot be returned after delivery." },
+];
+
 const SpecRow = ({ label, value, accent, last, total }) => (
   <View style={[s.specRow, last && s.specLast, total && s.breakupTotalRow]}>
     <Text style={s.specLabel}>{label}</Text>
@@ -107,6 +115,7 @@ const SpecRow = ({ label, value, accent, last, total }) => (
 const PgProductDetailsScreen = ({ navigation, route }) => {
   const { productId } = route.params;
   const { width, height } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
   const userId = useSelector(selectUserId);
   const dispatch = useDispatch();
 
@@ -120,7 +129,7 @@ const PgProductDetailsScreen = ({ navigation, route }) => {
   const [cartLoading, setCartLoading] = useState(false);
   const [cartMsg, setCartMsg] = useState({ text: "", type: "" });
   const [showModal, setShowModal] = useState(false);
-  const [specsExpanded, setSpecsExpanded] = useState(true);
+  const [infoTab, setInfoTab] = useState("details"); // Product Details · Review & Rating · Shipping & Returns (web tabs)
   const [breakupExpanded, setBreakupExpanded] = useState(false);
   const [generatingPreview, setGeneratingPreview] = useState(false);
   const [previewImageUrl, setPreviewImageUrl] = useState(null);
@@ -608,7 +617,7 @@ const PgProductDetailsScreen = ({ navigation, route }) => {
       title="Product Details"
       showBack
       onBack={() => navigation.goBack()}
-      hideBottomBar={false}
+      hideBottomBar
     >
       <View style={s.root}>
         <ScrollView
@@ -718,13 +727,6 @@ const PgProductDetailsScreen = ({ navigation, route }) => {
               </View>
               {!!metadata && <Text style={s.productMetadata}>{metadata}</Text>}
             </View>
-
-            {product.description ? (
-              <View style={[s.card, s.descriptionCard]}>
-                <SectionHeader title="Product Description" />
-                <Text style={s.desc}>{product.description}</Text>
-              </View>
-            ) : null}
 
             {/* ── Trust Icons Strip ── */}
             <View style={s.trustGrid}>
@@ -837,63 +839,6 @@ const PgProductDetailsScreen = ({ navigation, route }) => {
 
 
 
-            {/* ── Specifications Dropdown ── */}
-            {selectedVariant && (
-              <View style={[s.card, s.disclosureCard]}>
-                <TouchableOpacity accessibilityRole="button"
-                  style={s.specDropdownBtn}
-                  accessibilityState={{ expanded: specsExpanded }}
-                  onPress={() => setSpecsExpanded(!specsExpanded)}
-                  activeOpacity={0.7}
-                >
-                  <Text style={s.specDropdownTitle}>Specifications</Text>
-                  <View style={s.specViewMoreWrap}>
-                    <Text style={s.specViewMoreText}>
-                      {specsExpanded ? "View Less" : "View More"}
-                    </Text>
-                    <Ionicons
-                      name={specsExpanded ? "chevron-up" : "chevron-down"}
-                      size={16}
-                      color={C.gold}
-                    />
-                  </View>
-                </TouchableOpacity>
-
-                {specsExpanded && (
-                  <View style={s.specDropdownContent}>
-                    {selectedVariant.weight ? (
-                      <SpecRow
-                        label="Weight"
-                        value={`${selectedVariant.weight} grams`}
-                      />
-                    ) : null}
-                    {selectedVariant.purity ? (
-                      <SpecRow
-                        label="Purity"
-                        value={selectedVariant.purity}
-                        accent
-                      />
-                    ) : null}
-                    {selectedVariant.size ? (
-                      <SpecRow label="Size" value={selectedVariant.size} />
-                    ) : null}
-                    {selectedVariant.sku ? (
-                      <SpecRow label="SKU" value={selectedVariant.sku} />
-                    ) : null}
-                    <SpecRow
-                      label="Availability"
-                      value={
-                        inStock
-                          ? `${selectedVariant.stockQuantity} units in stock`
-                          : "Out of stock"
-                      }
-                      last
-                    />
-                  </View>
-                )}
-              </View>
-            )}
-
             {/* ── Price Breakup — base price, GST, making charges, total ── */}
             {selectedVariant?.id && (
               <View style={[s.card, s.disclosureCard]}>
@@ -963,67 +908,125 @@ const PgProductDetailsScreen = ({ navigation, route }) => {
               </View>
             )}
 
-            <View style={s.card}>
-              <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 8 }}>
-                <SectionHeader title={`Customer Reviews (${reviewsTotal})`} />
-              </View>
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, marginBottom: 12 }}>
-                {[
-                  { label: "All", val: null },
-                  { label: "5 ★", val: 5 },
-                  { label: "4 ★", val: 4 },
-                  { label: "3 ★", val: 3 },
-                ].map((f) => {
-                  const active = reviewStarFilter === f.val;
-                  return (
-                    <TouchableOpacity
-                      key={String(f.label)}
-                      onPress={() => setReviewStarFilter(f.val)}
-                      style={[s.reviewFilterChip, active && s.reviewFilterChipActive]}
-                    >
-                      <Text style={[s.reviewFilterText, active && s.reviewFilterTextActive]}>{f.label}</Text>
-                    </TouchableOpacity>
-                  );
-                })}
-              </ScrollView>
-              {reviewsLoading ? (
-                <ActivityIndicator size="small" color={pgTheme.colors.primary} style={{ marginVertical: 12 }} />
-              ) : reviews.length === 0 ? (
-                <Text style={{ fontSize: 13, color: pgTheme.colors.textMuted, paddingVertical: 8 }}>
-                  No reviews yet for this selection.
-                </Text>
-              ) : (
-                reviews.map((rev, idx) => (
-                  <View key={String(rev.id || rev.reviewId || idx)} style={[s.reviewCard, idx > 0 && s.reviewCardBorder]}>
-                    <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
-                      <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-                        <View style={s.ratingBadge}>
-                          <Text style={s.ratingBadgeText}>{rev.rating} ★</Text>
+            {/* ── Product Details · Review & Rating · Shipping & Returns (web tabs) ── */}
+            <View style={[s.card, s.infoCard]}>
+              <UnderlineTabs
+                items={[
+                  { key: "details", label: "Product Details" },
+                  { key: "reviews", label: "Review & Rating", count: reviewsTotal || undefined },
+                  { key: "shipping", label: "Shipping & Returns" },
+                ]}
+                value={infoTab}
+                onChange={setInfoTab}
+                lineColor="#C29B27" // website tab underline gold
+                style={s.infoTabs}
+              />
+
+              {infoTab === "details" ? (
+                <View style={s.infoBody}>
+                  {selectedVariant ? (
+                    <View>
+                      {selectedVariant.weight ? (
+                        <SpecRow label="Weight" value={`${selectedVariant.weight} g`} />
+                      ) : null}
+                      {selectedVariant.purity ? (
+                        <SpecRow label="Purity" value={selectedVariant.purity} accent />
+                      ) : null}
+                      {selectedVariant.size ? <SpecRow label="Size" value={selectedVariant.size} /> : null}
+                      {selectedVariant.sku ? <SpecRow label="SKU" value={selectedVariant.sku} /> : null}
+                      <SpecRow
+                        label="Availability"
+                        value={inStock ? `In stock (${selectedVariant.stockQuantity} ${Number(selectedVariant.stockQuantity) === 1 ? "unit" : "units"})` : "Out of stock"}
+                        last
+                      />
+                    </View>
+                  ) : null}
+                  {product.description ? (
+                    <View style={s.infoDescription}>
+                      <Text style={s.infoHeading}>Description</Text>
+                      <Text style={s.desc}>{product.description}</Text>
+                    </View>
+                  ) : null}
+                </View>
+              ) : null}
+
+              {infoTab === "reviews" ? (
+                <View style={s.infoBody}>
+                  <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, marginBottom: 12 }}>
+                    {[
+                      { label: "All", val: null },
+                      { label: "5 ★", val: 5 },
+                      { label: "4 ★", val: 4 },
+                      { label: "3 ★", val: 3 },
+                    ].map((f) => {
+                      const active = reviewStarFilter === f.val;
+                      return (
+                        <TouchableOpacity
+                          key={String(f.label)}
+                          onPress={() => setReviewStarFilter(f.val)}
+                          style={[s.reviewFilterChip, active && s.reviewFilterChipActive]}
+                        >
+                          <Text style={[s.reviewFilterText, active && s.reviewFilterTextActive]}>{f.label}</Text>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </ScrollView>
+                  {reviewsLoading ? (
+                    <ActivityIndicator size="small" color={pgTheme.colors.primary} style={{ marginVertical: 12 }} />
+                  ) : reviews.length === 0 ? (
+                    <Text style={{ fontSize: 13, color: pgTheme.colors.textMuted, paddingVertical: 8 }}>
+                      No reviews yet for this selection.
+                    </Text>
+                  ) : (
+                    reviews.map((rev, idx) => (
+                      <View key={String(rev.id || rev.reviewId || idx)} style={[s.reviewCard, idx > 0 && s.reviewCardBorder]}>
+                        <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
+                          <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                            <View style={s.ratingBadge}>
+                              <Text style={s.ratingBadgeText}>{rev.rating} ★</Text>
+                            </View>
+                            <Text style={s.reviewTitle} numberOfLines={1}>{rev.title || "Verified Review"}</Text>
+                          </View>
+                          {rev.verifiedPurchase && (
+                            <Text style={s.verifiedTag}>Verified</Text>
+                          )}
                         </View>
-                        <Text style={s.reviewTitle} numberOfLines={1}>{rev.title || "Verified Review"}</Text>
+                        <Text style={s.reviewBody}>{rev.reviewText}</Text>
+                        <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginTop: 6 }}>
+                          <Text style={s.reviewAuthor}>{rev.reviewerName || "Customer"}</Text>
+                          <TouchableOpacity
+                            style={s.helpfulBtn}
+                            onPress={() => handleVoteReview(rev)}
+                          >
+                            <Ionicons
+                              name={rev.currentUserVote === "HELPFUL" ? "thumbs-up" : "thumbs-up-outline"}
+                              size={13}
+                              color={pgTheme.colors.primary}
+                            />
+                            <Text style={s.helpfulText}>Helpful ({rev.helpfulCount ?? 0})</Text>
+                          </TouchableOpacity>
+                        </View>
                       </View>
-                      {rev.verifiedPurchase && (
-                        <Text style={s.verifiedTag}>Verified</Text>
-                      )}
+                    ))
+                  )}
+                </View>
+              ) : null}
+
+              {infoTab === "shipping" ? (
+                <View style={[s.infoBody, s.shipList]}>
+                  {SHIPPING_POINTS.map((item) => (
+                    <View key={item.title} style={s.shipItem}>
+                      <View style={s.shipIcon}>
+                        <Ionicons name={item.icon} size={16} color={C.gold} />
+                      </View>
+                      <View style={s.shipText}>
+                        <Text style={s.shipTitle}>{item.title}</Text>
+                        <Text style={s.shipDesc}>{item.desc}</Text>
+                      </View>
                     </View>
-                    <Text style={s.reviewBody}>{rev.reviewText}</Text>
-                    <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginTop: 6 }}>
-                      <Text style={s.reviewAuthor}>{rev.reviewerName || "Customer"}</Text>
-                      <TouchableOpacity
-                        style={s.helpfulBtn}
-                        onPress={() => handleVoteReview(rev)}
-                      >
-                        <Ionicons
-                          name={rev.currentUserVote === "HELPFUL" ? "thumbs-up" : "thumbs-up-outline"}
-                          size={13}
-                          color={pgTheme.colors.primary}
-                        />
-                        <Text style={s.helpfulText}>Helpful ({rev.helpfulCount ?? 0})</Text>
-                      </TouchableOpacity>
-                    </View>
-                  </View>
-                ))
-              )}
+                  ))}
+                </View>
+              ) : null}
             </View>
 
             <SimilarProducts
@@ -1117,7 +1120,7 @@ const PgProductDetailsScreen = ({ navigation, route }) => {
         </ScrollView>
 
         {/* ──────────────── FOOTER ──────────────── */}
-        <View style={s.footer}>
+        <View style={[s.footer, { paddingBottom: pgTheme.space.md + insets.bottom }]}>
           <View style={s.footerPriceRow}>
             <Text style={s.footerLabel}>Price</Text>
             <Text style={s.footerPrice}>₹{fmt(price)}</Text>
@@ -1297,7 +1300,7 @@ const s = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     shadowColor: pgTheme.colors.shadow,
-    shadowOpacity: 0.11,
+    shadowOpacity: 0.08,
     shadowRadius: 5,
     shadowOffset: { width: 0, height: 2 },
     elevation: 2,
@@ -1341,7 +1344,7 @@ const s = StyleSheet.create({
     justifyContent: "center",
     zIndex: 5,
     shadowColor: pgTheme.colors.shadow,
-    shadowOpacity: 0.13,
+    shadowOpacity: 0.08,
     shadowRadius: 3,
     shadowOffset: { width: 0, height: 1 },
     elevation: 2,
@@ -1401,7 +1404,31 @@ const s = StyleSheet.create({
   },
   desc: { fontSize: pgTheme.type.body.fontSize, color: C.navyLight, lineHeight: 21 },
   productMetadata: { fontSize: pgTheme.type.small.fontSize, color: C.navyLight, marginTop: pgTheme.space.xs },
-  descriptionCard: { marginBottom: pgTheme.space.md },
+  infoCard: { paddingTop: pgTheme.space.xs },
+  infoTabs: { marginBottom: pgTheme.space.sm },
+  infoBody: { paddingTop: pgTheme.space.xs },
+  infoDescription: { marginTop: pgTheme.space.md, gap: 6 },
+  infoHeading: { fontSize: 14, fontWeight: "600", color: C.navy },
+  shipList: { gap: 10 },
+  shipItem: {
+    flexDirection: "row",
+    gap: 12,
+    padding: 12,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: pgTheme.colors.cardBorder,
+  },
+  shipIcon: {
+    width: 32,
+    height: 32,
+    borderRadius: 8,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: pgTheme.colors.goldWash,
+  },
+  shipText: { flex: 1, gap: 3 },
+  shipTitle: { fontSize: 14, fontWeight: "600", color: C.navy },
+  shipDesc: { fontSize: 13, lineHeight: 18, color: C.navyLight },
 
   // ── Title + Price row ──────────────────────────────────────────────────────
   titleRow: {
@@ -1484,26 +1511,6 @@ const s = StyleSheet.create({
   },
 
   // Total charges row
-  totalChargesRow: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    marginTop: 14,
-    paddingTop: 14,
-    borderTopWidth: 1,
-    borderTopColor: C.divider,
-  },
-  totalChargesLabel: {
-    fontSize: pgTheme.type.body.fontSize,
-    fontWeight: "600",
-    color: C.navy,
-  },
-  totalChargesValue: {
-    fontSize: pgTheme.type.heading.fontSize,
-    fontWeight: "700",
-    color: C.navy,
-    letterSpacing: -0.3,
-  },
 
   // ── Card ─────────────────────────────────────────────────────────────────
   card: {
@@ -1672,7 +1679,7 @@ const s = StyleSheet.create({
     borderTopColor: C.border,
     paddingBottom: pgTheme.space.md,
     shadowColor: pgTheme.colors.shadow,
-    shadowOpacity: 0.10,
+    shadowOpacity: 0.08,
     shadowRadius: 5,
     shadowOffset: { width: 0, height: -2 },
     elevation: 3,
@@ -1705,9 +1712,9 @@ const s = StyleSheet.create({
   },
   actionFace: {
     minHeight: pgTheme.layout.cardActionHeight,
-    borderRadius: pgTheme.radius.md,
+    borderRadius: 10,
     shadowColor: pgTheme.colors.shadow,
-    shadowOpacity: 0.13,
+    shadowOpacity: 0.08,
     shadowRadius: 3,
     shadowOffset: { width: 0, height: 2 },
     elevation: 2,
@@ -1716,8 +1723,8 @@ const s = StyleSheet.create({
   outOfStockBtn: {
     flexDirection: "row",
     backgroundColor: C.border,
-    borderRadius: 14,
-    height: 50,
+    borderRadius: 10,
+    height: 46,
     marginHorizontal: pgTheme.space.lg,
     marginTop: 10,
     justifyContent: "center",
@@ -1766,9 +1773,10 @@ const s = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     backgroundColor: pgTheme.colors.buyNowBg,
-    borderRadius: 14,
+    borderRadius: 10,
     paddingHorizontal: 28,
-    paddingVertical: 13,
+    minHeight: pgTheme.layout.buttonHeight,
+    justifyContent: "center",
   },
   emptyBtnText: { fontSize: pgTheme.type.label.fontSize, fontWeight: "500", color: pgTheme.colors.buyNowInk},
 
@@ -1793,7 +1801,6 @@ const s = StyleSheet.create({
     justifyContent: "center",
     alignItems: "center",
   },
-  modalCloseText: { fontSize: pgTheme.type.priceLarge.fontSize, color: pgTheme.colors.onPrimary, fontWeight: "300" },
   modalImgWrap: {
     justifyContent: "center",
     alignItems: "center",
@@ -1858,7 +1865,7 @@ const s = StyleSheet.create({
   reviewFilterChip: {
     paddingHorizontal: 12,
     paddingVertical: 6,
-    borderRadius: 16,
+    borderRadius: 12,
     borderWidth: 1,
     borderColor: pgTheme.colors.border,
     backgroundColor: pgTheme.colors.bgSubtle,
@@ -1878,7 +1885,7 @@ const s = StyleSheet.create({
     borderRadius: 4,
   },
   ratingBadgeText: { fontSize: 11, fontWeight: "700", color: pgTheme.colors.onPrimary },
-  reviewTitle: { fontSize: 13, fontWeight: "700", color: pgTheme.colors.text, flexShrink: 1 },
+  reviewTitle: { fontSize: 13, fontWeight: "600", color: pgTheme.colors.text, flexShrink: 1 },
   verifiedTag: { fontSize: 11, fontWeight: "600", color: pgTheme.colors.success },
   reviewBody: { fontSize: 13, color: pgTheme.colors.textSecondary, lineHeight: 18 },
   reviewAuthor: { fontSize: 11, color: pgTheme.colors.textMuted },

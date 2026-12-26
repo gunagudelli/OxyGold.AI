@@ -1,21 +1,19 @@
 import * as pgTheme from "../theme";
-import React, { useState, useCallback } from "react";
+import React, { useState, useCallback, useEffect, useRef } from "react";
 import {
   View,
   Text,
   FlatList,
   StyleSheet,
-  TouchableOpacity,
-  ActivityIndicator,
   Alert,
 } from "react-native";
-import { Ionicons } from "@expo/vector-icons";
 import { useSelector, useDispatch } from "react-redux";
 import { useFocusEffect } from "@react-navigation/native";
 import { selectUserId } from "../../store/authSlice";
-import { setWishlistCount, setCartCount } from "../../store/cartSlice";
+import { setWishlistCount } from "../../store/cartSlice";
 import PgLayout from "../components/PgLayout";
-import PgLoader from "../components/PgLoader";
+import { WishlistSkeleton } from "../components/PgSkeleton";
+import PgEmptyState from "../components/PgEmptyState";
 import PgGuestPrompt from "../components/PgGuestPrompt";
 import FadeSlideIn from "../components/FadeSlideIn";
 import ProductCardFrame from "../components/ProductCardFrame";
@@ -28,7 +26,6 @@ import {
   getWishlist,
   removeFromWishlist,
   addToCart,
-  getCart,
 } from "../api/physicalGoldApi";
 import { resolveImageUrl } from "../utils/resolveImageUrl";
 
@@ -122,6 +119,7 @@ const WishlistCard = React.memo(({ raw, onRemove, onAddToCart, onViewDetails, on
     >
       <CardAddControl
         homeStyle
+        lightActions
         name={item.name}
         outOfStock={outOfStock}
         disabled={removing}
@@ -143,6 +141,8 @@ const PgWishlistScreen = ({ navigation }) => {
   const dispatch = useDispatch();
   const [items, setItems]                 = useState([]);
   const [loading, setLoading]             = useState(true);
+  const loadedOnceRef = useRef(false);
+  useEffect(() => { loadedOnceRef.current = false; }, [userId]);
   const [removingId, setRemovingId]       = useState(null);
   const [cartLoadingId, setCartLoadingId] = useState(null);
   const {
@@ -157,7 +157,8 @@ const PgWishlistScreen = ({ navigation }) => {
     useCallback(() => {
       if (!userId) return;
       let active = true;
-      setLoading(true);
+      // Skeleton only on the first load; later visits refresh in place.
+      if (!loadedOnceRef.current) setLoading(true);
       getWishlist(userId)
         .then((data) => {
           if (!active) return;
@@ -165,7 +166,11 @@ const PgWishlistScreen = ({ navigation }) => {
           dispatch(setWishlistCount(data?.length || 0));
         })
         .catch(() => { if (active) setItems([]); })
-        .finally(() => { if (active) setLoading(false); });
+        .finally(() => {
+          if (!active) return;
+          loadedOnceRef.current = true;
+          setLoading(false);
+        });
 
       refreshCart();
       return () => { active = false; };
@@ -257,7 +262,7 @@ const PgWishlistScreen = ({ navigation }) => {
   if (loading) {
     return (
       <PgLayout title="My Wishlist" showBack onBack={() => navigation.goBack()}>
-        <PgLoader label="Loading wishlist…" />
+        <WishlistSkeleton />
       </PgLayout>
     );
   }
@@ -266,24 +271,14 @@ const PgWishlistScreen = ({ navigation }) => {
   if (items.length === 0) {
     return (
       <PgLayout title="My Wishlist" showBack onBack={() => navigation.goBack()}>
-        <View style={s.center}>
-          <View style={s.emptyCard}>
-            <View style={s.emptyCircle}>
-              <Ionicons name="heart-outline" size={34} color={C.gold} />
-            </View>
-            <Text style={s.emptyTitle}>Your Wishlist is Empty</Text>
-            <Text style={s.emptySubtitle}>
-              Save products you love to find them easily later
-            </Text>
-            <TouchableOpacity accessibilityRole="button"
-              style={s.browseBtn}
-              onPress={() => navigation.navigate("PgHome")}
-              activeOpacity={0.8}
-            >
-              <Text style={s.browseBtnText}>Browse Products</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
+        <PgEmptyState
+          style={s.emptyFill}
+          icon="heart-outline"
+          title="Your wishlist is empty"
+          text="Save products you love to find them easily later."
+          actionLabel="Browse products"
+          onAction={() => navigation.navigate("PgHome")}
+        />
       </PgLayout>
     );
   }
@@ -339,8 +334,8 @@ const PgWishlistScreen = ({ navigation }) => {
 
 // ─── Styles ───────────────────────────────────────────────────────────────────
 const s = StyleSheet.create({
+  emptyFill: { flex: 1 },
   container: { flex: 1, backgroundColor: pgTheme.colors.background },
-  center: { flex: 1, justifyContent: "center", alignItems: "center", padding: pgTheme.space.xl },
   listContent: {
     paddingHorizontal: pgTheme.layout.gutter,
     paddingTop: pgTheme.space.lg,
@@ -355,53 +350,19 @@ const s = StyleSheet.create({
     gap: pgTheme.space.sm,
     marginBottom: pgTheme.space.md,
   },
-  headerTitle: { fontSize: pgTheme.type.priceLarge.fontSize, fontWeight: "700", color: C.textPrimary, letterSpacing: -0.3 },
+  headerTitle: { fontSize: 18, fontWeight: "700", color: C.textPrimary, letterSpacing: -0.2 },
   countPill: {
-    backgroundColor: pgTheme.colors.primaryTint,
+    backgroundColor: pgTheme.colors.pillBg,
     borderRadius: pgTheme.radius.pill,
-    paddingHorizontal: pgTheme.space.sm,
-    paddingVertical: pgTheme.space.xs,
+    minWidth: 22,
+    alignItems: "center",
+    paddingHorizontal: 7,
+    paddingVertical: 2,
   },
-  countText: { fontSize: pgTheme.type.caption.fontSize, fontWeight: "600", color: pgTheme.colors.goldInk },
+  countText: { fontSize: 11, fontWeight: "700", color: pgTheme.colors.pillInk, fontVariant: ["tabular-nums"] },
 
   row: { flexDirection: "row", alignItems: "stretch", gap: pgTheme.space.md, marginBottom: pgTheme.space.lg },
   col: { flex: 1, minWidth: 0 },
-
-  emptyCard: {
-    width: "100%",
-    maxWidth: 360,
-    alignItems: "center",
-    padding: pgTheme.space.xl,
-    backgroundColor: C.card,
-    borderRadius: pgTheme.radius.lg,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: pgTheme.colors.cardBorder,
-    shadowColor: pgTheme.colors.shadow,
-    shadowOpacity: 0.11,
-    shadowRadius: 5,
-    shadowOffset: { width: 0, height: 2 },
-    elevation: 2,
-  },
-  emptyCircle: {
-    width: 64,
-    height: 64,
-    borderRadius: pgTheme.radius.pill,
-    backgroundColor: pgTheme.colors.primaryTint,
-    justifyContent: "center",
-    alignItems: "center",
-    marginBottom: pgTheme.space.lg,
-  },
-  emptyTitle: { fontSize: pgTheme.type.heading.fontSize, fontWeight: "700", color: C.textPrimary, marginBottom: pgTheme.space.xs, textAlign: "center" },
-  emptySubtitle: { fontSize: pgTheme.type.body.fontSize, color: C.textSecondary, textAlign: "center", marginBottom: pgTheme.space.xl, lineHeight: 20 },
-  browseBtn: {
-    backgroundColor: pgTheme.colors.buyNowBg,
-    borderRadius: pgTheme.radius.md,
-    minHeight: pgTheme.layout.touchTarget,
-    justifyContent: "center",
-    paddingHorizontal: pgTheme.space.xl,
-    paddingVertical: pgTheme.space.sm,
-  },
-  browseBtnText: { fontSize: pgTheme.type.body.fontSize, fontWeight: "700", color: pgTheme.colors.buyNowInk},
 });
 
 export default PgWishlistScreen;

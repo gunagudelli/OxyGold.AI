@@ -319,10 +319,9 @@ const styles = StyleSheet.create({
     paddingVertical: pgTheme.space.md,
   },
   continueBtn: {
-    minHeight: pgTheme.layout.touchTarget,
+    minHeight: pgTheme.layout.buttonHeight,
     backgroundColor: pgTheme.colors.checkoutCta,
     overflow: 'hidden',
-    paddingVertical: pgTheme.space.sm,
     borderRadius: pgTheme.radius.sm,
     justifyContent: 'center',
     alignItems: 'center',

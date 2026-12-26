@@ -359,7 +359,7 @@ const PgSupportScreen = ({ navigation }) => {
 
           <View style={styles.helpBox}>
             <Text style={styles.helpTitle}>Prefer to reach us directly?</Text>
-            <Text style={styles.helpLine}><Text style={styles.helpLabel}>Email: </Text>support@askoxy.ai</Text>
+            <Text style={styles.helpLine}><Text style={styles.helpLabel}>Email: </Text>support@oxygold.ai</Text>
             <Text style={styles.helpLine}><Text style={styles.helpLabel}>Phone: </Text>+91 81432 71103</Text>
           </View>
       </ScrollView>
@@ -409,7 +409,7 @@ const styles = StyleSheet.create({
   },
   formCancelBtnText: { fontSize: pgTheme.type.body.fontSize, fontWeight: "600", color: C.navyMid },
   formSubmitBtn: {
-    flex: 1, alignItems: "center", justifyContent: "center", minHeight: pgTheme.layout.touchTarget, borderRadius: pgTheme.radius.md,
+    flex: 1, alignItems: "center", justifyContent: "center", minHeight: pgTheme.layout.buttonHeight, borderRadius: pgTheme.radius.md,
     backgroundColor: pgTheme.colors.buyNowBg,
   },
   formSubmitBtnText: { fontSize: pgTheme.type.body.fontSize, fontWeight: "700", color: pgTheme.colors.buyNowInk},

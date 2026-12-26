@@ -14,8 +14,11 @@ import { Ionicons } from "@expo/vector-icons";
 import Svg, { Defs, LinearGradient, Stop, Path } from "react-native-svg";
 import PgLayout from "../components/PgLayout";
 import PgLoader from "../components/PgLoader";
+import PgEmptyState from "../components/PgEmptyState";
 import FadeSlideIn from "../components/FadeSlideIn";
 import { getAllGoldRates } from "../api/physicalGoldApi";
+import { useIsFocused } from "@react-navigation/native";
+import useAppActive from "../hooks/useAppActive";
 
 const C = {
   bg: pgTheme.colors.bg,
@@ -358,19 +361,26 @@ const PgAllRatesScreen = ({ navigation }) => {
     }
   }, []);
 
+  // Refresh every 60s only while this screen is on top and the app is open
+  // (it stays mounted under other screens); loads again on return.
+  const isFocused = useIsFocused();
+  const appActive = useAppActive();
+  const live = isFocused && appActive;
   useEffect(() => {
+    if (!live) return undefined;
     load();
     const t = setInterval(() => load(), 60000);
     return () => clearInterval(t);
-  }, [load]);
+  }, [load, live]);
 
   // The "Updated Xm ago" text is computed from lastLoadAt at render time — with
   // no re-render between fetches it would look frozen for the whole 60s cycle,
   // so tick a lightweight re-render every 15s just to keep that label live.
   useEffect(() => {
+    if (!live) return undefined;
     const t = setInterval(() => forceTick((n) => n + 1), 15000);
     return () => clearInterval(t);
-  }, []);
+  }, [live]);
 
   const ourRow = rows.find((r) => r?.companyName === OUR_COMPANY);
   // Only the competitor brands we have the right to display — this also
@@ -389,25 +399,14 @@ const PgAllRatesScreen = ({ navigation }) => {
         showBack
         onBack={() => navigation.goBack()}
       >
-        <View style={styles.centerState}>
-          <Ionicons
-            name="cloud-offline-outline"
-            size={30}
-            color={C.textMuted}
-          />
-          <Text style={styles.errorTitle}>Unable to load gold rates</Text>
-          <Text style={styles.errorSubtitle}>
-            Check your connection and try again
-          </Text>
-          <TouchableOpacity
-            accessibilityRole="button"
-            style={styles.retryBtn}
-            onPress={() => load()}
-            activeOpacity={0.85}
-          >
-            <Text style={styles.retryBtnText}>Try Again</Text>
-          </TouchableOpacity>
-        </View>
+        <PgEmptyState
+          icon="cloud-offline-outline"
+          tone="error"
+          title="Unable to load gold rates"
+          text="Check your connection and try again."
+          actionLabel="Try again"
+          onAction={() => load()}
+        />
       </PgLayout>
     );
   }
@@ -567,7 +566,7 @@ const styles = StyleSheet.create({
     backgroundColor: pgTheme.colors.onDarkWash,
     borderWidth: 1,
     borderColor: pgTheme.colors.onDarkWash,
-    borderRadius: 14,
+    borderRadius: 12,
     padding: 11,
   },
   heroStat: { flex: 1, gap: 2 },
@@ -626,7 +625,7 @@ const styles = StyleSheet.create({
     backgroundColor: C.bgCard,
     borderWidth: 1,
     borderColor: C.border,
-    borderRadius: 18,
+    borderRadius: 12,
     overflow: "hidden",
   },
   card: { padding: 14 },
@@ -724,29 +723,6 @@ const styles = StyleSheet.create({
     paddingVertical: 60,
     gap: pgTheme.space.sm,
     paddingHorizontal: pgTheme.space.xl,
-  },
-  errorTitle: {
-    fontSize: pgTheme.type.price.fontSize,
-    fontWeight: "600",
-    color: C.textPrimary,
-    marginTop: pgTheme.space.xs,
-  },
-  errorSubtitle: {
-    fontSize: pgTheme.type.body.fontSize,
-    color: C.textMuted,
-    textAlign: "center",
-  },
-  retryBtn: {
-    marginTop: 14,
-    backgroundColor: pgTheme.colors.buyNowBg,
-    borderRadius: pgTheme.radius.md,
-    paddingHorizontal: 22,
-    paddingVertical: 11,
-  },
-  retryBtnText: {
-    fontSize: pgTheme.type.label.fontSize,
-    fontWeight: "600",
-    color: pgTheme.colors.buyNowInk,
   },
   emptyTitle: {
     fontSize: pgTheme.type.label.fontSize,

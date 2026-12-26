@@ -1,21 +1,22 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Alert, FlatList, Image, Modal, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from "react-native";
 import * as ImagePicker from "expo-image-picker";
 import { Ionicons } from "@expo/vector-icons";
 import { useSelector } from "react-redux";
-import { selectAccessToken, selectUserId } from "../../store/authSlice";
-import { downloadInvoicePDF, openInvoicePDF, invoiceErrorMessage, canAccessOrderInvoice } from "../../utils/downloadInvoice";
+import { selectUserId } from "../../store/authSlice";
+import { canAccessOrderInvoice } from "../../utils/downloadInvoice";
 import { logger } from "../../utils/logger";
 import { colors, layout, radius, space, type } from "../theme";
 import { getUserOrders, cancelOrder, retryOrderPayment, createRating, uploadRatingMedia } from "../api/physicalGoldApi";
 import PgLayout from "../components/PgLayout";
-import PgLoader from "../components/PgLoader";
+import { OrdersSkeleton } from "../components/PgSkeleton";
+import PgEmptyState from "../components/PgEmptyState";
 import OrderTracking from "../components/OrderTracking";
+import { isSelfPickup } from "../utils/pickupCentre";
 import {
-  OrderAction, OrderProductImage, OrderStatusBadge, orderAmount, orderDateLabel,
-  orderDisplayNumber, orderItems, statusKey, statusLabel,
+  OrderAction, OrderProductImage, StatusPill, orderAmount, orderDateTimeLabel,
+  orderDisplayNumber, orderItems, paymentModeLabel, statusKey, statusLabel,
 } from "../components/OrderPresentation";
-import { premiumSurface } from "../components/premiumSurface";
 
 const FILTERS = [
   { key: "all", label: "All", icon: "apps-outline" },
@@ -27,18 +28,23 @@ const FILTERS = [
 ];
 
 function OrderCard({
-  order, userId, onViewDetails, onViewInvoice, onDownloadInvoice,
-  onCancelOrder, onRetryPayment, onRateOrder, downloadingOrder, busyOrderId,
+  order, userId, onViewDetails, onViewInvoice,
+  onCancelOrder, onRetryPayment, onRateOrder, busyOrderId,
 }) {
   const orderId = order.orderId || order.id;
   const orderNumber = order.orderNumber || orderId;
   const statusUpper = String(order.orderStatus || "").toUpperCase();
+  const payUpper = String(order.paymentStatus || "").toUpperCase();
+  // A failed / expired payment is never shipped, so it has nothing to track.
+  const paymentFailed = payUpper === "FAILED" || statusUpper === "FAILED" || statusUpper === "EXPIRED";
   const canInvoice = Boolean(orderNumber) && canAccessOrderInvoice(order.orderStatus);
+  const canTrack = !paymentFailed && !isSelfPickup(order);
   const canCancel = statusUpper === "PENDING" || statusUpper === "CONFIRMED";
   const canRetryPay = (statusUpper === "PENDING" || statusUpper === "PAYMENT_FAILED" || statusUpper === "FAILED")
     && String(order.paymentMode || "").toUpperCase() !== "COD";
   const canRate = statusUpper === "DELIVERED";
-  const placedOn = orderDateLabel(order.createdAt) || orderDateLabel(order.orderDate);
+  const placedOn = orderDateTimeLabel(order.createdAt) || orderDateTimeLabel(order.orderDate);
+  const mode = paymentModeLabel(order);
   const items = orderItems(order);
   const item = items[0];
   const total = orderAmount(order.totalAmount);
@@ -46,82 +52,87 @@ function OrderCard({
 
   return (
     <View style={styles.card}>
-      <View style={styles.cardHeader}>
-        <View style={styles.orderIdentity}>
-          <Text style={styles.orderNumber}>Order {orderDisplayNumber(order) ?? "—"}</Text>
-          {placedOn && <Text style={styles.meta}>{placedOn}</Text>}
-        </View>
-        <OrderStatusBadge status={order.orderStatus} />
-      </View>
-
+      {/* Whole top area opens the order details. */}
       <TouchableOpacity
         accessibilityRole="button"
         accessibilityLabel="View order details"
         onPress={onViewDetails}
         activeOpacity={0.78}
-        style={styles.products}
+        style={styles.summary}
       >
-        {item && <OrderProductImage item={item} compact />}
-        <View style={styles.productInfo}>
-          {item && (
-            <Text style={styles.productName} numberOfLines={2}>{item.productName || "Order item"}</Text>
-          )}
-          <View style={styles.totalRow}>
-            <View style={styles.quantities}>
-              {item?.quantity != null && <Text style={styles.meta}>Qty {item.quantity}</Text>}
-              {items.length > 1 && <Text style={styles.meta}>+{items.length - 1} more</Text>}
-              {!item && order.totalItems != null && <Text style={styles.meta}>Items {order.totalItems}</Text>}
-            </View>
-            {total && <Text accessibilityLabel={`Order total ${total}`} style={styles.totalAmount}>{total}</Text>}
+        {/* Website layout: number + amount, date & time, status tags. */}
+        <View style={styles.cardHeader}>
+          <View style={styles.headCopy}>
+            <Text style={styles.orderNumber} numberOfLines={1}>
+              Order #{orderDisplayNumber(order) ?? "—"}
+            </Text>
+            {placedOn ? <Text style={styles.headerDate}>{placedOn}</Text> : null}
           </View>
+          {total && <Text accessibilityLabel={`Order total ${total}`} style={styles.totalAmount}>{total}</Text>}
+        </View>
+        <View style={styles.pills}>
+          <StatusPill label="Order" status={order.orderStatus} />
+          <StatusPill label="Payment" status={order.paymentStatus} />
+          {mode ? <StatusPill status={mode} plain /> : null}
+        </View>
+
+        <View style={styles.products}>
+          {item && <OrderProductImage item={item} compact />}
+          <View style={styles.productInfo}>
+            <Text style={styles.productName} numberOfLines={1}>
+              {item ? item.productName || "Order item" : `${order.totalItems ?? ""} item(s)`.trim()}
+            </Text>
+            <Text style={styles.meta}>
+              {[
+                item?.quantity != null ? `Qty ${item.quantity}` : null,
+                items.length > 1 ? `+${items.length - 1} more` : null,
+                !item && order.totalItems != null ? `Items ${order.totalItems}` : null,
+              ].filter(Boolean).join("  ·  ")}
+            </Text>
+          </View>
+          <Ionicons name="chevron-forward" size={18} color={colors.textSecondary} importantForAccessibility="no" />
         </View>
       </TouchableOpacity>
 
       <OrderTracking
         orderId={orderId}
         userId={userId}
+        trackable={canTrack}
         actions={(
           <>
-            <OrderAction label="Details" accessibilityLabel="View order details" style={styles.action} onPress={onViewDetails} />
             {canRetryPay && (
               <OrderAction
+                variant="pillPrimary"
+                icon="card-outline"
                 label="Retry Pay"
                 accessibilityLabel="Retry payment"
-                style={styles.action}
                 loading={isBusy}
                 disabled={isBusy}
                 onPress={() => onRetryPayment(order)}
               />
             )}
+            <OrderAction variant="pill" label="Details" accessibilityLabel="View order details" onPress={onViewDetails} />
+            {canInvoice && (
+              <OrderAction variant="pill" icon="document-text-outline" label="Invoice" accessibilityLabel="View invoice" onPress={onViewInvoice} />
+            )}
             {canRate && item?.orderItemId && (
               <OrderAction
+                variant="pill"
+                icon="star-outline"
                 label="Rate"
                 accessibilityLabel="Rate product"
-                style={styles.action}
                 onPress={() => onRateOrder(order, item)}
               />
             )}
             {canCancel && (
               <OrderAction
+                variant="pillDanger"
                 label="Cancel"
                 accessibilityLabel="Cancel order"
-                style={styles.action}
                 loading={isBusy}
                 disabled={isBusy}
                 onPress={() => onCancelOrder(order)}
               />
-            )}
-            {canInvoice && (
-              <>
-                <OrderAction label="Invoice" accessibilityLabel="View invoice" style={styles.action} onPress={onViewInvoice} />
-                <OrderAction
-                  accessibilityLabel="Download invoice" icon="download-outline"
-                  onPress={() => onDownloadInvoice(orderNumber)}
-                  loading={downloadingOrder === orderNumber}
-                  disabled={Boolean(downloadingOrder) && downloadingOrder !== orderNumber}
-                  style={styles.download}
-                />
-              </>
             )}
           </>
         )}
@@ -130,28 +141,19 @@ function OrderCard({
   );
 }
 
-function OrdersMessage({ icon, title, description, action, onPress }) {
-  return (
-    <View style={styles.state}>
-      <View style={styles.stateIcon}>
-        <Ionicons name={icon} size={27} color={colors.goldInk} importantForAccessibility="no" />
-      </View>
-      <Text accessibilityRole="header" style={styles.stateTitle}>{title}</Text>
-      <Text style={styles.stateText}>{description}</Text>
-      <OrderAction label={action} onPress={onPress} />
-    </View>
-  );
+function OrdersMessage({ icon, title, description, action, onPress, tone }) {
+  return <PgEmptyState icon={icon} title={title} text={description} actionLabel={action} onAction={onPress} tone={tone} />;
 }
 
 const PgOrdersScreen = ({ navigation, route }) => {
-  const reduxAccessToken = useSelector(selectAccessToken);
   const reduxUserId = useSelector(selectUserId);
   const userId = route?.params?.userId || reduxUserId;
   const [orders, setOrders] = useState([]);
+  const ordersRef = useRef(orders);
+  ordersRef.current = orders;
   const [filter, setFilter] = useState("all");
   const [loading, setLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
-  const [downloadingOrder, setDownloadingOrder] = useState(null);
   const [busyOrderId, setBusyOrderId] = useState(null);
   const [rateTarget, setRateTarget] = useState(null);
   const [ratingStars, setRatingStars] = useState(5);
@@ -167,7 +169,8 @@ const PgOrdersScreen = ({ navigation, route }) => {
   const fetchOrders = async () => {
     if (!userId) return;
     try {
-      setLoading(true);
+      // Skeleton only while there is nothing to show; a refresh keeps the list.
+      if (!ordersRef.current.length) setLoading(true);
       setLoadFailed(false);
       const orders = await getUserOrders(userId);
       setOrders(orders);
@@ -176,43 +179,6 @@ const PgOrdersScreen = ({ navigation, route }) => {
       setLoadFailed(true);
     } finally {
       setLoading(false);
-    }
-  };
-
-  const handleDownloadInvoice = async (orderNumber) => {
-    // One download at a time — repeated taps used to start parallel downloads.
-    if (downloadingOrder) return;
-
-    if (!reduxAccessToken) {
-      Alert.alert("Error", "Session expired. Please login again.");
-      return;
-    }
-
-    setDownloadingOrder(orderNumber);
-
-    try {
-      const fileUri = await downloadInvoicePDF(orderNumber, reduxAccessToken);
-
-      Alert.alert("Success", "Invoice downloaded successfully", [
-        {
-          text: "Open",
-          onPress: async () => {
-            try {
-              await openInvoicePDF(fileUri);
-            } catch (e) {
-              Alert.alert("Error", e.message);
-            }
-          },
-        },
-        { text: "Close" },
-      ]);
-    } catch (error) {
-      logger.error("[Orders Download Error]", error.message);
-      const order = orders.find((o) => (o.orderNumber || o.orderId) === orderNumber);
-      const message = invoiceErrorMessage(error, order?.orderStatus);
-      if (message) Alert.alert("Download Failed", message);
-    } finally {
-      setDownloadingOrder(null);
     }
   };
 
@@ -317,24 +283,24 @@ const PgOrdersScreen = ({ navigation, route }) => {
   const additionalFilters = Array.from(availableStatuses)
     .filter((key) => !existingStatusFilters.some((filter) => filter.key === key))
     .map((key) => ({ key, label: statusLabel(key), icon: "ellipse-outline" }));
+  // Only statuses the customer actually has, each with its count.
   const filters = [
     FILTERS[0],
     ...existingStatusFilters.filter(({ key }) => availableStatuses.has(key)),
     ...additionalFilters,
-    ...existingStatusFilters.filter(({ key }) => !availableStatuses.has(key)),
   ];
+  const countFor = (key) =>
+    key === "all" ? orders.length : orders.filter((order) => statusKey(order.orderStatus) === key).length;
   const filteredOrders = orders.filter((order) => filter === "all" || statusKey(order.orderStatus) === filter);
 
   return (
     <PgLayout title="My Orders" showBack onBack={() => navigation.goBack()} hideLogo>
       <View style={styles.root}>
         {userId && loading ? (
-          <View style={styles.state}>
-            <PgLoader label="Loading orders…" fullscreen={false} />
-          </View>
+          <OrdersSkeleton />
         ) : loadFailed ? (
           <OrdersMessage
-            icon="alert-circle-outline" title="Orders could not be loaded"
+            icon="alert-circle-outline" title="Orders could not be loaded" tone="error"
             description="Try again to refresh your order history." action="Try Again" onPress={fetchOrders}
           />
         ) : orders.length === 0 ? (
@@ -347,7 +313,7 @@ const PgOrdersScreen = ({ navigation, route }) => {
           <>
             <View style={styles.filterBar}>
               <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filterContent}>
-                {filters.map(({ key, label, icon }) => {
+                {filters.map(({ key, label }) => {
                   const selected = filter === key;
                   return (
                     <TouchableOpacity
@@ -358,8 +324,8 @@ const PgOrdersScreen = ({ navigation, route }) => {
                       activeOpacity={0.8}
                       style={[styles.filterChip, selected && styles.filterChipSelected]}
                     >
-                      <Ionicons name={icon} size={14} color={colors.textSecondary} importantForAccessibility="no" />
                       <Text style={[styles.filterLabel, selected && styles.filterLabelSelected]}>{label}</Text>
+                      <Text style={[styles.filterCount, selected && styles.filterCountSelected]}>{countFor(key)}</Text>
                     </TouchableOpacity>
                   );
                 })}
@@ -372,11 +338,9 @@ const PgOrdersScreen = ({ navigation, route }) => {
                 <OrderCard
                   order={item}
                   userId={userId}
-                  downloadingOrder={downloadingOrder}
                   busyOrderId={busyOrderId}
                   onViewDetails={() => navigation.navigate("PgOrderDetails", { order: item, userId })}
                   onViewInvoice={() => navigation.navigate("PgInvoiceDetails", { order: item })}
-                  onDownloadInvoice={handleDownloadInvoice}
                   onCancelOrder={handleCancelOrder}
                   onRetryPayment={handleRetryPayment}
                   onRateOrder={handleOpenRate}
@@ -486,45 +450,39 @@ const PgOrdersScreen = ({ navigation, route }) => {
 };
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: colors.bgSubtle },
-  filterBar: { backgroundColor: colors.bg, borderBottomWidth: 1, borderBottomColor: colors.divider },
-  filterContent: { paddingHorizontal: space.lg, paddingVertical: space.sm, gap: space.sm },
+  root: { flex: 1, backgroundColor: colors.bg },
+  filterBar: { backgroundColor: colors.bg, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.divider },
+  filterContent: { paddingHorizontal: space.lg, paddingVertical: 10, gap: 8 },
   filterChip: {
-    flexDirection: "row", alignItems: "center", gap: space.xs,
-    paddingHorizontal: space.sm, minHeight: layout.cardActionHeight,
-    borderRadius: radius.pill,
+    flexDirection: "row", alignItems: "center", gap: 6,
+    paddingHorizontal: 14, height: 34,
+    borderRadius: radius.pill, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.bg,
   },
-  filterChipSelected: { backgroundColor: colors.bgSubtle },
-  filterLabel: { ...type.body, color: colors.textSecondary },
-  filterLabelSelected: { ...type.bodyStrong },
-  list: { padding: space.md, paddingBottom: space.xl, gap: space.sm },
-  card: { ...premiumSurface, elevation: 1, shadowOpacity: 0.06, paddingHorizontal: space.md, paddingTop: space.sm },
-  cardHeader: { flexDirection: "row", alignItems: "flex-start", gap: space.sm },
-  orderIdentity: { flex: 1, gap: 2 },
-  orderNumber: { ...type.small, fontWeight: "600", color: colors.text, fontVariant: ["tabular-nums"] },
-  meta: { ...type.small, color: colors.textSecondary },
-  products: { flexDirection: "row", alignItems: "center", paddingVertical: space.sm, gap: space.sm },
-  productInfo: { flex: 1, gap: 2 },
-  productName: { ...type.bodyStrong, lineHeight: 19 },
-  totalRow: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", alignItems: "baseline", gap: space.xs },
-  quantities: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },
-  totalAmount: { ...type.price, fontVariant: ["tabular-nums"] },
-  action: { flex: 1 },
-  download: { width: layout.touchTarget },
-  state: {
-    ...premiumSurface, alignItems: "center", margin: space.lg, padding: space.xl,
-    gap: space.sm,
+  filterChipSelected: { backgroundColor: colors.primary, borderColor: colors.primary },
+  filterLabel: { fontSize: 13, fontWeight: "600", color: colors.text },
+  filterLabelSelected: { color: colors.onPrimary },
+  filterCount: { fontSize: 12, fontWeight: "600", color: colors.textSecondary },
+  filterCountSelected: { color: colors.goldSoft },
+  list: { paddingHorizontal: space.lg, paddingTop: 14, paddingBottom: space.xl, gap: 12 },
+  card: {
+    backgroundColor: colors.bg, borderRadius: 12, borderWidth: 1, borderColor: colors.border,
+    paddingHorizontal: 14, paddingTop: 12, paddingBottom: 12,
   },
-  stateIcon: {
-    width: 54, height: 54, borderRadius: radius.lg,
-    backgroundColor: colors.primaryTint, alignItems: "center", justifyContent: "center", marginBottom: space.xs,
-  },
-  stateTitle: { ...type.heading, textAlign: "center", fontWeight: "700" },
-  stateText: { ...type.body, textAlign: "center", color: colors.textSecondary },
+  summary: { gap: 10, paddingBottom: 12 },
+  cardHeader: { flexDirection: "row", alignItems: "flex-start", justifyContent: "space-between", gap: space.sm },
+  headCopy: { flex: 1, minWidth: 0 },
+  orderNumber: { fontSize: 14, fontWeight: "600", color: colors.text, fontVariant: ["tabular-nums"] },
+  headerDate: { marginTop: 2, fontSize: 12, color: colors.textMuted },
+  pills: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
+  meta: { fontSize: 13, color: colors.textSecondary },
+  products: { flexDirection: "row", alignItems: "center", gap: 12 },
+  productInfo: { flex: 1, gap: 3 },
+  productName: { fontSize: 14, fontWeight: "600", lineHeight: 19, color: colors.text },
+  totalAmount: { fontSize: 15, fontWeight: "700", color: colors.text, fontVariant: ["tabular-nums"] },
   modalOverlay: { flex: 1, backgroundColor: colors.overlay, justifyContent: "flex-end" },
-  modalCard: { backgroundColor: colors.bg, borderTopLeftRadius: 20, borderTopRightRadius: 20, padding: space.lg, gap: 12 },
+  modalCard: { backgroundColor: colors.bg, borderTopLeftRadius: radius.xl, borderTopRightRadius: radius.xl, padding: space.lg, gap: 12 },
   modalHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
-  modalTitle: { fontSize: 17, fontWeight: "700", color: colors.text },
+  modalTitle: { ...type.cardTitle },
   rateProductName: { fontSize: 13, color: colors.textMuted, fontWeight: "500" },
   starsRow: { flexDirection: "row", alignItems: "center", gap: 6 },
   rateInput: {
@@ -538,9 +496,9 @@ const styles = StyleSheet.create({
   },
   ratePhotoText: { fontSize: 13, fontWeight: "600", color: colors.primary },
   rateSubmitBtn: {
-    backgroundColor: colors.primary, borderRadius: radius.md, paddingVertical: 13, alignItems: "center",
+    backgroundColor: colors.buyNowBg, borderRadius: radius.md, minHeight: layout.buttonHeight, alignItems: "center", justifyContent: "center",
   },
-  rateSubmitText: { fontSize: 14, fontWeight: "700", color: colors.onPrimary },
+  rateSubmitText: { fontSize: 14, fontWeight: "600", color: colors.onPrimary },
 });
 
 export default PgOrdersScreen;

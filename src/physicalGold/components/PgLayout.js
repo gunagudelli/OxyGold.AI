@@ -27,7 +27,7 @@ const HEADER_COLORS = {
 // ─── HEADER ─────────────────────────────────────────
 const PgHeader = ({ title, showBack, onBack, hideLogo, hideCart, cartCount = 0, onCartPress, onSearchPress, headerBg, headerDark = true, headerGradient, compactHeader }) => {
   const insets = useSafeAreaInsets();
-  const bg = headerGradient?.[0] || headerBg || pgTheme.colors.chrome;
+  const bg = headerGradient?.[0] || headerBg || pgTheme.colors.chromeSoft; // same soft brown as Home
   const fg = headerDark ? pgTheme.colors.bg : HEADER_COLORS.text;
   const tinted = !!(headerGradient || headerBg);
   const Wrap = headerGradient ? LinearGradient : View;
@@ -160,8 +160,8 @@ const PgBottomBar = ({ activeTab, onTabPress, wishlistCount = 0, cartCount = 0 }
               <View style={b.tabContent}>
                 <Ionicons
                   name={active ? tab.icon : `${tab.icon}-outline`}
-                  size={21}
-                  color={active ? pgTheme.colors.goldInk : pgTheme.colors.textMuted}
+                  size={22}
+                  color={active ? pgTheme.colors.checkoutCta : pgTheme.colors.textMuted}
                   importantForAccessibility="no"
                 />
 
@@ -367,10 +367,10 @@ const b = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: pgTheme.colors.cardBorder,
     shadowColor: pgTheme.colors.shadow,
-    shadowOpacity: 0.12,
-    shadowRadius: 8,
-    shadowOffset: { width: 0, height: 3 },
-    elevation: 4,
+    shadowOpacity: 0.08,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 3,
   },
   tab: {
     flex: 1,
@@ -384,15 +384,8 @@ const b = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: "transparent",
   },
-  tabActive: {
-    backgroundColor: pgTheme.colors.primaryTint,
-    borderColor: pgTheme.colors.primaryBorder,
-    shadowColor: pgTheme.colors.shadow,
-    shadowOpacity: 0.09,
-    shadowRadius: 3,
-    shadowOffset: { width: 0, height: 1 },
-    elevation: 1,
-  },
+  // Active tab: a flat light-maroon pill, maroon icon + label (matches the buy buttons).
+  tabActive: { backgroundColor: pgTheme.colors.maroonTint },
   tabPressed: { opacity: 0.75 },
   tabContent: { width: 48, maxWidth: "95%", minHeight: 23, alignItems: "center", justifyContent: "center" },
   badge: {
@@ -402,17 +395,17 @@ const b = StyleSheet.create({
     minWidth: 17,
     minHeight: 17,
     borderRadius: pgTheme.radius.pill,
-    backgroundColor: pgTheme.colors.goldDeep,
-    borderWidth: StyleSheet.hairlineWidth,
+    backgroundColor: pgTheme.colors.checkoutCta, // maroon, like the buy buttons
+    borderWidth: 1.5,
     borderColor: pgTheme.colors.bg,
     paddingHorizontal: 3,
     justifyContent: "center",
     alignItems: "center",
   },
-  badgeActive: { borderColor: pgTheme.colors.primaryTint },
+  badgeActive: { borderColor: pgTheme.colors.maroonTint },
   badgeText: { color: pgTheme.colors.onPrimary, fontSize: 10, fontWeight: "700", fontVariant: ["tabular-nums"] },
   label: { fontSize: pgTheme.type.caption.fontSize, fontWeight: "500", color: pgTheme.colors.textMuted },
-  labelActive: { color: pgTheme.colors.goldInk, fontWeight: "700" },
+  labelActive: { color: pgTheme.colors.checkoutCta, fontWeight: "700" },
 });
 
 const l = StyleSheet.create({

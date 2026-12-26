@@ -16,13 +16,11 @@ import {
   Platform,
   useWindowDimensions,
 } from "react-native";
-import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Location from "expo-location";
 import { useSelector } from "react-redux";
 import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { selectUserId } from "../../store/authSlice";
-import { PHYSICAL_GOLD_BASE_URL } from "../../constants/api";
 import PgLayout from "../components/PgLayout";
 import PgActionButton from "../components/PgActionButton";
 import PgLoader from "../components/PgLoader";
@@ -34,7 +32,6 @@ import {
   deleteAddress,
 } from "../api/physicalGoldApi";
 import { performanceMonitor } from "../../utils/performanceMonitor";
-import { useApiCall } from "../../hooks/useApiCall";
 import { FLATLIST_OPTIMIZATIONS, keyExtractor } from "../../utils/flatListOptimizations";
 import { logger } from '../../utils/logger';
 
@@ -937,11 +934,10 @@ const PgAddressScreen = ({ navigation, route }) => {
 };
 
 const styles = StyleSheet.create({
-  center: { justifyContent: "center", alignItems: "center" },
   scroll: { padding: pgTheme.space.lg, paddingBottom: 100 },
 
   sectionHeader: { marginBottom: pgTheme.space.md },
-  sectionTitle: { fontSize: pgTheme.type.body.fontSize, fontWeight: "500", color: C.textPri },
+  sectionTitle: { ...pgTheme.type.cardTitle },
 
   addBtn: { alignSelf: "center", marginVertical: pgTheme.space.lg },
   addFace: { borderWidth: StyleSheet.hairlineWidth, paddingHorizontal: pgTheme.space.md },
@@ -949,7 +945,7 @@ const styles = StyleSheet.create({
   addressesList: { gap: pgTheme.space.md },
   addressCard: {
     backgroundColor: C.surface,
-    borderRadius: 14,
+    borderRadius: 12,
     padding: 14,
     borderWidth: 1,
     borderColor: C.border,
@@ -1010,10 +1006,10 @@ const styles = StyleSheet.create({
     borderTopRightRadius: 24,
     maxHeight: "94%",
     shadowColor: pgTheme.colors.shadow,
-    shadowOpacity: 0.16,
+    shadowOpacity: 0.08,
     shadowRadius: 10,
     shadowOffset: { width: 0, height: -3 },
-    elevation: 5,
+    elevation: 3,
     zIndex: 1001,
   },
   modalHeader: {
@@ -1059,7 +1055,6 @@ const styles = StyleSheet.create({
     elevation: 1,
   },
   fieldError: { borderColor: C.error },
-  textArea: { minHeight: 80, textAlignVertical: "top" },
 
   errorText: { fontSize: pgTheme.type.small.fontSize, color: C.error, marginTop: pgTheme.space.xs },
   infoText: { fontSize: pgTheme.type.small.fontSize, color: C.textSec, marginBottom: pgTheme.space.sm, fontWeight: "500" },

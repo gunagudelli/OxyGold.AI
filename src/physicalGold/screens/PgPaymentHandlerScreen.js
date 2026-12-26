@@ -27,10 +27,14 @@ import { selectUserId, selectAccessToken } from "../../store/authSlice";
 import {
   paymentWebhook,
   generateInvoice,
+  getOrderDetails,
+  getUserOrders,
   isInvoiceAlreadyExistsError,
 } from "../api/physicalGoldApi";
 import { downloadInvoicePDF, invoiceErrorMessage, openInvoicePDF } from "../../utils/downloadInvoice";
 import { logger } from '../../utils/logger';
+import CampaignEntryNotice, { useCampaignEntryResult } from "../components/campaigns/CampaignEntryNotice";
+import LuckyDrawPaymentSuccess from "../components/campaigns/LuckyDrawPaymentSuccess";
 
 const C = {
   bg: pgTheme.colors.bg,
@@ -105,6 +109,28 @@ const PgPaymentHandlerScreen = ({ navigation, route }) => {
   const [invoiceOpening, setInvoiceOpening] = useState(false);
   const invoiceOpeningRef = useRef(false);
   const isVerifying = loading || status === null;
+  // Lucky draw entry created by this order, if any (read-only order re-check).
+  // The lucky draw success screen confirms it itself, so no Alert here.
+  const { entry: campaignEntry, checked: entryChecked } = useCampaignEntryResult(orderId, status === "success", { alert: false });
+  // Which success screen to show, decided once: the lucky draw one when the
+  // order has a campaign entry, else the standard one (after at most 2.5s).
+  const [successView, setSuccessView] = useState(null);
+  useEffect(() => {
+    if (status !== "success" || successView) return undefined;
+    if (!orderId) {
+      setSuccessView("standard");
+      return undefined;
+    }
+    if (entryChecked) {
+      setSuccessView(campaignEntry ? "lucky" : "standard");
+      return undefined;
+    }
+    const t = setTimeout(() => setSuccessView("standard"), 2500);
+    return () => clearTimeout(t);
+  }, [status, orderId, entryChecked, campaignEntry, successView]);
+  // Spinner screen: while verifying, and for the moment the entry is being read.
+  const showSpinner = isVerifying || (status === "success" && !successView);
+  const [orderOpening, setOrderOpening] = useState(false);
 
   const spinAnim = useRef(new Animated.Value(0)).current;
   const pulseAnim = useRef(new Animated.Value(1)).current;
@@ -130,7 +156,7 @@ const PgPaymentHandlerScreen = ({ navigation, route }) => {
 
   // Animations
   useEffect(() => {
-    if (!isVerifying) return;
+    if (!showSpinner) return;
     const rotation = Animated.loop(
       Animated.timing(spinAnim, {
         toValue: 1,
@@ -159,7 +185,7 @@ const PgPaymentHandlerScreen = ({ navigation, route }) => {
       rotation.stop();
       pulse.stop();
     };
-  }, [isVerifying, spinAnim, pulseAnim]);
+  }, [showSpinner, spinAnim, pulseAnim]);
 
   // Start payment flow on mount
   useEffect(() => {
@@ -211,6 +237,10 @@ const PgPaymentHandlerScreen = ({ navigation, route }) => {
   };
 
   const handleCheckStatusAgain = () => {
+    if (paymentMode === "WALLET") {
+      handleWalletPayment();
+      return;
+    }
     const id =
       verifyIdRef.current ||
       (paymentMode === "WALLET" ? orderId : txnId || orderId?.toString());
@@ -218,9 +248,30 @@ const PgPaymentHandlerScreen = ({ navigation, route }) => {
   };
 
   // ── Wallet Payment Handler ──────────────────────────────────────────────
-  const handleWalletPayment = () => {
-    // For wallet, verify payment immediately
-    return verifyPayment(orderId);
+  // The wallet is debited when the order is created, so — as on the website —
+  // a created wallet order is a paid order. The Cashfree webhook knows nothing
+  // about wallet orders (it left them "pending"), so read the order itself and
+  // only show a failure when the order says the payment failed.
+  const handleWalletPayment = async () => {
+    if (verifyingRef.current) return;
+    verifyingRef.current = true;
+    verifyIdRef.current = orderId;
+    setLoading(true);
+    try {
+      let order = null;
+      try {
+        const data = await getOrderDetails(orderId);
+        order = data?.order || data;
+      } catch (error) {
+        logger.error("[Payment] Wallet order read failed:", error?.message);
+      }
+      const outcome = order ? classifyPaymentResult(order) : "success";
+      if (outcome === "failed") setStatus("failed");
+      else await handlePaymentSuccess();
+    } finally {
+      verifyingRef.current = false;
+      setLoading(false);
+    }
   };
 
   // ── Cashfree SDK Payment ─────────────────────────────────────────────────
@@ -231,10 +282,10 @@ const PgPaymentHandlerScreen = ({ navigation, route }) => {
         throw new Error("No payment session ID received");
       }
 
-      // Clean corrupted suffix from backend
-      const cleanSessionId = paymentSessionId
-        .replace(/(payment)+$/i, "")
-        .trim();
+      // Pass the session id exactly as the backend returns it, like the
+      // website does. Cashfree session ids legitimately end in "payment";
+      // stripping that suffix corrupts the token ("token is not present").
+      const cleanSessionId = String(paymentSessionId).trim();
 
       // Validate session ID
       if (
@@ -342,8 +393,25 @@ const PgPaymentHandlerScreen = ({ navigation, route }) => {
     navigation.navigate("PgCart");
   };
 
+  // Order details for this order (same order object My Orders passes);
+  // falls back to My Orders if it can't be found.
+  const handleViewOrderDetails = async () => {
+    if (orderOpening) return;
+    setOrderOpening(true);
+    try {
+      const orders = userId ? await getUserOrders(userId) : [];
+      const order = (orders || []).find((o) => String(o?.orderId ?? o?.id) === String(orderId));
+      if (order) navigation.navigate("PgOrderDetails", { order, userId });
+      else navigation.navigate("PgOrders");
+    } catch {
+      navigation.navigate("PgOrders");
+    } finally {
+      setOrderOpening(false);
+    }
+  };
+
   // ── Loading view (during verification) ──────────────────────────────────
-  if (isVerifying) {
+  if (showSpinner) {
     const spin = spinAnim.interpolate({
       inputRange: [0, 1],
       outputRange: ["0deg", "360deg"],
@@ -394,6 +462,32 @@ const PgPaymentHandlerScreen = ({ navigation, route }) => {
     );
   }
 
+  // ── Lucky draw success view (order entered a campaign) ──────────────────
+  if (status === "success" && successView === "lucky") {
+    return (
+      <LuckyDrawPaymentSuccess
+        entry={campaignEntry}
+        orderNumber={orderNumber}
+        totalAmount={totalAmount}
+        paymentMode={paymentMode}
+        invoiceReady={invoiceReady}
+        invoiceOpening={invoiceOpening}
+        onViewEntry={() => navigation.navigate("PgRewards", { tab: "entries" })}
+        // Same as the website's "Watch Live Draw": that campaign at this order's draw.
+        onWatchDraw={(campaignId, drawId) =>
+          navigation.navigate("PgCampaigns", { campaignId, drawId: drawId ?? undefined, openAt: Date.now() })
+        }
+        onShopEligible={(campaignId) =>
+          navigation.navigate("PgCampaigns", { campaignId, openAt: Date.now() })
+        }
+        onViewOrder={handleViewOrderDetails}
+        orderOpening={orderOpening}
+        onViewInvoice={handleViewInvoice}
+        onContinue={handleContinueShopping}
+      />
+    );
+  }
+
   // ── Success view ─────────────────────────────────────────────────────────
   if (status === "success") {
     return (
@@ -426,6 +520,12 @@ const PgPaymentHandlerScreen = ({ navigation, route }) => {
               </Text>
             </View>
           </View>
+
+          <CampaignEntryNotice
+            entry={campaignEntry}
+            style={styles.campaignEntry}
+            onPress={() => navigation.navigate("PgRewards", { tab: "entries" })}
+          />
 
           {invoiceReady && (
             <TouchableOpacity accessibilityRole="button"
@@ -564,6 +664,7 @@ const PgPaymentHandlerScreen = ({ navigation, route }) => {
 };
 
 const styles = StyleSheet.create({
+  campaignEntry: { alignSelf: "stretch", marginTop: 16 },
   root: { flex: 1, backgroundColor: pgTheme.colors.background },
   centerContainer: {
     flex: 1,
@@ -617,7 +718,7 @@ const styles = StyleSheet.create({
   orderInfo: {
     width: "100%",
     backgroundColor: C.card,
-    borderRadius: 14,
+    borderRadius: 12,
     padding: 18,
     borderWidth: 1,
     borderColor: C.border,
@@ -669,24 +770,9 @@ const styles = StyleSheet.create({
     marginBottom: pgTheme.space.xl,
   },
 
-  errorTitle: {
-    fontSize: pgTheme.type.display.fontSize,
-    fontWeight: "700",
-    color: C.navy,
-    marginTop: pgTheme.space.lg,
-    marginBottom: pgTheme.space.sm,
-    textAlign: "center",
-  },
-  errorSubtitle: {
-    fontSize: pgTheme.type.label.fontSize,
-    color: C.navyLight,
-    textAlign: "center",
-    marginBottom: pgTheme.space.xl,
-  },
-
   detailsBox: {
     backgroundColor: C.card,
-    borderRadius: 14,
+    borderRadius: 12,
     padding: pgTheme.space.lg,
     marginBottom: pgTheme.space.xl,
     width: "100%",
@@ -710,10 +796,9 @@ const styles = StyleSheet.create({
   },
 
   invoiceButton: {
-    minHeight: pgTheme.layout.touchTarget,
+    minHeight: pgTheme.layout.buttonHeight,
     flexDirection: "row",
     backgroundColor: pgTheme.colors.buyNowBg,
-    paddingVertical: pgTheme.space.md,
     paddingHorizontal: pgTheme.space.lg,
     borderRadius: pgTheme.radius.sm,
     justifyContent: "center",
@@ -725,23 +810,21 @@ const styles = StyleSheet.create({
   invoiceButtonText: { color: pgTheme.colors.buyNowInk, fontSize: pgTheme.type.label.fontSize, fontWeight: "600" },
 
   primaryButton: {
-    minHeight: pgTheme.layout.touchTarget,
+    minHeight: pgTheme.layout.buttonHeight,
     backgroundColor: pgTheme.colors.cta,
-    paddingVertical: pgTheme.space.sm,
     borderRadius: pgTheme.radius.sm,
     justifyContent: "center",
     alignItems: "center",
     marginBottom: pgTheme.space.md,
     width: "100%",
   },
-  primaryButtonText: { color: pgTheme.colors.onCta, fontSize: pgTheme.type.price.fontSize, fontWeight: "700" },
+  primaryButtonText: { color: pgTheme.colors.onCta, fontSize: 14, fontWeight: "600" },
 
   secondaryButton: {
-    minHeight: pgTheme.layout.touchTarget,
+    minHeight: pgTheme.layout.buttonHeight,
     backgroundColor: C.card,
     borderWidth: 1.5,
     borderColor: C.border,
-    paddingVertical: pgTheme.space.sm,
     borderRadius: pgTheme.radius.sm,
     justifyContent: "center",
     alignItems: "center",

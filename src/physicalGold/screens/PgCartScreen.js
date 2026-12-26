@@ -23,14 +23,15 @@ import { setCartCount } from "../../store/cartSlice";
 import { apiPost, apiDelete } from "../../services/apiClient";
 import { PHYSICAL_GOLD_BASE_URL } from "../../constants/api";
 import PgLayout from "../components/PgLayout";
-import PgActionButton from "../components/PgActionButton";
-import PgLoader from "../components/PgLoader";
+import { CartSkeleton } from "../components/PgSkeleton";
+import PgEmptyState from "../components/PgEmptyState";
 import PgGuestPrompt from "../components/PgGuestPrompt";
 import FadeSlideIn from "../components/FadeSlideIn";
 import BillDetailsCard from "../components/BillDetailsCard";
+import PaymentFeeNotice from "../components/PaymentFeeNotice";
 import { makingChargesPercent } from "../utils/makingCharges";
 import PgQtyStepper from "../components/PgQtyStepper";
-import { getCart, getProductImages, getUserAddresses } from "../api/physicalGoldApi";
+import { getCart, getProductImages, getUserAddresses, clearCartInflight } from "../api/physicalGoldApi";
 import { performanceMonitor } from "../../utils/performanceMonitor";
 import { FLATLIST_OPTIMIZATIONS, keyExtractor } from "../../utils/flatListOptimizations";
 
@@ -54,14 +55,16 @@ const C = {
 
 
 // ── Section Header ────────────────────────────────────────────────────────────
-const toTitleCase = (text) =>
-  String(text || "").toLowerCase().replace(/(^|\s|\()(\S)/g, (m, sep, ch) => sep + ch.toUpperCase());
-
 const SAVE_GREEN = pgTheme.colors.success;
 
-const SectionHeader = ({ title }) => (
+const SectionHeader = ({ title, count }) => (
   <View style={styles.sectionHeader}>
-    <Text accessibilityRole="header" style={styles.sectionTitle}>{toTitleCase(title)}</Text>
+    <Text accessibilityRole="header" style={styles.sectionTitle}>{title}</Text>
+    {count ? (
+      <View style={styles.countPill}>
+        <Text style={styles.countPillText}>{count}</Text>
+      </View>
+    ) : null}
   </View>
 );
 
@@ -235,10 +238,14 @@ const PgCartScreen = ({ navigation }) => {
     return selectedAddressIdRef.current;
   }, [userId]);
 
+  // First load shows the skeleton; coming back to the screen refreshes silently
+  // (the current cart stays on screen — no flicker).
+  const loadedOnceRef = useRef(false);
+  useEffect(() => { loadedOnceRef.current = false; }, [userId]);
   useFocusEffect(useCallback(() => {
     if (!userId) return;
     let active = true;
-    setLoading(true);
+    if (!loadedOnceRef.current) setLoading(true);
     setLoadError(false);
     performanceMonitor.startMeasure("PgCartScreen");
 
@@ -253,6 +260,7 @@ const PgCartScreen = ({ navigation }) => {
       } finally {
         if (active) {
           performanceMonitor.endMeasure("PgCartScreen");
+          loadedOnceRef.current = true;
           setLoading(false);
         }
       }
@@ -284,6 +292,7 @@ const PgCartScreen = ({ navigation }) => {
         onPress: async () => {
           setBusy(item.cartId, true);
           try {
+            clearCartInflight();
             await apiDelete(`${PHYSICAL_GOLD_BASE_URL}/cart/${item.cartId}`, { params: { userId } });
             await silentRefresh(item.cartId);
           } catch (err) {
@@ -298,6 +307,7 @@ const PgCartScreen = ({ navigation }) => {
   const handleIncrement = async (item) => {
     setBusy(item.cartId, true);
     try {
+      clearCartInflight();
       await apiPost(`${PHYSICAL_GOLD_BASE_URL}/cart/AddItemToCart`, {
         userId, productId: item.productId, productVariantId: item.productVariantId, quantity: 1,
       });
@@ -312,6 +322,7 @@ const PgCartScreen = ({ navigation }) => {
     if (item.quantity === 1) { handleRemove(item); return; }
     setBusy(item.cartId, true);
     try {
+      clearCartInflight();
       await apiPost(`${PHYSICAL_GOLD_BASE_URL}/cart/decrementCartItems`, {
         userId, id: item.cartId, productId: item.productId, productVariantId: item.productVariantId, quantity: 1,
       });
@@ -347,7 +358,7 @@ const PgCartScreen = ({ navigation }) => {
   if (loading) {
     return (
       <PgLayout title="My Cart" showBack onBack={() => navigation.goBack()} hideCart>
-        <PgLoader label="Loading cart..." />
+        <CartSkeleton />
       </PgLayout>
     );
   }
@@ -356,23 +367,15 @@ const PgCartScreen = ({ navigation }) => {
   if (loadError || cartItems.length === 0) {
     return (
       <PgLayout title="My Cart" showBack onBack={() => navigation.goBack()} hideCart>
-        <View style={styles.emptyState}>
-          <View style={[styles.surface, styles.emptyCard]}>
-            <View style={styles.emptyIconBox}>
-              <Ionicons name={loadError ? "cloud-offline-outline" : "cart-outline"} size={32} color={C.gold} />
-            </View>
-            <Text style={styles.emptyTitle}>{loadError ? "Couldn't load your cart" : "Your Cart is Empty"}</Text>
-            <Text style={styles.emptySubtitle}>
-              {loadError ? "Check your connection and try again." : "Add gold products to get started"}
-            </Text>
-            <PgActionButton
-              compact variant="outline"
-              label={loadError ? "Try again" : "Browse Store"}
-              faceStyle={styles.browseFace}
-              onPress={loadError ? () => setLoadAttempt((attempt) => attempt + 1) : () => navigation.navigate("PgHome")}
-            />
-          </View>
-        </View>
+        <PgEmptyState
+          style={styles.emptyState}
+          icon={loadError ? "cloud-offline-outline" : "cart-outline"}
+          tone={loadError ? "error" : undefined}
+          title={loadError ? "Couldn't load your cart" : "Your cart is empty"}
+          text={loadError ? "Check your connection and try again." : "Add gold or silver products to get started."}
+          actionLabel={loadError ? "Try again" : "Browse store"}
+          onAction={loadError ? () => setLoadAttempt((attempt) => attempt + 1) : () => navigation.navigate("PgHome")}
+        />
       </PgLayout>
     );
   }
@@ -395,8 +398,12 @@ const PgCartScreen = ({ navigation }) => {
               keyExtractor={keyExtractor}
               showsVerticalScrollIndicator={false}
               contentContainerStyle={styles.scroll}
-              ListHeaderComponent={<SectionHeader title={`${cartItems.length} ITEM${cartItems.length > 1 ? "S" : ""} IN CART`} />}
+              ListHeaderComponent={<SectionHeader title="Your Items" count={cartItems.length} />}
               ItemSeparatorComponent={() => <View style={styles.itemGap} />}
+              ListFooterComponent={
+                // Online payment is the default at checkout: its 2% fee and the wallet tip, as on the website.
+                <PaymentFeeNotice style={styles.feeNotice} onLoadWallet={() => navigation.navigate("PgWallet")} />
+              }
               renderItem={({ item }) => (
                 <CartItemRow
                   item={item}
@@ -503,10 +510,20 @@ const styles = StyleSheet.create({
   // Light grey page with white cards — same look as My Orders / Checkout.
   root: { flex: 1, backgroundColor: pgTheme.colors.background },
   itemList: { flex: 1 },
+  feeNotice: { marginTop: pgTheme.space.md },
   scroll: { paddingTop: pgTheme.space.lg, paddingBottom: pgTheme.space.xl, paddingHorizontal: pgTheme.layout.gutter },
 
-  sectionHeader: { paddingBottom: pgTheme.space.md },
-  sectionTitle: { fontSize: pgTheme.type.heading.fontSize, fontWeight: "700", color: C.navy },
+  sectionHeader: { flexDirection: "row", alignItems: "center", gap: 8, paddingBottom: pgTheme.space.md },
+  sectionTitle: { fontSize: 18, fontWeight: "700", letterSpacing: -0.2, color: C.navy },
+  countPill: {
+    backgroundColor: pgTheme.colors.pillBg,
+    borderRadius: pgTheme.radius.pill,
+    minWidth: 22,
+    alignItems: "center",
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+  },
+  countPillText: { fontSize: 11, fontWeight: "700", color: pgTheme.colors.pillInk, fontVariant: ["tabular-nums"] },
 
   surface: {
     backgroundColor: pgTheme.colors.bg,
@@ -514,10 +531,10 @@ const styles = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: pgTheme.colors.divider,
     shadowColor: pgTheme.colors.shadow,
-    shadowOpacity: 0.11,
-    shadowRadius: 5,
+    shadowOpacity: 0.06,
+    shadowRadius: 6,
     shadowOffset: { width: 0, height: 2 },
-    elevation: 2,
+    elevation: 1,
   },
   itemGap: { height: pgTheme.space.md },
 
@@ -545,7 +562,9 @@ const styles = StyleSheet.create({
     width: 82,
     aspectRatio: 1,
     borderRadius: pgTheme.radius.md,
-    backgroundColor: pgTheme.colors.bgSubtle,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: pgTheme.colors.divider,
+    backgroundColor: pgTheme.colors.bg,
     justifyContent: "center",
     alignItems: "center",
     overflow: "hidden",
@@ -590,16 +609,6 @@ const styles = StyleSheet.create({
     borderTopColor: C.divider,
     paddingTop: pgTheme.space.sm,
   },
-  qtyStepper: { flexDirection: "row", alignItems: "center", gap: 10 },
-  stepBtn: {
-    width: 28, height: 28, borderRadius: 14,
-    backgroundColor: C.card,
-    borderWidth: 1, borderColor: C.border,
-    justifyContent: "center", alignItems: "center",
-  },
-  stepBtnOff: { backgroundColor: C.divider },
-  stepBtnText: { fontSize: pgTheme.type.title.fontSize, fontWeight: "500", color: C.navy, lineHeight: 18 },
-  qtyValue: { fontSize: pgTheme.type.label.fontSize, fontWeight: "500", color: C.navy, minWidth: 18, textAlign: "center" },
 
   lineTotal: { flexBasis: 72, flexGrow: 1, maxWidth: "100%", alignItems: "flex-end" },
   lineTotalValue: { fontSize: pgTheme.type.title.fontSize, fontWeight: "700", fontVariant: ["tabular-nums"], color: C.navy, textAlign: "right" },
@@ -615,55 +624,10 @@ const styles = StyleSheet.create({
   // ── Summary card ──
   billScroll: { flexGrow: 0, marginBottom: pgTheme.space.xs },
   billCard: { marginHorizontal: pgTheme.layout.gutter, marginTop: pgTheme.space.xs },
-  // Flat summary section; rows spaced rather than ruled.
-  summaryCard: {
-    backgroundColor: C.card,
-    paddingBottom: 14,
-  },
-  priceHeader: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: pgTheme.space.sm,
-    paddingVertical: pgTheme.space.md,
-    paddingHorizontal: pgTheme.space.lg,
-    borderBottomWidth: 1,
-    borderBottomColor: pgTheme.colors.divider,
-  },
-  priceHeaderText: { fontSize: pgTheme.type.title.fontSize, fontWeight: "700", color: pgTheme.colors.text },
-  priceBody: { paddingHorizontal: pgTheme.space.lg, paddingTop: 6 },
-  priceDivider: {
-    borderTopWidth: 1,
-    borderStyle: "dashed",
-    borderColor: pgTheme.colors.border,
-    marginVertical: pgTheme.space.sm,
-  },
-  savingsRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    marginHorizontal: pgTheme.space.lg,
-    marginTop: pgTheme.space.sm,
-    paddingVertical: 9,
-    paddingHorizontal: pgTheme.space.md,
-    backgroundColor: pgTheme.colors.successTint,
-    borderRadius: pgTheme.radius.sm,
-  },
-  savingsText: { fontSize: pgTheme.type.body.fontSize, fontWeight: "600", color: SAVE_GREEN },
   specRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", paddingVertical: 7 },
-  specDivider: { height: 0 },
   specLabel: { fontSize: pgTheme.type.label.fontSize, color: C.navyMid },
   specValue: { fontSize: pgTheme.type.label.fontSize, fontWeight: "500", color: C.navy },
   specFree: { fontSize: pgTheme.type.label.fontSize, fontWeight: "600", color: C.green },
-  discountLabelRow: { flexDirection: "row", alignItems: "center", gap: pgTheme.space.xs },
-  discountText: { fontSize: pgTheme.type.label.fontSize, fontWeight: "500", color: pgTheme.colors.offer },
-  strikeValue: { fontSize: pgTheme.type.small.fontSize, color: C.navyLight, textDecorationLine: "line-through" },
-  deliveryRateNote: { fontSize: pgTheme.type.caption.fontSize, color: C.navyLight, textAlign: "right", marginTop: -3, marginBottom: 6 },
-  grandRow: {
-    flexDirection: "row", justifyContent: "space-between", alignItems: "center",
-    paddingVertical: pgTheme.space.xs,
-  },
-  grandLabel: { fontSize: pgTheme.type.price.fontSize, fontWeight: "700", color: pgTheme.colors.text },
-  grandValue: { fontSize: pgTheme.type.heading.fontSize, fontWeight: "700", color: pgTheme.colors.text },
   secureNoteRow: {
     flexDirection: "row", alignItems: "center", justifyContent: "center",
     gap: 5, marginTop: 14, marginBottom: 6,
@@ -679,7 +643,7 @@ const styles = StyleSheet.create({
     borderTopRightRadius: pgTheme.radius.lg,
     paddingVertical: pgTheme.space.sm,
     shadowColor: pgTheme.colors.shadow,
-    shadowOpacity: 0.10,
+    shadowOpacity: 0.08,
     shadowRadius: 5,
     shadowOffset: { width: 0, height: -2 },
     elevation: 3,
@@ -709,45 +673,36 @@ const styles = StyleSheet.create({
     minHeight: pgTheme.layout.touchTarget,
     borderRadius: pgTheme.radius.md,
     borderWidth: 1,
-    borderColor: pgTheme.colors.primaryBorder,
+    borderColor: pgTheme.colors.goldAccent,
     justifyContent: "center",
     alignItems: "center",
     padding: pgTheme.space.xs,
   },
-  addMoreText: { fontSize: pgTheme.type.price.fontSize, fontWeight: "600", color: C.gold, textAlign: "center" },
+  addMoreText: { fontSize: 14, fontWeight: "700", color: pgTheme.colors.goldInk, textAlign: "center" },
   checkoutBtn: {
-    minHeight: pgTheme.layout.touchTarget,
+    minHeight: pgTheme.layout.buttonHeight,
     flex: 1.4,
     flexDirection: "row",
     gap: pgTheme.space.xs,
     backgroundColor: pgTheme.colors.checkoutCta,
-    borderRadius: pgTheme.radius.md,
+    borderRadius: 10,
     justifyContent: "center",
     alignItems: "center",
     padding: pgTheme.space.xs,
     shadowColor: pgTheme.colors.shadow,
-    shadowOpacity: 0.13,
+    shadowOpacity: 0.08,
     shadowRadius: 3,
     shadowOffset: { width: 0, height: 2 },
     elevation: 2,
   },
-  checkoutBtnText: { flexShrink: 1, fontSize: pgTheme.type.price.fontSize, fontWeight: "700", color: pgTheme.colors.onCheckoutCta, textAlign: "center" },
+  checkoutBtnText: { flexShrink: 1, fontSize: 14, fontWeight: "600", color: pgTheme.colors.onCheckoutCta, textAlign: "center" },
 
   // ── Empty state ──
-  emptyState: { flex: 1, alignItems: "center", justifyContent: "center", padding: pgTheme.space.xl },
-  emptyCard: { width: "100%", maxWidth: 360, alignItems: "center", padding: pgTheme.space.xl },
-  emptyIconBox: {
-    width: 80, height: 80, borderRadius: 40, backgroundColor: C.goldLight,
-    justifyContent: "center", alignItems: "center", marginBottom: pgTheme.space.lg,
-  },
-  emptyTitle: { fontSize: pgTheme.type.heading.fontSize, fontWeight: "700", color: C.navy, marginBottom: 6, textAlign: "center" },
-  emptySubtitle: { fontSize: pgTheme.type.body.fontSize, color: C.navyLight, marginBottom: pgTheme.space.xl, textAlign: "center" },
-  browseFace: { borderWidth: StyleSheet.hairlineWidth, paddingHorizontal: pgTheme.space.md },
+  emptyState: { flex: 1 },
 
   // ── Image Modal ──
   modalOverlay: { flex: 1, backgroundColor: pgTheme.colors.imageBackdrop, justifyContent: "center", alignItems: "center" },
   modalClose: { position: "absolute", top: 50, right: 20, zIndex: 10, width: 40, height: 40, borderRadius: 20, backgroundColor: pgTheme.colors.onDarkBorder, justifyContent: "center", alignItems: "center" },
-  modalCloseText: { fontSize: pgTheme.type.display.fontSize, color: pgTheme.colors.onPrimary, fontWeight: "300" },
   modalImageContainer: { flexGrow: 1, justifyContent: "center", alignItems: "center", paddingVertical: 80 },
   modalImage: { width: Dimensions.get("window").width * 0.9, height: Dimensions.get("window").height * 0.7 },
 });

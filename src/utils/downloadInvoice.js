@@ -11,8 +11,8 @@
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Sharing from 'expo-sharing';
 import * as IntentLauncher from 'expo-intent-launcher';
-import { Platform, Alert } from 'react-native';
-import { BASE_URL, PHYSICAL_GOLD_BASE_URL } from '../constants/api';
+import { Platform } from 'react-native';
+import { BASE_URL } from '../constants/api';
 import { getFreshAccessToken } from '../services/apiClient';
 import { logger } from './logger';
 

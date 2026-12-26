@@ -240,12 +240,6 @@ const styles = StyleSheet.create({
     backgroundColor: pgTheme.colors.bg,
   },
 
-  loadingText: {
-    marginTop: pgTheme.space.md,
-    fontSize: pgTheme.type.label.fontSize,
-    color: C.textSec,
-  },
-
   errorContainer: {
     flex: 1,
     justifyContent: 'center',
@@ -266,7 +260,8 @@ const styles = StyleSheet.create({
     backgroundColor: pgTheme.colors.buyNowBg,
     borderRadius: 10,
     paddingHorizontal: pgTheme.space.xl,
-    paddingVertical: pgTheme.space.md,
+    minHeight: pgTheme.layout.buttonHeight,
+    justifyContent: "center",
   },
 
   retryBtnText: {

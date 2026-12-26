@@ -9,18 +9,18 @@ import {
   FlatList,
   TouchableOpacity,
   StyleSheet,
-  ActivityIndicator,
   Modal,
 } from "react-native";
 import { useSelector, useDispatch } from "react-redux";
 import { useFocusEffect } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
 import { selectUserId } from "../../store/authSlice";
-import { incrementWishlistCount, decrementWishlistCount, setCartCount } from "../../store/cartSlice";
+import { incrementWishlistCount, decrementWishlistCount } from "../../store/cartSlice";
 import ProductCard from "../components/ProductCard";
 import useGridColumns from "../hooks/useGridColumns";
 import PgLayout from "../components/PgLayout";
 import PgLoader from "../components/PgLoader";
+import PgEmptyState from "../components/PgEmptyState";
 import GuestLoginSheet from "../components/GuestLoginSheet";
 import { showCartActionError } from "../utils/cartErrors";
 import useCartQuantities from "../hooks/useCartQuantities";
@@ -30,7 +30,6 @@ import {
   addToWishlist,
   removeFromWishlist,
   addToCart,
-  getCart,
 } from "../api/physicalGoldApi";
 import { debounce } from "../../utils/debounce";
 import { withPrice } from "../utils/productPrice";
@@ -326,6 +325,8 @@ const PgSearchScreen = ({ navigation }) => {
               ]}
             >
               <ProductCard
+                homeStyle
+                lightActions
                 product={product}
                 isInWishlist={!!wishlistMap[String(product?.id)]}
                 onWishlistToggle={handleWishlistToggle}
@@ -342,12 +343,11 @@ const PgSearchScreen = ({ navigation }) => {
           ListEmptyComponent={loading ? (
             <PgLoader label="Searching..." fullscreen={false} />
           ) : (
-            <View style={styles.emptyState}>
-              <Text style={styles.emptyTitle}>{searchQuery ? "No products found" : "Start searching"}</Text>
-              <Text style={styles.emptySubtitle}>
-                {searchQuery ? "Try different keywords or clear filters" : "Search for gold products by name, category, or type"}
-              </Text>
-            </View>
+            <PgEmptyState
+              icon={searchQuery ? "search-outline" : "sparkles-outline"}
+              title={searchQuery ? "No products found" : "Start searching"}
+              text={searchQuery ? "Try different keywords or clear the filters." : "Search gold and silver products by name, category or weight."}
+            />
           )}
         />
 
@@ -617,32 +617,6 @@ const styles = StyleSheet.create({
     paddingVertical: pgTheme.space.md,
   },
   scrollContent: { paddingHorizontal: pgTheme.layout.gutter, paddingBottom: 20 },
-  loadingContainer: {
-    alignItems: "center",
-    paddingVertical: 60,
-  },
-  loadingText: {
-    fontSize: pgTheme.type.label.fontSize,
-    color: C.textMuted,
-    marginTop: pgTheme.space.md,
-  },
-  emptyState: {
-    alignItems: "center",
-    paddingVertical: 60,
-    paddingHorizontal: pgTheme.space.xl,
-  },
-  emptyIcon: { fontSize: 48, marginBottom: pgTheme.space.lg },
-  emptyTitle: {
-    fontSize: pgTheme.type.title.fontSize,
-    fontWeight: "600",
-    color: C.textPrimary,
-    marginBottom: 6,
-  },
-  emptySubtitle: {
-    fontSize: pgTheme.type.body.fontSize,
-    color: C.textMuted,
-    textAlign: "center",
-  },
   // Same 10px card gutters as the Home grid.
   // Separate little cards, CELL_GAP apart and CELL_GAP from the screen edges
   // (cancels most of the list's side padding).
@@ -657,8 +631,8 @@ const styles = StyleSheet.create({
   },
   modalContent: {
     backgroundColor: C.bgCard,
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
+    borderTopLeftRadius: pgTheme.radius.xl,
+    borderTopRightRadius: pgTheme.radius.xl,
     paddingTop: 20,
     paddingBottom: 20,
     maxHeight: "80%",
@@ -795,12 +769,13 @@ const styles = StyleSheet.create({
   },
   clearBtn: {
     flex: 1,
-    paddingVertical: 14,
+    minHeight: pgTheme.layout.buttonHeight,
     borderRadius: pgTheme.radius.md,
     backgroundColor: C.bg,
     borderWidth: 1,
     borderColor: C.border,
     alignItems: "center",
+    justifyContent: "center",
   },
   clearBtnText: {
     fontSize: pgTheme.type.label.fontSize,
@@ -809,33 +784,16 @@ const styles = StyleSheet.create({
   },
   applyBtn: {
     flex: 1,
-    paddingVertical: 14,
+    minHeight: pgTheme.layout.buttonHeight,
     borderRadius: pgTheme.radius.md,
     backgroundColor: pgTheme.colors.buyNowBg,
     alignItems: "center",
+    justifyContent: "center",
   },
   applyBtnText: {
     fontSize: pgTheme.type.label.fontSize,
     fontWeight: "600",
     color: pgTheme.colors.buyNowInk,
-  },
-  searchIcon: {
-    fontSize: pgTheme.type.heading.fontSize,
-    color: C.textMuted,
-  },
-  clearIcon: {
-    fontSize: pgTheme.type.heading.fontSize,
-    color: C.textMuted,
-    fontWeight: "600",
-  },
-  filterIcon: {
-    fontSize: pgTheme.type.priceLarge.fontSize,
-    color: C.goldText,
-  },
-  closeIcon: {
-    fontSize: pgTheme.type.display.fontSize,
-    color: C.textPrimary,
-    fontWeight: "600",
   },
 });
 

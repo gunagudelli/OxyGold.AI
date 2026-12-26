@@ -2,6 +2,8 @@ import React from 'react';
 import { DefaultTheme, NavigationContainer } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { colors } from '../physicalGold/theme';
+import AppLiveDrawWatcher from '../physicalGold/components/campaigns/AppLiveDrawWatcher';
+import { setCurrentRoute } from '../physicalGold/components/campaigns/liveDrawRegistry';
 
 // ── Physical Gold ─────────────────────────────────────────────────────────────
 import SplashScreen            from '../screens/SplashScreen';
@@ -59,8 +61,12 @@ const NAVIGATION_THEME = {
  * AUTO-LOGIN: App always starts at Splash screen, which checks accessToken and navigates accordingly
  */
 const AppNavigator = ({ navigationRef }) => {
+  // Current screen, for the app-wide Live Draw (held during checkout/payment).
+  const trackRoute = React.useCallback(() => {
+    setCurrentRoute(navigationRef?.current?.getCurrentRoute?.()?.name ?? null);
+  }, [navigationRef]);
   return (
-    <NavigationContainer ref={navigationRef} theme={NAVIGATION_THEME}>
+    <NavigationContainer ref={navigationRef} theme={NAVIGATION_THEME} onReady={trackRoute} onStateChange={trackRoute}>
       <Stack.Navigator initialRouteName="Splash" screenOptions={SCREEN}>
 
         {/* ── SPLASH ── */}
@@ -100,6 +106,8 @@ const AppNavigator = ({ navigationRef }) => {
         <Stack.Screen name="PgRewards"              component={PgRewardsScreen} />
 
       </Stack.Navigator>
+      {/* Opens the Live Draw on any screen when a draw the customer entered is published. */}
+      <AppLiveDrawWatcher navigationRef={navigationRef} />
     </NavigationContainer>
   );
 };

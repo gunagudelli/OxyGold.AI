@@ -11,12 +11,12 @@ import PgLoader from '../components/PgLoader';
 import FadeSlideIn from '../components/FadeSlideIn';
 import { getOrderDetails } from '../api/physicalGoldApi';
 import { selectUserId } from '../../store/authSlice';
+import CampaignEntryNotice, { useCampaignEntry } from '../components/campaigns/CampaignEntryNotice';
 
 
 const PgPaymentStatusScreen = ({ navigation, route }) => {
   const [status, setStatus] = useState('LOADING');
   const [attempt, setAttempt] = useState(0);
-  const [campaignEligibility, setCampaignEligibility] = useState(null);
   const userId = useSelector(selectUserId);
 
   const {
@@ -38,7 +38,6 @@ const PgPaymentStatusScreen = ({ navigation, route }) => {
       .then((order) => {
         if (active) {
           setStatus(order ? 'SUCCESS' : 'UNAVAILABLE');
-          if (order?.campaignEligibility) setCampaignEligibility(order.campaignEligibility);
         }
       })
       .catch(() => {
@@ -70,6 +69,9 @@ const PgPaymentStatusScreen = ({ navigation, route }) => {
     setStatus('LOADING');
     setAttempt((previous) => previous + 1);
   };
+
+  // Lucky draw entry created by this order (re-reads the order until it settles).
+  const campaignEntry = useCampaignEntry(orderId, status === 'SUCCESS');
 
   if (status === 'LOADING') {
     return (
@@ -121,36 +123,11 @@ const PgPaymentStatusScreen = ({ navigation, route }) => {
             </View>
           </View>
 
-          {campaignEligibility?.status === 'ELIGIBLE' && (
-            <TouchableOpacity
-              style={{
-                marginTop: 14,
-                padding: 14,
-                borderRadius: 14,
-                backgroundColor: pgTheme.colors.champagne,
-                borderWidth: 1,
-                borderColor: pgTheme.colors.brandGold,
-                flexDirection: 'row',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: 10,
-              }}
-              onPress={() => navigation.navigate('PgCampaigns')}
-            >
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 }}>
-                <Ionicons name="sparkles" size={20} color={pgTheme.colors.brandGold} />
-                <View style={{ flex: 1 }}>
-                  <Text style={{ fontSize: 14, fontWeight: '700', color: pgTheme.colors.text }}>
-                    Campaign Entry Minted!
-                  </Text>
-                  <Text style={{ fontSize: 12, color: pgTheme.colors.textMuted }}>
-                    Eligible for {campaignEligibility.campaignName || 'Active Campaign'}
-                  </Text>
-                </View>
-              </View>
-              <Ionicons name="chevron-forward" size={16} color={pgTheme.colors.primary} />
-            </TouchableOpacity>
-          )}
+          <CampaignEntryNotice
+            entry={campaignEntry}
+            style={{ marginTop: 14 }}
+            onPress={() => navigation.navigate('PgRewards', { tab: 'entries' })}
+          />
 
           {/* Action Buttons */}
           <View style={styles.btnRow}>
@@ -248,7 +225,6 @@ const styles = StyleSheet.create({
   container: { flex: 1, justifyContent: 'center', alignItems: 'center' },
 
   loadingContent: { alignItems: 'center', gap: pgTheme.space.lg },
-  loadingText: { fontSize: pgTheme.type.title.fontSize, fontWeight: '600', color: C.textPri },
   loadingSubtext: { fontSize: pgTheme.type.body.fontSize, color: C.textSec, textAlign: 'center' },
 
   successContainer: { alignItems: 'center', marginTop: 20, marginBottom: pgTheme.space.xl, gap: pgTheme.space.sm },
@@ -261,7 +237,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginBottom: pgTheme.space.xs,
   },
-  checkmark: { fontSize: pgTheme.type.hero.fontSize, color: pgTheme.colors.success, fontWeight: '700' },
   successTitle: { fontSize: pgTheme.type.heading.fontSize, fontWeight: '700', color: C.textPri },
   successSubtitle: { fontSize: pgTheme.type.body.fontSize, color: C.textSec, textAlign: 'center' },
 
@@ -275,7 +250,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginBottom: pgTheme.space.xs,
   },
-  xmark: { fontSize: pgTheme.type.hero.fontSize, color: pgTheme.colors.danger, fontWeight: '700' },
   failedTitle: { fontSize: pgTheme.type.heading.fontSize, fontWeight: '700', color: C.textPri },
   failedSubtitle: { fontSize: pgTheme.type.body.fontSize, color: C.textSec, textAlign: 'center' },
 
@@ -297,11 +271,10 @@ const styles = StyleSheet.create({
 
   btnRow: { flexDirection: 'row', justifyContent: 'center', gap: 10 },
   primaryBtn: {
-    minHeight: pgTheme.layout.touchTarget,
+    minHeight: pgTheme.layout.buttonHeight,
     flex: 1,
     maxWidth: 160,
     backgroundColor: pgTheme.colors.cta,
-    paddingVertical: pgTheme.space.sm,
     borderRadius: pgTheme.radius.sm,
     justifyContent: 'center',
     alignItems: 'center',
@@ -309,13 +282,12 @@ const styles = StyleSheet.create({
   primaryBtnText: { color: pgTheme.colors.onCta, fontSize: pgTheme.type.body.fontSize, fontWeight: '600' },
 
   secondaryBtn: {
-    minHeight: pgTheme.layout.touchTarget,
+    minHeight: pgTheme.layout.buttonHeight,
     flex: 1,
     maxWidth: 160,
     backgroundColor: C.surface,
     borderWidth: 1,
     borderColor: C.border,
-    paddingVertical: pgTheme.space.sm,
     borderRadius: pgTheme.radius.sm,
     justifyContent: 'center',
     alignItems: 'center',

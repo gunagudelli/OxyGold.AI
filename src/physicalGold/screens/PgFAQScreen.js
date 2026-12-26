@@ -21,27 +21,31 @@ const FAQS = [
   },
   {
     question: "What is your delivery time?",
-    answer: "Orders are delivered within 2–3 business days by our trusted delivery partner.",
+    answer: "We deliver within 2-3 business days for metro cities and 3-5 business days for other locations. All shipments are fully insured.",
   },
   {
-    question: "Is there a delivery fee?",
-    answer: "The delivery fee, if any, is shown in your order summary at checkout before you pay.",
-  },
-  {
-    question: "Can I return my order or get a refund?",
-    answer: "No. Gold and silver are bought at the live market price, so all purchases are final — there are no returns or refunds once an order is placed.",
+    question: "Do you offer free shipping?",
+    answer: "Yes, we offer complimentary shipping on all orders above ₹50,000 and deliveries within a 3 km radius. For all other orders, shipping charges are calculated based on the delivery distance and displayed at checkout.",
   },
   {
     question: "How do I track my order?",
-    answer: "You can track your order from the \"My Orders\" section in the app. You will also receive updates via SMS and email.",
+    answer: "Once your order is shipped, you will receive a tracking number via email and SMS. You can use this to track your order on our website or the courier partner's website.",
   },
   {
     question: "What payment methods do you accept?",
-    answer: "We accept all major payment methods including credit/debit cards, UPI, net banking, and digital wallets. All transactions are secured with SSL encryption.",
+    answer: "All orders are prepaid only. We accept UPI, credit/debit cards, net banking, and OxyGold Wallet. Cash on Delivery (COD) is not available. All transactions are secured with SSL encryption.",
+  },
+  {
+    question: "Can I cancel my order or request a refund?",
+    answer: "All gold and silver purchases are final once confirmed. We do not offer order cancellations, refunds, or Cash on Delivery (COD).",
   },
   {
     question: "Can I customize jewellery?",
     answer: "Yes, we offer customization services. Please contact our customer support team with your requirements, and we'll help you create your perfect piece.",
+  },
+  {
+    question: "What if I receive a damaged product?",
+    answer: "If you receive a damaged or defective product, please contact us immediately with photos and an unboxing video. We will verify and arrange for an immediate replacement at no additional cost.",
   },
   {
     question: "How is the gold price calculated?",
@@ -50,10 +54,6 @@ const FAQS = [
   {
     question: "Do you provide certificates with jewellery?",
     answer: "Yes, all our products come with BIS hallmark certificates and detailed invoices. For diamond jewellery, we also provide diamond certificates.",
-  },
-  {
-    question: "Can I cancel my order?",
-    answer: "No. Once an order is placed, it cannot be cancelled. Please check your order details carefully before paying.",
   },
 ];
 
@@ -113,9 +113,9 @@ const PgFAQScreen = ({ navigation }) => {
           <Text style={styles.helpText}>
             Our customer support team is here to help you with any queries.
           </Text>
-          <Text style={styles.helpLine}><Text style={styles.helpLabel}>Email: </Text>support@askoxy.ai</Text>
+          <Text style={styles.helpLine}><Text style={styles.helpLabel}>Email: </Text>support@oxygold.ai</Text>
           <Text style={styles.helpLine}><Text style={styles.helpLabel}>Phone: </Text>+91 81432 71103</Text>
-          <Text style={styles.helpLine}><Text style={styles.helpLabel}>Hours: </Text>Monday - Saturday, 9:00 AM - 6:00 PM IST</Text>
+          <Text style={styles.helpLine}><Text style={styles.helpLabel}>Hours: </Text>Monday - Saturday, 9:30 AM - 7:30 PM IST</Text>
         </View>
       </ScrollView>
     </PgLayout>

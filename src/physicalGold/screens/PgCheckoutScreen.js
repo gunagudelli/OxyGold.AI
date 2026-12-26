@@ -21,7 +21,7 @@ import {
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { useSelector } from "react-redux";
-import { useFocusEffect } from "@react-navigation/native";
+import { useFocusEffect, useIsFocused } from "@react-navigation/native";
 import { selectUserId, selectAccessToken } from "../../store/authSlice";
 import CheckoutPaymentPanel from "../components/CheckoutPaymentPanel";
 import useCheckoutCoupons from "../hooks/useCheckoutCoupons";
@@ -37,17 +37,49 @@ import {
   getCart,
   getProductImages,
   getWalletBalance,
+  fetchWalletUtrDetails,
   saveUserConsent,
   fetchCampaignDetail,
+  fetchCampaignEligibleProducts,
+  fetchMyParticipation,
+  clearCartInflight,
 } from "../api/physicalGoldApi";
+import { analyzeCampaignCart, campaignCartProgress } from "../components/campaigns/campaignEntry";
+import {
+  confirmCampaignAvailability,
+  formatDateTime,
+  nextCampaignRefresh,
+  sameId,
+} from "../components/campaigns/campaignUi";
+import { ProgressFill } from "../components/campaigns/motion";
 import { resolveImageUrl } from "../utils/resolveImageUrl";
 import CouponsSheet from "../components/CouponsSheet";
 import BillDetailsCard from "../components/BillDetailsCard";
+import { PICKUP_CENTRE } from "../utils/pickupCentre";
+import { ONLINE_FEE_PERCENT, onlinePaymentFee } from "../utils/onlinePaymentFee";
 import { makingChargesPercent } from "../utils/makingCharges";
 import PgQtyStepper from "../components/PgQtyStepper";
 import { logger } from '../../utils/logger';
+import useAppActive from "../hooks/useAppActive";
+
+// Every eligible product of a campaign, read in normal-sized pages (the
+// endpoint rejects one oversized page). Read-only; capped at 20 pages.
+async function loadAllEligible(campaignId) {
+  const all = [];
+  for (let page = 0; page < 20; page += 1) {
+    const res = await fetchCampaignEligibleProducts(campaignId, page, 50);
+    const rows = Array.isArray(res?.content) ? res.content : [];
+    all.push(...rows);
+    if (res?.last !== false || rows.length === 0) break;
+  }
+  return all;
+}
 
 // ─── Design Tokens (mirrors PgCartScreen exactly) ────────────────────────────
+// Same delivery notice as the website checkout (fixed text there too).
+const DELIVERY_ETA = "10–14 days";
+const DELIVERY_PARTNER = "Sequel";
+
 const C = {
   bg: pgTheme.colors.bg,
   card: pgTheme.colors.bg,
@@ -79,17 +111,14 @@ const PAGE_BG = pgTheme.colors.background;
 const SECTION_GAP = pgTheme.colors.bgSubtle;
 const SAVE = pgTheme.colors.offer;
 
-// Cash on Delivery is offered from this payable amount (₹1,00,000) upward;
-// below it, online payment only — same rule as the ASKOXY.AI app.
-const COD_MIN_AMOUNT = 100000;
 
 // ─── Section Header (same as PgCartScreen) ───────────────────────────────────
 const toTitleCase = (text) =>
   String(text || "").toLowerCase().replace(/(^|\s|\()(\S)/g, (m, sep, ch) => sep + ch.toUpperCase());
 
-const SectionHeader = ({ title }) => (
+const SectionHeader = ({ title, sentence = false }) => (
   <View style={styles.sectionHeader}>
-    <Text accessibilityRole="header" style={styles.sectionTitle}>{toTitleCase(title)}</Text>
+    <Text accessibilityRole="header" style={styles.sectionTitle}>{sentence ? title : toTitleCase(title)}</Text>
   </View>
 );
 
@@ -101,6 +130,9 @@ const getCheckoutItemTotal = (item) => {
   const quantity = Number(item?.quantity);
   return price * (Number.isFinite(quantity) && quantity > 0 ? quantity : 1);
 };
+
+// Original price for the line (MRP × qty) — shown struck through, like the Cart.
+const getCheckoutItemMrpTotal = (item) => Number(item?.mrp || 0) * (Number(item?.quantity) || 1);
 
 // Display name only (never sent to the API): same clean title as the cards.
 const getCheckoutItemName = (item) =>
@@ -128,6 +160,12 @@ const getCheckoutItemDetails = (item) => {
 // ─── Main Component ───────────────────────────────────────────────────────────
 const PgCheckoutScreen = ({ navigation, route }) => {
   const userId = useSelector(selectUserId);
+  // Campaign re-checks run only while Checkout is on screen and the app is in
+  // front (not behind the payment screen or in the background).
+  const checkoutFocused = useIsFocused();
+  const appActive = useAppActive();
+  const campaignLive = checkoutFocused && appActive;
+  const eligibleAtRef = useRef({ id: null, at: 0 }); // eligible list: reloaded at most every 5 min
   const accessToken = useSelector(selectAccessToken);
   const { cartTotal: routeCartTotal, cartItems: routeCartItems, cartHandling: routeCartHandling, campaignId: routeCampaignId } = route?.params || {};
 
@@ -140,9 +178,12 @@ const PgCheckoutScreen = ({ navigation, route }) => {
   const [addresses, setAddresses] = useState([]);
   const hadAddressesRef = useRef(false);
   const [selectedAddressId, setSelectedAddressId] = useState(null);
+  // "DELIVERY" | "SELF_PICKUP" — how the customer receives the order (website checkout).
+  const [collectionType, setCollectionType] = useState("DELIVERY");
+  const pickup = collectionType === "SELF_PICKUP";
   const [showAllAddresses, setShowAllAddresses] = useState(false);
   const [deletingAddressId, setDeletingAddressId] = useState(null);
-  // Online payment (Cashfree) by default; Wallet and Cash on Delivery (from ₹1,00,000)
+  // Online payment (Cashfree) by default; Wallet as the other option (no COD, as on the website)
   // are also selectable.
   const [paymentMode, setPaymentMode] = useState("CASHFREE");
   const [walletBalance, setWalletBalance] = useState(null);
@@ -168,6 +209,80 @@ const PgCheckoutScreen = ({ navigation, route }) => {
     showCouponsSheet, setShowCouponsSheet, couponInput, setCouponInput, couponDiscount, bestCouponSaving,
     loadCoupons, handleApplyCoupon, handleRemoveCoupon,
   } = useCheckoutCoupons({ userId, cartTotal, cartSubtotal });
+
+  // ── Lucky draw checkout (website CartSlider campaign banner) ──
+  const campaignId = routeCampaignId ? Number(routeCampaignId) : null;
+  const [campaignDetail, setCampaignDetail] = useState(null);
+  const [campaignEligible, setCampaignEligible] = useState(null);
+  const [drawProgress, setDrawProgress] = useState(null);
+
+  // Load the campaign + its eligible variants, then this draw's verified progress.
+  // Re-checks at the next purchase-window boundary (at most every 30s).
+  useEffect(() => {
+    if (!campaignId) {
+      setCampaignDetail(null);
+      setCampaignEligible(null);
+      setDrawProgress(null);
+      return undefined;
+    }
+    if (!campaignLive) return undefined; // paused; refreshes again on return
+    let active = true;
+    let timer;
+    const refresh = async () => {
+      let delay = 30000;
+      const started = Date.now();
+      try {
+        const last = eligibleAtRef.current;
+        const eligibleStale = !sameId(last.id, campaignId) || Date.now() - last.at > 5 * 60 * 1000;
+        const [detail, eligibleRes] = await Promise.all([
+          fetchCampaignDetail(campaignId),
+          eligibleStale ? loadAllEligible(campaignId).catch(() => null) : Promise.resolve(null),
+        ]);
+        if (!active) return;
+        if (!detail || !sameId(detail.campaignId, campaignId)) throw new Error("Campaign mismatch");
+        const parsed = Date.parse(detail.serverTime);
+        const serverNow = Number.isFinite(parsed) ? parsed + Math.max(0, Date.now() - started) : Date.now();
+        setCampaignDetail(detail);
+        if (eligibleRes) {
+          eligibleAtRef.current = { id: campaignId, at: Date.now() };
+          setCampaignEligible(eligibleRes);
+        }
+        delay = nextCampaignRefresh(detail, serverNow);
+        const drawId = detail.currentDrawId;
+        // Same gate as the website cart (participationAvailability OPEN): the
+        // stricter campaignPurchaseOpen check hid valid progress. Display only.
+        if (!userId || !drawId || detail.participationAvailability !== "OPEN") {
+          setDrawProgress(null);
+        } else {
+          const part = await fetchMyParticipation(campaignId, drawId).catch(() => null);
+          if (!active) return;
+          setDrawProgress(part && sameId(part.campaignId, campaignId) && sameId(part.drawId, drawId) ? part : null);
+        }
+      } catch {
+        if (active) setDrawProgress(null);
+      } finally {
+        if (active) timer = setTimeout(refresh, delay);
+      }
+    };
+    refresh();
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [campaignId, userId, campaignLive]);
+
+  const campaignAnalysis = useMemo(
+    () => (campaignId && campaignEligible ? analyzeCampaignCart(cartItems, campaignEligible) : null),
+    [campaignId, campaignEligible, cartItems],
+  );
+  const campaignProgress = campaignAnalysis?.canCheckout
+    ? campaignCartProgress(drawProgress, campaignAnalysis.cartGrams)
+    : null;
+
+  // Leave the lucky draw flow and place a normal order instead.
+  const exitCampaignCheckout = useCallback(() => {
+    navigation.setParams({ campaignId: undefined });
+  }, [navigation]);
 
   const [cartItemImages, setCartItemImages] = useState({});
   const [cartUpdating, setCartUpdating] = useState({});
@@ -223,10 +338,15 @@ const PgCheckoutScreen = ({ navigation, route }) => {
   }, [loading, cartItems]);
 
   const payableAmount = Math.max(0, Number(cartTotal || 0) - couponDiscount);
-  const codAvailable = payableAmount >= COD_MIN_AMOUNT;
+  // OxyGold.ai (website) offers no Cash on Delivery: Online and Wallet only.
+  const codAvailable = false;
+  // Online payment carries the 2% fee (website checkout); wallet and COD don't.
+  // Lucky draw orders can be paid online or from the wallet too (website checkout).
+  const effectiveMode = paymentMode;
+  const onlineFee = onlinePaymentFee(payableAmount, effectiveMode);
+  const totalToPay = Math.round((payableAmount + onlineFee) * 100) / 100;
 
-  // If the payable amount drops below ₹1,00,000 (item removed, coupon
-  // applied), COD isn't allowed any more — fall back to online.
+  // COD is never offered: never leave it selected.
   useEffect(() => {
     if (!codAvailable && paymentMode === "COD") setPaymentMode("CASHFREE");
   }, [codAvailable, paymentMode]);
@@ -244,7 +364,8 @@ const PgCheckoutScreen = ({ navigation, route }) => {
   };
 
   const refreshCartAfterEdit = async () => {
-    applyCartData(await getCart(userId, selectedAddressId));
+    // Self-pickup: cart without an address, so no delivery fee.
+    applyCartData(await getCart(userId, pickup ? undefined : selectedAddressId));
   };
 
   const updateCheckoutItem = async (item, action) => {
@@ -255,11 +376,13 @@ const PgCheckoutScreen = ({ navigation, route }) => {
     try {
       if (action === "remove") {
         if (!item?.cartId) throw new Error("This cart item cannot be removed right now.");
+        clearCartInflight();
         await apiDelete(`${PHYSICAL_GOLD_BASE_URL}/cart/${item.cartId}`, { params: { userId } });
       } else if (action === "increment") {
         const productId = item?.productId ?? item?.product?.id;
         const variantId = item?.productVariantId ?? item?.variantId ?? item?.variant?.id;
         if (!productId || !variantId) throw new Error("Product details are missing. Please refresh the cart.");
+        clearCartInflight();
         await apiPost(`${PHYSICAL_GOLD_BASE_URL}/cart/AddItemToCart`, {
           userId,
           productId,
@@ -268,6 +391,7 @@ const PgCheckoutScreen = ({ navigation, route }) => {
         });
       } else {
         if (quantity <= 1) return;
+        clearCartInflight();
         await apiPost(`${PHYSICAL_GOLD_BASE_URL}/cart/decrementCartItems`, {
           userId,
           id: item.cartId,
@@ -302,16 +426,27 @@ const PgCheckoutScreen = ({ navigation, route }) => {
     }
     setLoading(true);
     try {
-      const [profileRes, addrRes, cartRes, walletRes] = await Promise.allSettled([
+      const [profileRes, addrRes, cartRes, walletRes, utrRes] = await Promise.allSettled([
         getUserProfile(userId),
         getUserAddresses(userId),
         getCart(userId),
         getWalletBalance(userId),
+        fetchWalletUtrDetails(userId),
       ]);
       if (!isActive()) return;
 
-      if (walletRes.status === "fulfilled") {
-        setWalletBalance(Number(walletRes.value?.balance ?? walletRes.value ?? 0));
+      // Same balance as the website checkout: the approved amount from the UTR
+      // details (transactionAmount), else the getWallet balance.
+      {
+        const raw = utrRes.status === "fulfilled"
+          ? utrRes.value?.transactionAmount ?? utrRes.value?.data?.transactionAmount
+          : undefined;
+        const approved = Number(raw);
+        if (raw !== undefined && raw !== null && Number.isFinite(approved)) {
+          setWalletBalance(Math.round(approved * 100) / 100);
+        } else if (walletRes.status === "fulfilled") {
+          setWalletBalance(Number(walletRes.value?.balance ?? walletRes.value ?? 0));
+        }
       }
 
       if (profileRes.status === "fulfilled") {
@@ -406,16 +541,18 @@ const PgCheckoutScreen = ({ navigation, route }) => {
   // Re-fetches the cart with the selected address's id so delivery fee/km
   // stay correct — runs once selectedAddressId is first known, and again
   // whenever the user picks a different saved address.
+  // Self-pickup re-fetches the cart without an address (the server drops the
+  // delivery fee); switching back to delivery re-reads it for the address.
   useEffect(() => {
-    if (!userId || !selectedAddressId) return;
+    if (!userId || (!pickup && !selectedAddressId)) return;
     let active = true;
-    getCart(userId, selectedAddressId)
+    getCart(userId, pickup ? undefined : selectedAddressId)
       .then((cart) => {
         if (active) applyCartData(cart);
       })
       .catch(() => {});
     return () => { active = false; };
-  }, [userId, selectedAddressId]);
+  }, [userId, selectedAddressId, pickup]);
 
   const handleDeleteAddress = async (addressId) => {
     Alert.alert(
@@ -473,7 +610,7 @@ const PgCheckoutScreen = ({ navigation, route }) => {
       );
       return;
     }
-    if (!selectedAddressId) {
+    if (!pickup && !selectedAddressId) {
       Alert.alert(
         "Add Delivery Address",
         "Please add a delivery address to continue.",
@@ -492,6 +629,17 @@ const PgCheckoutScreen = ({ navigation, route }) => {
         "Empty Cart",
         "Your cart is empty. Please add items to cart first.",
         [{ text: "OK", onPress: () => navigation.navigate("PgCart") }],
+      );
+      return;
+    }
+    if (campaignId && campaignAnalysis && !campaignAnalysis.canCheckout) {
+      Alert.alert(
+        "Not Eligible for Lucky Draw",
+        campaignAnalysis.blockingReason,
+        [
+          { text: "Cancel", style: "cancel" },
+          { text: "Continue as Standard Order", onPress: exitCampaignCheckout },
+        ],
       );
       return;
     }
@@ -522,7 +670,7 @@ const PgCheckoutScreen = ({ navigation, route }) => {
           : "Online Payment";
     Alert.alert(
       "Confirm Order",
-      `Are you sure you want to place this order?\n\nTotal Amount: ₹${Number(payableAmount || 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}${appliedCoupon ? `\nCoupon: ${appliedCoupon.couponCode} (-₹${couponDiscount.toLocaleString("en-IN")})` : ""}\nPayment: ${paymentLabel}`,
+      `Are you sure you want to place this order?\n\nTotal Amount: ₹${Number(totalToPay || 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}${onlineFee > 0 ? ` (incl. ${ONLINE_FEE_PERCENT}% online fee)` : ""}${appliedCoupon ? `\nCoupon: ${appliedCoupon.couponCode} (-₹${couponDiscount.toLocaleString("en-IN")})` : ""}\nPayment: ${paymentLabel}`,
       [
         { text: "Cancel", style: "cancel" },
         { text: "Confirm Order", onPress: () => processOrder() },
@@ -553,22 +701,22 @@ const PgCheckoutScreen = ({ navigation, route }) => {
     orderInFlightRef.current = true;
     setCheckoutLoading(true);
     try {
-      if (routeCampaignId) {
-        const campaignDetail = await fetchCampaignDetail(Number(routeCampaignId));
-        if (
-          !campaignDetail ||
-          campaignDetail.displayStatus !== "ACTIVE" ||
-          campaignDetail.participationAvailability !== "OPEN"
-        ) {
-          throw new Error("The campaign purchase window is closed. Please refresh the campaign.");
+      if (campaignId) {
+        // Re-check eligibility on the latest cart and the purchase window on the
+        // server clock right before creating the order (website checkout rules).
+        if (campaignEligible) {
+          const fresh = analyzeCampaignCart(cartItems, campaignEligible);
+          if (!fresh.canCheckout) throw new Error(fresh.blockingReason);
         }
+        await confirmCampaignAvailability(campaignId, fetchCampaignDetail);
       }
       const orderPayload = {
         userId: Number(userId),
-        addressId: Number(selectedAddressId),
-        notes: "Physical Gold Order",
+        collectionType,
+        ...(pickup ? {} : { addressId: Number(selectedAddressId) }),
+        notes: campaignId ? `Campaign Order (#${campaignId})` : "Physical Gold Order",
         paymentMode,
-        ...(routeCampaignId ? { campaignId: Number(routeCampaignId) } : {}),
+        ...(campaignId ? { campaignId } : {}),
         ...(appliedCoupon?.couponCode && { couponCode: appliedCoupon.couponCode }),
       };
       const orderRes = await createOrder(orderPayload);
@@ -667,6 +815,80 @@ const PgCheckoutScreen = ({ navigation, route }) => {
     () => makingChargesPercent(cartItems, cartMaking, getCheckoutItemTotal),
     [cartItems, cartMaking],
   );
+  function renderCampaignBanner() {
+    const blocked = campaignAnalysis && !campaignAnalysis.canCheckout;
+    const p = campaignProgress;
+    const grams = (n) => `${Number(Number(n || 0).toFixed(3))}g`;
+    // Entries closed (between draws): say so, with the next opening time if known.
+    const availability = campaignDetail?.participationAvailability;
+    const closed = Boolean(availability) && availability !== "OPEN";
+    const drawRow = (campaignDetail?.luckyDrawSchedule || []).find((r) => sameId(r.drawId, campaignDetail?.currentDrawId));
+    const opensAt = drawRow?.purchaseOpensAt && Date.parse(drawRow.purchaseOpensAt) > Date.now() ? drawRow.purchaseOpensAt : null;
+    const message = blocked
+      ? campaignAnalysis.blockingReason
+      : closed
+        ? `Lucky draw entries are closed right now${opensAt ? `. Next entries open ${formatDateTime(opensAt)}` : ""}. You can continue as a standard order.`
+      : !p
+        ? "Draw progress is not available yet. Only verified payments count."
+        : p.cumulative
+          ? `${grams(p.verified)} verified in this draw + ${grams(campaignAnalysis.cartGrams)} in your cart. You can buy in smaller orders before this draw closes.`
+          : "Only this order counts toward the minimum. Payment must be verified.";
+    const qualified = drawProgress?.eligibilityStatus === "QUALIFIED";
+    const meetsMin = p && p.remaining === 0;
+    return (
+      <View style={[styles.campaignCard, blocked && styles.campaignCardBlocked]}>
+        <View style={styles.campaignHead}>
+          <View style={[styles.campaignIcon, blocked && styles.campaignIconBlocked]}>
+            <Ionicons name={blocked ? "alert" : "ticket"} size={16} color={blocked ? C.warn : "#FFFFFF"} />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.campaignEyebrow}>LUCKY DRAW CHECKOUT</Text>
+            <Text style={styles.campaignName} numberOfLines={2}>
+              {campaignDetail?.campaignName || campaignDetail?.name || "Campaign order"}
+            </Text>
+          </View>
+        </View>
+        <Text style={styles.campaignText}>{message}</Text>
+
+        {p && !blocked ? (
+          <View style={{ gap: 6 }}>
+            <View style={styles.campaignProgressRow}>
+              <Text style={[styles.campaignProgressLabel, (meetsMin || qualified) && { color: C.green }]}>
+                {qualified ? "Already qualified for this draw" : meetsMin ? "Qualifies after payment verification" : `${grams(p.remaining)} more to qualify`}
+              </Text>
+              <Text style={styles.campaignProgressValue}>{grams(p.total)} / {grams(p.minimum)}</Text>
+            </View>
+            <View style={styles.campaignTrack}>
+              <ProgressFill
+                percent={(p.total / p.minimum) * 100}
+                style={{ borderRadius: 3, backgroundColor: meetsMin || qualified ? C.green : pgTheme.colors.brandGold }}
+              />
+            </View>
+          </View>
+        ) : null}
+
+        {campaignAnalysis?.ineligibleItems?.length ? (
+          <View style={styles.campaignIneligible}>
+            <Text style={styles.campaignIneligibleTitle}>
+              Delivered with this order · not counted for the draw
+            </Text>
+            {campaignAnalysis.ineligibleItems.map((item, i) => (
+              <View key={String(item?.cartId ?? item?.productVariantId ?? i)} style={styles.campaignIneligibleRow}>
+                <Text style={styles.campaignIneligibleName} numberOfLines={1}>{getCheckoutItemName(item)}</Text>
+              </View>
+            ))}
+          </View>
+        ) : null}
+
+        <View style={styles.campaignFooter}>
+          <TouchableOpacity accessibilityRole="button" onPress={exitCampaignCheckout} hitSlop={8}>
+            <Text style={styles.campaignExit}>Continue as Standard Order</Text>
+          </TouchableOpacity>
+        </View>
+      </View>
+    );
+  }
+
   if (loading) {
     return (
       <PgLayout title="Checkout" showBack onBack={() => navigation.goBack()} hideCart hideBottomBar>
@@ -699,7 +921,52 @@ const PgCheckoutScreen = ({ navigation, route }) => {
 
           {/* Order: Delivery Address → Your Items → Apply Coupon (right above
               the bill, so the saving shows at once) → Bill details. */}
-          {/* ── Delivery Address ── */}
+          {/* ── How to receive the order (website checkout) ── */}
+          <View style={styles.card}>
+            <SectionHeader title="How would you like to receive your order?" sentence />
+            <View style={styles.receiveRow} accessibilityRole="radiogroup">
+              {[
+                { key: "DELIVERY", label: "Home Delivery", icon: "car-outline" },
+                { key: "SELF_PICKUP", label: "Self-Pickup", icon: "location-outline" },
+              ].map((opt) => {
+                const on = collectionType === opt.key;
+                return (
+                  <TouchableOpacity
+                    key={opt.key}
+                    accessibilityRole="radio"
+                    accessibilityState={{ checked: on }}
+                    style={[styles.receiveBtn, on && styles.receiveBtnOn]}
+                    onPress={() => setCollectionType(opt.key)}
+                    activeOpacity={0.8}
+                  >
+                    <Ionicons name={opt.icon} size={16} color={on ? C.gold : C.navyLight} />
+                    <Text style={[styles.receiveText, on && styles.receiveTextOn]}>{opt.label}</Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+          </View>
+
+          {pickup ? (
+            <View style={styles.card}>
+              <SectionHeader title="PICKUP LOCATION" />
+              <View style={styles.pickupBox}>
+                <Ionicons name="location" size={18} color={C.gold} style={styles.pickupIcon} />
+                <View style={styles.pickupCopy}>
+                  <Text style={styles.pickupName}>{PICKUP_CENTRE.name}</Text>
+                  <Text style={styles.pickupAddress} selectable>{PICKUP_CENTRE.address}</Text>
+                  <View style={styles.pickupTiming}>
+                    <Ionicons name="time-outline" size={12} color={C.gold} />
+                    <Text style={styles.pickupTimingText}>{PICKUP_CENTRE.timing}</Text>
+                  </View>
+                </View>
+              </View>
+              <Text style={styles.pickupNote}>
+                No delivery fee for self-pickup. We'll message you when your order is ready to collect.
+              </Text>
+            </View>
+          ) : (
+          /* ── Delivery Address ── */
           <View style={styles.card}>
             <View style={styles.cardHeaderRow}>
               <SectionHeader title="DELIVERY ADDRESS" />
@@ -713,6 +980,33 @@ const PgCheckoutScreen = ({ navigation, route }) => {
                 <Text style={styles.manageText}>Manage</Text>
                 <Ionicons name="chevron-forward" size={14} color={C.navyMid} />
               </TouchableOpacity>
+            </View>
+
+            {/* Delivery time + partner, as on the website */}
+            <View style={styles.deliveryInfo}>
+              <View style={styles.infoRow} accessible accessibilityLabel={`Delivery will take ${DELIVERY_ETA}`}>
+                <View style={styles.infoIcon}>
+                  <Ionicons name="time-outline" size={18} color={pgTheme.colors.goldInk} />
+                </View>
+                <Text style={styles.infoText}>
+                  Delivery in <Text style={styles.infoStrong}>{DELIVERY_ETA}</Text>
+                </Text>
+              </View>
+              <View style={styles.infoDivider} />
+              <View style={styles.infoRow} accessible accessibilityLabel={`Delivered by our partner ${DELIVERY_PARTNER}, fully insured from pickup to your door`}>
+                <View style={styles.infoIcon}>
+                  <Ionicons name="car-outline" size={18} color={pgTheme.colors.goldInk} />
+                </View>
+                <View style={styles.infoCopy}>
+                  <Text style={styles.infoText}>
+                    Delivered by our partner <Text style={styles.infoStrong}>{DELIVERY_PARTNER}</Text>
+                  </Text>
+                  <View style={styles.partnerInsured}>
+                    <Ionicons name="shield-checkmark-outline" size={12} color={pgTheme.colors.success} />
+                    <Text style={styles.partnerInsuredText}>Fully insured from pickup to your door</Text>
+                  </View>
+                </View>
+              </View>
             </View>
 
             {addresses.length === 0 ? (
@@ -773,6 +1067,19 @@ const PgCheckoutScreen = ({ navigation, route }) => {
                         <Text style={styles.addrLine}>
                           {line}
                         </Text>
+                        {!(addr.latitude && addr.longitude) ? (
+                          <TouchableOpacity
+                            accessibilityRole="button"
+                            style={styles.locMissing}
+                            onPress={() => navigation.navigate("PgAddress", { userId, returnTo: "PgCheckout" })}
+                            hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+                          >
+                            <Ionicons name="warning-outline" size={13} color={pgTheme.colors.warning} />
+                            <Text style={styles.locMissingText}>
+                              Location missing — <Text style={styles.locMissingLink}>edit address</Text>
+                            </Text>
+                          </TouchableOpacity>
+                        ) : null}
                       </View>
                     </TouchableOpacity>
                   );
@@ -798,6 +1105,9 @@ const PgCheckoutScreen = ({ navigation, route }) => {
               </View>
             )}
           </View>
+          )}
+
+          {campaignId ? renderCampaignBanner() : null}
 
           {cartItems?.length > 0 && (
             <View style={styles.card}>
@@ -838,9 +1148,22 @@ const PgCheckoutScreen = ({ navigation, route }) => {
                                 : updateCheckoutItem(item, "decrement")
                             }
                           />
-                          <Text style={styles.checkoutProductPrice}>
-                            ₹{getCheckoutItemTotal(item).toLocaleString("en-IN")}
-                          </Text>
+                          {(() => {
+                            const lineTotal = getCheckoutItemTotal(item);
+                            const mrpTotal = getCheckoutItemMrpTotal(item);
+                            const offer = mrpTotal > lineTotal;
+                            return (
+                              <View style={styles.checkoutPriceCol}>
+                                <Text style={styles.checkoutProductPrice}>₹{lineTotal.toLocaleString("en-IN")}</Text>
+                                {offer && (
+                                  <View style={styles.checkoutOfferRow}>
+                                    <Text style={styles.checkoutOfferStrike}>₹{mrpTotal.toLocaleString("en-IN")}</Text>
+                                    <Text style={styles.checkoutOfferPct}>{Math.round(((mrpTotal - lineTotal) / mrpTotal) * 100)}% OFF</Text>
+                                  </View>
+                                )}
+                              </View>
+                            );
+                          })()}
                         </View>
                       </View>
                     </View>
@@ -943,26 +1266,30 @@ const PgCheckoutScreen = ({ navigation, route }) => {
               handling={cartHandling}
               gst={cartGst}
               discount={cartDiscount}
-              deliveryFee={deliveryFee}
+              deliveryFee={pickup ? 0 : deliveryFee}
+              selfPickup={pickup}
               deliveryDistanceKm={deliveryDistanceKm}
               ratePerKm={ratePerKm}
               couponCode={appliedCoupon?.couponCode}
               couponDiscount={couponDiscount}
-              total={payableAmount}
+              onlineFee={onlineFee}
+              onlineFeePercent={ONLINE_FEE_PERCENT}
+              total={totalToPay}
             />
           </View>
         </ScrollView>
 
         <CheckoutPaymentPanel
-          codAvailable={codAvailable}
+          codAvailable={codAvailable && !campaignId}
           paymentMode={paymentMode}
           setPaymentMode={setPaymentMode}
-          payableAmount={payableAmount}
+          payableAmount={totalToPay}
+          onlineFeeIncluded={onlineFee > 0}
           walletBalance={walletBalance}
           couponCode={appliedCoupon?.couponCode}
           couponDiscount={couponDiscount}
           checkoutLoading={checkoutLoading}
-          disabled={checkoutLoading || !selectedAddressId || !profileComplete || Object.values(cartUpdating).some(Boolean)}
+          disabled={checkoutLoading || (!pickup && !selectedAddressId) || !profileComplete || Object.values(cartUpdating).some(Boolean)}
           onPay={handlePay}
         />
       </View>
@@ -970,7 +1297,7 @@ const PgCheckoutScreen = ({ navigation, route }) => {
       <Modal visible={consentModalVisible} transparent animationType="fade" onRequestClose={() => setConsentModalVisible(false)}>
         <View style={{ flex: 1, backgroundColor: pgTheme.colors.overlay, justifyContent: "center", padding: pgTheme.space.lg }}>
           <View style={{ backgroundColor: pgTheme.colors.bg, borderRadius: pgTheme.radius.lg, padding: pgTheme.space.lg, gap: 12 }}>
-            <Text style={{ fontSize: 17, fontWeight: "700", color: pgTheme.colors.text }}>Communication Preferences (Optional)</Text>
+            <Text style={{ ...pgTheme.type.cardTitle }}>Communication Preferences (Optional)</Text>
             <Text style={{ fontSize: 13, color: pgTheme.colors.textMuted }}>
               Choose how you'd like to receive order updates and receipts, or skip to continue.
             </Text>
@@ -990,28 +1317,28 @@ const PgCheckoutScreen = ({ navigation, route }) => {
             </TouchableOpacity>
             <View style={{ gap: 8, marginTop: 6 }}>
               <TouchableOpacity
-                style={{ paddingVertical: 11, borderRadius: pgTheme.radius.md, backgroundColor: pgTheme.colors.primary, alignItems: "center" }}
+                style={{ minHeight: pgTheme.layout.buttonHeight, justifyContent: "center", borderRadius: pgTheme.radius.md, backgroundColor: pgTheme.colors.buyNowBg, alignItems: "center" }}
                 onPress={handleSaveConsent}
                 disabled={savingConsent}
               >
                 {savingConsent ? (
                   <ActivityIndicator size="small" color={pgTheme.colors.onPrimary} />
                 ) : (
-                  <Text style={{ color: pgTheme.colors.onPrimary, fontWeight: "700" }}>Save & Continue</Text>
+                  <Text style={{ color: pgTheme.colors.onPrimary, fontWeight: "600" }}>Save & Continue</Text>
                 )}
               </TouchableOpacity>
               <View style={{ flexDirection: "row", gap: 10 }}>
                 <TouchableOpacity
-                  style={{ flex: 1, paddingVertical: 10, borderRadius: pgTheme.radius.md, borderWidth: 1, borderColor: pgTheme.colors.border, alignItems: "center" }}
+                  style={{ flex: 1, minHeight: pgTheme.layout.buttonHeightSm, justifyContent: "center", borderRadius: pgTheme.radius.md, borderWidth: 1, borderColor: pgTheme.colors.border, alignItems: "center" }}
                   onPress={() => setConsentModalVisible(false)}
                 >
                   <Text style={{ color: pgTheme.colors.textMuted, fontWeight: "600" }}>Cancel</Text>
                 </TouchableOpacity>
                 <TouchableOpacity
-                  style={{ flex: 1, paddingVertical: 10, borderRadius: pgTheme.radius.md, borderWidth: 1, borderColor: pgTheme.colors.primaryBorder, backgroundColor: pgTheme.colors.primaryTint, alignItems: "center" }}
+                  style={{ flex: 1, minHeight: pgTheme.layout.buttonHeightSm, justifyContent: "center", borderRadius: pgTheme.radius.md, borderWidth: 1, borderColor: pgTheme.colors.primaryBorder, backgroundColor: pgTheme.colors.primaryTint, alignItems: "center" }}
                   onPress={handleSkipConsent}
                 >
-                  <Text style={{ color: pgTheme.colors.primary, fontWeight: "700" }}>Skip & Continue</Text>
+                  <Text style={{ color: pgTheme.colors.primary, fontWeight: "600" }}>Skip & Continue</Text>
                 </TouchableOpacity>
               </View>
             </View>
@@ -1040,6 +1367,33 @@ const PgCheckoutScreen = ({ navigation, route }) => {
 
 // ─── Styles ───────────────────────────────────────────────────────────────────
 const styles = StyleSheet.create({
+  campaignCard: {
+    marginHorizontal: pgTheme.layout.gutter,
+    marginBottom: pgTheme.space.md,
+    padding: 14,
+    gap: 10,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: pgTheme.colors.ivoryBorder,
+    backgroundColor: pgTheme.colors.ivory,
+  },
+  campaignCardBlocked: { borderColor: C.warn, backgroundColor: C.warnBg },
+  campaignHead: { flexDirection: "row", alignItems: "center", gap: 10 },
+  campaignIcon: { width: 32, height: 32, borderRadius: 16, backgroundColor: pgTheme.colors.brandGold, alignItems: "center", justifyContent: "center" },
+  campaignIconBlocked: { backgroundColor: pgTheme.colors.bg },
+  campaignEyebrow: { fontSize: 11, fontWeight: "600", letterSpacing: 0.8, color: pgTheme.colors.goldInk },
+  campaignName: { fontSize: 14, fontWeight: "600", color: C.navy },
+  campaignText: { fontSize: 12, lineHeight: 17, color: C.navyMid },
+  campaignProgressRow: { flexDirection: "row", justifyContent: "space-between", gap: 8 },
+  campaignProgressLabel: { flex: 1, fontSize: 11, fontWeight: "600", color: pgTheme.colors.goldInk },
+  campaignProgressValue: { fontSize: 11, fontWeight: "600", color: C.navyMid },
+  campaignTrack: { height: 6, borderRadius: 3, backgroundColor: pgTheme.colors.pillBg, overflow: "hidden" },
+  campaignIneligible: { gap: 6, paddingTop: 10, borderTopWidth: 1, borderTopColor: pgTheme.colors.ivoryBorder },
+  campaignIneligibleTitle: { fontSize: 11, fontWeight: "600", color: C.navyMid },
+  campaignIneligibleRow: { flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 2 },
+  campaignIneligibleName: { flex: 1, fontSize: 12, color: C.navyLight },
+  campaignFooter: { flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: 6, paddingTop: 10, borderTopWidth: 1, borderTopColor: pgTheme.colors.ivoryBorder },
+  campaignExit: { fontSize: 12, fontWeight: "600", color: pgTheme.colors.goldInk, textDecorationLine: "underline" },
   root: { flex: 1, backgroundColor: PAGE_BG },
   scrollContent: { paddingTop: pgTheme.space.lg, paddingBottom: pgTheme.space.lg },
 
@@ -1047,11 +1401,7 @@ const styles = StyleSheet.create({
   sectionHeader: {
     marginBottom: pgTheme.space.sm,
   },
-  sectionTitle: {
-    fontSize: pgTheme.type.title.fontSize,
-    fontWeight: "700",
-    color: C.navy,
-  },
+  sectionTitle: { ...pgTheme.type.cardTitle },
 
   // ── Cards ──
   card: {
@@ -1063,11 +1413,7 @@ const styles = StyleSheet.create({
     borderRadius: pgTheme.radius.lg,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: pgTheme.colors.divider,
-    shadowColor: pgTheme.colors.shadow,
-    shadowOpacity: 0.11,
-    shadowRadius: 5,
-    shadowOffset: { width: 0, height: 2 },
-    elevation: 2,
+    ...pgTheme.shadow.card,
   },
   cardHeaderRow: {
     flexDirection: "row",
@@ -1091,7 +1437,7 @@ const styles = StyleSheet.create({
     marginHorizontal: pgTheme.layout.gutter,
     marginBottom: pgTheme.space.md,
     padding: 14,
-    borderRadius: 14,
+    borderRadius: 12,
     borderWidth: 1,
     borderColor: C.warnBorder,
   },
@@ -1102,9 +1448,6 @@ const styles = StyleSheet.create({
     fontWeight: "600",
     lineHeight: 18,
   },
-
-  // ── Address ──
-  addressList: { gap: 0 },
   itemDivider: { height: StyleSheet.hairlineWidth, backgroundColor: C.divider },
 
   // ── Item rows — same look as the Cart's item rows ──
@@ -1121,7 +1464,7 @@ const styles = StyleSheet.create({
   },
   checkoutProductImage: { position: "absolute", top: 4, right: 4, bottom: 4, left: 4 },
   checkoutProductInfo: { flex: 1, minWidth: 0, gap: pgTheme.space.xs },
-  checkoutProductName: { fontSize: pgTheme.type.body.fontSize, lineHeight: 19, fontWeight: "700", color: C.navy },
+  checkoutProductName: { fontSize: pgTheme.type.body.fontSize, lineHeight: 19, fontWeight: "600", color: C.navy },
   checkoutProductDetails: { fontSize: pgTheme.type.caption.fontSize, color: C.navyLight },
   checkoutQtyPriceRow: {
     flexDirection: "row",
@@ -1130,29 +1473,11 @@ const styles = StyleSheet.create({
     columnGap: pgTheme.space.sm,
     rowGap: pgTheme.space.xs,
   },
-  checkoutProductQuantity: { fontSize: pgTheme.type.label.fontSize, fontWeight: "500", color: C.navy, minWidth: 18, textAlign: "center" },
-  checkoutProductPrice: { flexGrow: 1, maxWidth: "100%", textAlign: "right", fontSize: pgTheme.type.title.fontSize, fontWeight: "700", fontVariant: ["tabular-nums"], color: C.navy },
-  checkoutProductActions: { flexDirection: "row", alignItems: "center", gap: 10 },
-  quantityAction: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: C.border,
-    backgroundColor: pgTheme.colors.bg,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  quantityActionOff: { backgroundColor: pgTheme.colors.bgSubtle },
-  quantityActionText: { fontSize: pgTheme.type.title.fontSize, fontWeight: "500", color: C.navy, lineHeight: 18 },
-  removeProductAction: {
-    width: 28,
-    height: 28,
-    borderRadius: pgTheme.radius.sm,
-    backgroundColor: pgTheme.colors.dangerTint,
-    alignItems: "center",
-    justifyContent: "center",
-  },
+  checkoutPriceCol: { flexGrow: 1, flexShrink: 1, alignItems: "flex-end" },
+  checkoutOfferRow: { flexDirection: "row", flexWrap: "wrap", justifyContent: "flex-end", alignItems: "center", gap: 5, marginTop: 2 },
+  checkoutOfferStrike: { fontSize: pgTheme.type.caption.fontSize, fontWeight: "500", color: pgTheme.colors.textMuted, textDecorationLine: "line-through" },
+  checkoutOfferPct: { fontSize: pgTheme.type.caption.fontSize, fontWeight: "600", color: pgTheme.colors.success },
+  checkoutProductPrice: { textAlign: "right", fontSize: pgTheme.type.title.fontSize, fontWeight: "700", fontVariant: ["tabular-nums"], color: C.navy },
 
   emptyAddressBox: {
     flexDirection: "row",
@@ -1175,59 +1500,64 @@ const styles = StyleSheet.create({
   },
   emptyAddressText: { fontSize: pgTheme.type.body.fontSize, color: C.navyMid, fontWeight: "500" },
 
-  addressCard: {
+  receiveRow: { flexDirection: "row", gap: 8, marginTop: 4 },
+  receiveBtn: {
+    flex: 1,
     flexDirection: "row",
-    gap: pgTheme.space.md,
-    paddingVertical: pgTheme.space.xs,
-  },
-  addressCardSelected: {},
-
-  addrIconBox: {
-    width: 36,
-    height: 36,
-    borderRadius: 10,
-    backgroundColor: C.surfaceAlt,
+    alignItems: "center",
     justifyContent: "center",
+    gap: 6,
+    paddingVertical: 11,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: pgTheme.colors.border,
+    backgroundColor: pgTheme.colors.bg,
+  },
+  receiveBtnOn: { borderColor: pgTheme.colors.goldAccent, backgroundColor: pgTheme.colors.primaryTint },
+  receiveText: { fontSize: 13, fontWeight: "600", color: pgTheme.colors.text },
+  receiveTextOn: { color: pgTheme.colors.goldInk, fontWeight: "600" },
+  pickupBox: {
+    flexDirection: "row",
+    gap: 10,
+    marginTop: 4,
+    padding: 14,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: pgTheme.colors.ivoryBorder,
+    backgroundColor: pgTheme.colors.ivory,
+  },
+  pickupIcon: { marginTop: 1 },
+  pickupCopy: { flex: 1, minWidth: 0 },
+  pickupName: { fontSize: 14, fontWeight: "600", color: pgTheme.colors.text },
+  pickupAddress: { marginTop: 3, fontSize: 13, lineHeight: 18, color: pgTheme.colors.textSecondary },
+  pickupTiming: {
+    flexDirection: "row",
     alignItems: "center",
     alignSelf: "flex-start",
+    gap: 5,
+    marginTop: 8,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 999,
+    backgroundColor: "rgba(139,105,20,0.10)",
   },
-  addrIconBoxSelected: { backgroundColor: C.gold },
-
-  addrTopRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    marginBottom: 5,
+  pickupTimingText: { flexShrink: 1, fontSize: 11, fontWeight: "600", color: pgTheme.colors.goldInk },
+  pickupNote: { marginTop: 10, fontSize: 12, lineHeight: 16, color: pgTheme.colors.textMuted },
+  deliveryInfo: {
+    marginTop: 2, marginBottom: 12, paddingHorizontal: 12, paddingVertical: 10,
+    borderRadius: 12, borderWidth: 1, borderColor: pgTheme.colors.ivoryBorder,
   },
-  addrTypeChip: {
-    backgroundColor: C.goldDim,
-    borderRadius: 6,
-    paddingHorizontal: pgTheme.space.sm,
-    paddingVertical: 3,
-    borderWidth: 1,
-    borderColor: C.goldDimBorder,
-  },
-  addrTypeText: {
-    fontSize: pgTheme.type.caption.fontSize,
-    fontWeight: "600",
-    color: C.navyMid,
-    letterSpacing: 0.8,
-  },
-  addrMainText: {
-    fontSize: pgTheme.type.body.fontSize,
-    fontWeight: "600",
-    color: C.navy,
-    lineHeight: 18,
-    marginBottom: 3,
-  },
-  addrSubText: { fontSize: pgTheme.type.caption.fontSize, color: C.navyLight, marginBottom: 3 },
-  addrPinText: {
-    fontSize: pgTheme.type.caption.fontSize,
-    fontWeight: "600",
-    color: C.navyLight,
-    textTransform: "uppercase",
-    letterSpacing: 0.5,
-  },
+  infoDivider: { height: StyleSheet.hairlineWidth, backgroundColor: pgTheme.colors.divider, marginVertical: 9, marginLeft: 40 },
+  infoRow: { flexDirection: "row", alignItems: "flex-start", gap: pgTheme.space.sm },
+  infoIcon: { width: 28, height: 20, alignItems: "center", justifyContent: "center" },
+  infoCopy: { flex: 1, minWidth: 0, gap: 2 },
+  infoText: { flexShrink: 1, fontSize: pgTheme.type.body.fontSize, lineHeight: 20, color: pgTheme.colors.textMuted },
+  infoStrong: { fontWeight: "700", color: pgTheme.colors.checkoutCta },
+  partnerInsured: { flexDirection: "row", alignItems: "center", gap: 4 },
+  partnerInsuredText: { fontSize: 12, fontWeight: "500", color: pgTheme.colors.success },
+  locMissing: { flexDirection: "row", alignItems: "center", gap: 4, marginTop: 4, alignSelf: "flex-start" },
+  locMissingText: { fontSize: 12, color: pgTheme.colors.warning },
+  locMissingLink: { fontWeight: "600", color: pgTheme.colors.goldInk, textDecorationLine: "underline" },
 
   // ── Coupons & Offers (flat, inline input) ──
   couponHeaderRow: {
@@ -1236,15 +1566,13 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     marginBottom: pgTheme.space.sm,
   },
-  couponTitleRow: { flexDirection: "row", alignItems: "center", gap: 6 },
   couponTitle: { fontSize: pgTheme.type.label.fontSize, fontWeight: "600", color: C.navy },
   // Compact delivery address
   addrRow: { flexDirection: "row", alignItems: "flex-start", gap: pgTheme.space.sm, padding: pgTheme.space.sm, borderRadius: pgTheme.radius.md },
   addrRowSelected: { backgroundColor: pgTheme.colors.primaryTint },
   addressIcon: { width: 32, height: 32, borderRadius: 16, backgroundColor: pgTheme.colors.bgSubtle, alignItems: "center", justifyContent: "center" },
-  addrType: { fontSize: pgTheme.type.body.fontSize, fontWeight: "700", color: pgTheme.colors.text },
+  addrType: { fontSize: pgTheme.type.body.fontSize, fontWeight: "600", color: pgTheme.colors.text },
   addrLine: { fontSize: pgTheme.type.body.fontSize, color: pgTheme.colors.text, lineHeight: 18, marginTop: 1 },
-  addrPin: { fontSize: pgTheme.type.caption.fontSize, color: C.navyLight, marginTop: 2 },
   changeAddrBtn: { flexDirection: "row", alignItems: "center", alignSelf: "flex-start", gap: pgTheme.space.xs, minHeight: 40, paddingHorizontal: pgTheme.space.sm },
   changeAddrText: { fontSize: pgTheme.type.small.fontSize, fontWeight: "600", color: C.gold },
   couponViewAll: { fontSize: pgTheme.type.body.fontSize, fontWeight: "600", color: C.gold },
@@ -1254,7 +1582,7 @@ const styles = StyleSheet.create({
     height: 40,
     borderWidth: 1,
     borderColor: pgTheme.colors.border,
-    borderRadius: 9,
+    borderRadius: 10,
     paddingHorizontal: pgTheme.space.md,
     paddingVertical: 0,
     fontSize: pgTheme.type.body.fontSize,
@@ -1266,8 +1594,8 @@ const styles = StyleSheet.create({
     height: 40,
     minWidth: 76,
     paddingHorizontal: pgTheme.space.lg,
-    borderRadius: 9,
-    backgroundColor: pgTheme.colors.checkoutCta,
+    borderRadius: 10,
+    backgroundColor: pgTheme.colors.buyNowBg,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -1280,93 +1608,12 @@ const styles = StyleSheet.create({
   couponRemove: { fontSize: pgTheme.type.body.fontSize, fontWeight: "600", color: pgTheme.colors.danger },
   couponErrorText: { fontSize: pgTheme.type.small.fontSize, color: C.red, fontWeight: "500", marginTop: pgTheme.space.sm },
 
-  // Delete Address Button
-  deleteAddrBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 10,
-    backgroundColor: C.redBg,
-    borderWidth: 1,
-    borderColor: C.redBorder,
-    justifyContent: "center",
-    alignItems: "center",
-    marginLeft: pgTheme.space.sm,
-  },
-
-  // Show More Button
-  showMoreBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 6,
-    paddingVertical: pgTheme.space.md,
-    marginTop: pgTheme.space.sm,
-    borderRadius: 10,
-    backgroundColor: C.goldDim,
-    borderWidth: 1,
-    borderColor: C.goldDimBorder,
-  },
-  showMoreText: {
-    fontSize: pgTheme.type.small.fontSize,
-    fontWeight: "600",
-    color: C.navy,
-  },
-
   billWrap: { paddingTop: 0, paddingBottom: 6 },
   billCard: {
     marginHorizontal: pgTheme.layout.gutter,
     borderWidth: StyleSheet.hairlineWidth,
-    shadowColor: pgTheme.colors.shadow,
-    shadowOpacity: 0.11,
-    shadowRadius: 5,
-    shadowOffset: { width: 0, height: 2 },
-    elevation: 2,
+    ...pgTheme.shadow.card,
   },
-
-  // ── Summary Card (matches PgCartScreen summaryCard) ──
-  summaryCard: {
-    backgroundColor: C.card,
-    paddingHorizontal: pgTheme.space.lg,
-    paddingVertical: 14,
-  },
-  specRow: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    paddingVertical: 6,
-  },
-  // Rows are spaced instead of ruled — one line per row looked cramped.
-  specDivider: { height: 0 },
-  specLabel: { fontSize: pgTheme.type.label.fontSize, color: C.navyMid },
-  specValue: { fontSize: pgTheme.type.label.fontSize, fontWeight: "500", color: C.navy },
-  specFree: { fontSize: pgTheme.type.label.fontSize, fontWeight: "600", color: SAVE },
-  discountLabelRow: { flexDirection: "row", alignItems: "center", gap: pgTheme.space.xs },
-  discountText: { fontSize: pgTheme.type.label.fontSize, fontWeight: "500", color: SAVE },
-  strikeValue: { fontSize: pgTheme.type.small.fontSize, color: C.navyLight, textDecorationLine: "line-through" },
-  deliveryRateNote: { fontSize: pgTheme.type.caption.fontSize, color: C.navyLight, textAlign: "right", marginTop: -3, marginBottom: 6 },
-  grandTotalRow: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    marginTop: 10,
-    paddingTop: 14,
-    borderTopWidth: 1,
-    borderTopColor: C.divider,
-    borderStyle: "dashed",
-  },
-  grandTotalLabel: { fontSize: pgTheme.type.price.fontSize, fontWeight: "700", color: C.navy },
-  grandTotalValue: { fontSize: pgTheme.type.priceLarge.fontSize, fontWeight: "700", color: C.navy },
-  savingsBanner: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: pgTheme.space.sm,
-    marginTop: 14,
-    paddingHorizontal: pgTheme.space.md,
-    paddingVertical: 10,
-    borderRadius: 10,
-    backgroundColor: pgTheme.colors.primaryTint,
-  },
-  savingsText: { flex: 1, fontSize: pgTheme.type.body.fontSize, fontWeight: "600", color: SAVE },
 
   // ── Bottom panel ──
 });

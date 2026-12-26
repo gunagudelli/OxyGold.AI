@@ -374,8 +374,8 @@ const s = StyleSheet.create({
   },
   ctaInline: {
     backgroundColor: C.emerald,
-    borderRadius: pgTheme.radius.md,
-    height: 50,
+    borderRadius: 10,
+    height: 46,
     paddingHorizontal: 20,
     alignItems: "center",
     justifyContent: "center",
@@ -384,15 +384,6 @@ const s = StyleSheet.create({
   lightCta: { backgroundColor: pgTheme.colors.offerBg },
   lightCtaInk: { color: pgTheme.colors.goldInk },
   errorText: { color: C.error, fontSize: pgTheme.type.small.fontSize, marginTop: 10 },
-  cta: {
-    backgroundColor: pgTheme.colors.buyNowBg,
-    borderRadius: pgTheme.radius.md,
-    height: 50,
-    alignItems: "center",
-    justifyContent: "center",
-    marginTop: 20,
-  },
-  ctaText: { color: pgTheme.colors.buyNowInk, fontSize: pgTheme.type.price.fontSize, fontWeight: "600" },
   changeNumberBtn: { alignSelf: "center", marginTop: 14 },
   changeNumberText: { color: C.emerald, fontSize: pgTheme.type.body.fontSize, fontWeight: "500" },
 });

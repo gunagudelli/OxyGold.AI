@@ -1,162 +1,429 @@
-import React, { useEffect, useRef, useState } from "react";
-import { Animated, Easing, Image, StyleSheet, Text, TouchableOpacity, View } from "react-native";
-import { Ionicons } from "@expo/vector-icons";
+  import React, { memo, useCallback, useEffect, useRef, useState } from "react";
+  import {
+    FlatList,
+    Image as RNImage,
+    StyleSheet,
+    Text,
+    TouchableOpacity,
+    View,
+    useWindowDimensions,
+  } from "react-native";
+  import { requireOptionalNativeModule } from "expo";
+  import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
-import { resolveImageUrl } from "../utils/resolveImageUrl";
-import * as pgTheme from "../theme";
+  import { resolveImageUrl } from "../utils/resolveImageUrl";
+  import * as pgTheme from "../theme";
+  import { campaignCustomerStage } from "./campaigns/campaignUi";
 
-function formatCountdown(targetIso) {
-  if (!targetIso) return null;
-  const diff = Date.parse(targetIso) - Date.now();
-  if (!Number.isFinite(diff) || diff <= 0) return null;
-  const totalSec = Math.floor(diff / 1000);
-  const d = Math.floor(totalSec / 86400);
-  const h = Math.floor((totalSec % 86400) / 3600);
-  const m = Math.floor((totalSec % 3600) / 60);
-  const s = totalSec % 60;
-  if (d > 0) return `${d}d ${String(h).padStart(2, "0")}h ${String(m).padStart(2, "0")}m`;
-  return `${String(h).padStart(2, "0")}h ${String(m).padStart(2, "0")}m ${String(s).padStart(2, "0")}s`;
+  // expo-image (cached, no flicker) when the installed native build includes it;
+  // otherwise React Native's Image. Requiring expo-image without its native
+  // module crashes the app, so it is only loaded after this check.
+  const ExpoImage = requireOptionalNativeModule("ExpoImage")
+    ? require("expo-image").Image
+    : null;
+
+  // Natural width/height ratio per banner URL (raw), so portrait banners get the
+// compact layout and a re-render never jumps.
+const ratioCache = new Map();
+const landscapeRatio = (r) => Math.min(2.2, Math.max(1.6, r));
+const isPortrait = (r) => Number.isFinite(r) && r < 1.1;
+
+// Banner shown whole ("contain"). With `backdrop`, any empty edge is filled by a
+// soft blurred copy of the same (cached) image, so the box never looks empty.
+function BannerImage({ uri, style, onRatio, onFail, backdrop = false }) {
+  if (ExpoImage) {
+    return (
+      <>
+        {backdrop ? (
+          <ExpoImage source={{ uri }} style={style} contentFit="cover" cachePolicy="memory-disk" blurRadius={24} recyclingKey={`${uri}#bg`} />
+        ) : null}
+        <ExpoImage
+          source={{ uri }}
+          style={style}
+          contentFit="contain"
+          cachePolicy="memory-disk"
+          transition={200}
+          recyclingKey={uri}
+          onLoad={(e) => onRatio?.(e?.source?.width / e?.source?.height)}
+          onError={onFail}
+          accessibilityIgnoresInvertColors
+        />
+      </>
+    );
+  }
+  return (
+    <>
+      {backdrop ? <RNImage source={{ uri }} style={style} resizeMode="cover" blurRadius={24} fadeDuration={0} /> : null}
+      <RNImage
+        source={{ uri }}
+        style={style}
+        resizeMode="contain"
+        fadeDuration={150}
+        onLoad={(e) => onRatio?.(e?.nativeEvent?.source?.width / e?.nativeEvent?.source?.height)}
+        onError={onFail}
+        accessibilityIgnoresInvertColors
+      />
+    </>
+  );
 }
 
-export default function CampaignSpotlightCard({ campaign, onPress }) {
-  const pulseAnim = useRef(new Animated.Value(1)).current;
-  const shimmerAnim = useRef(new Animated.Value(-1)).current;
-  const [, setTick] = useState(0);
-
-  const statusUpper = String(campaign?.displayStatus || campaign?.status || "").toUpperCase();
-  const isLive = statusUpper === "ACTIVE" || statusUpper === "LIVE";
-  const isUpcoming = statusUpper === "UPCOMING";
-  const targetDate = isUpcoming ? campaign?.purchaseStartsAt : campaign?.purchaseEndsAt;
-
-  useEffect(() => {
-    const pulse = Animated.loop(
-      Animated.sequence([
-        Animated.timing(pulseAnim, {
-          toValue: 1.45,
-          duration: 900,
-          easing: Easing.inOut(Easing.ease),
-          useNativeDriver: true,
-        }),
-        Animated.timing(pulseAnim, {
-          toValue: 1,
-          duration: 900,
-          easing: Easing.inOut(Easing.ease),
-          useNativeDriver: true,
-        }),
-      ]),
-    );
-    const shimmer = Animated.loop(
-      Animated.sequence([
-        Animated.delay(1800),
-        Animated.timing(shimmerAnim, {
-          toValue: 1,
-          duration: 1100,
-          easing: Easing.inOut(Easing.ease),
-          useNativeDriver: true,
-        }),
-        Animated.timing(shimmerAnim, {
-          toValue: -1,
-          duration: 0,
-          useNativeDriver: true,
-        }),
-      ]),
-    );
-    pulse.start();
-    shimmer.start();
-    return () => {
-      pulse.stop();
-      shimmer.stop();
-    };
-  }, [pulseAnim, shimmerAnim]);
-
-  useEffect(() => {
-    if (!targetDate) return;
-    const id = setInterval(() => setTick((t) => t + 1), 1000);
-    return () => clearInterval(id);
-  }, [targetDate]);
-
-  const countdown = (isLive || isUpcoming) ? formatCountdown(targetDate) : null;
-  const title = campaign?.campaignName || campaign?.name || "Gold Campaigns & Lucky Draw";
-  const minGrams = campaign?.minimumWeightGrams;
-  const badgeText = isLive ? "LIVE DRAW" : isUpcoming ? "UPCOMING" : "LUCKY DRAW";
-  const subtitle = countdown
-    ? `${isUpcoming ? "Starts in" : "Ends in"} ${countdown}${minGrams ? ` · Min ${minGrams}g` : ""}`
-    : minGrams
-      ? `Buy min ${minGrams}g eligible gold/silver to enter`
-      : "Buy eligible gold & silver to win bonus rewards";
-
-  const shimmerTranslate = shimmerAnim.interpolate({
-    inputRange: [-1, 1],
-    outputRange: [-220, 380],
-  });
-  const rawBanner = campaign?.primaryBanner?.url || campaign?.banners?.[0]?.url || campaign?.imageUrl;
-  const bannerUrl = rawBanner ? resolveImageUrl(rawBanner) : null;
-
+// Missing / failed banner: soft champagne panel with a gold trophy and label.
+function BannerFallback({ compact }) {
   return (
-    <TouchableOpacity
-      accessibilityRole="button"
-      accessibilityLabel="Gold Campaigns and Lucky Draw"
-      onPress={onPress}
-      activeOpacity={0.9}
-      style={styles.wrap}
-    >
-      <LinearGradient
-        colors={["#2B1D13", "#3D291A", "#573B25"]}
-        start={{ x: 0, y: 0 }}
-        end={{ x: 1, y: 1 }}
-        style={styles.card}
-      >
-        <Animated.View
-          pointerEvents="none"
-          style={[
-            styles.shimmerBeam,
-            { transform: [{ translateX: shimmerTranslate }, { rotate: "18deg" }] },
-          ]}
-        />
+    <LinearGradient colors={FALLBACK_BG} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.fallback}>
+      <Ionicons name="trophy-outline" size={compact ? 26 : 32} color={GOLD_ACCENT} />
+      <Text style={styles.fallbackKicker}>OXYGOLD.AI</Text>
+      {!compact ? <Text style={styles.fallbackText}>Lucky Draw</Text> : null}
+    </LinearGradient>
+  );
+}
 
-        <View style={styles.topRow}>
-          <View style={styles.badge}>
-            <View style={styles.dotWrap}>
-              {isLive && (
-                <Animated.View
-                  style={[
-                    styles.dotHalo,
-                    { transform: [{ scale: pulseAnim }] },
-                  ]}
-                />
-              )}
-              <View style={[styles.dotCore, isLive ? styles.dotLive : styles.dotGold]} />
-            </View>
-            <Text style={styles.badgeText}>{badgeText}</Text>
+// "Live now" label: small steady mint dot + text (no blinking).
+  function LiveBadge() {
+    return (
+      <View style={styles.liveRow} accessibilityLabel="Live now">
+        <View style={styles.liveDot} />
+        <Text style={styles.liveText}>LIVE</Text>
+      </View>
+    );
+  }
+
+  function formatCountdown(targetIso, now = Date.now()) {
+    if (!targetIso) return null;
+    const diff = Date.parse(targetIso) - now;
+    if (!Number.isFinite(diff) || diff <= 0) return null;
+    const totalSec = Math.floor(diff / 1000);
+    const d = Math.floor(totalSec / 86400);
+    const h = Math.floor((totalSec % 86400) / 3600);
+    const m = Math.floor((totalSec % 3600) / 60);
+    const s = totalSec % 60;
+    if (d > 0)
+      return `${d}d ${String(h).padStart(2, "0")}h ${String(m).padStart(2, "0")}m`;
+    return `${String(h).padStart(2, "0")}h ${String(m).padStart(2, "0")}m ${String(s).padStart(2, "0")}s`;
+  }
+
+  // Only this text re-renders while counting: every second under a day, else every 30s.
+  const CountdownText = memo(function CountdownText({ target, prefix, style }) {
+    const [now, setNow] = useState(Date.now);
+    const text = formatCountdown(target, now);
+    const far = Date.parse(target) - now > 86400000;
+    useEffect(() => {
+      if (!text) return undefined;
+      const id = setTimeout(
+        () => setNow(Date.now()),
+        far ? 30000 : 1000 - (Date.now() % 1000),
+      );
+      return () => clearTimeout(id);
+    }, [now, text, far]);
+    if (!text) return null;
+    return (
+      <Text style={style} numberOfLines={1}>
+        {prefix} {text}
+      </Text>
+    );
+  });
+
+  // Home "Lucky Draw" banner: campaign image on top, white info section below.
+  function CampaignSpotlightCard({
+    campaign,
+    onPress,
+    style,
+    signedOut = false,
+    fixedRatio, // carousel: same box for every banner so the row never jumps
+  }) {
+    // Same stage field (customerStage) the Campaigns screen uses.
+    const stage = campaign ? campaignCustomerStage(campaign) : null;
+    const isLive = stage === "ACTIVE";
+    const isUpcoming = stage === "UPCOMING";
+    const targetDate = isUpcoming
+      ? campaign?.purchaseStartsAt
+      : campaign?.purchaseEndsAt;
+    const targetMs = Date.parse(targetDate);
+
+    // The card itself re-renders once, when the window ends (the countdown text ticks on its own).
+    const [ended, setEnded] = useState(
+      () => Number.isFinite(targetMs) && targetMs <= Date.now(),
+    );
+    useEffect(() => {
+      const left = targetMs - Date.now();
+      setEnded(Number.isFinite(targetMs) && left <= 0);
+      if (!Number.isFinite(targetMs) || left <= 0 || left > 2147483647)
+        return undefined;
+      const id = setTimeout(() => setEnded(true), left + 50);
+      return () => clearTimeout(id);
+    }, [targetMs]);
+
+    const hasCountdown =
+      (isLive || isUpcoming) && Number.isFinite(targetMs) && !ended;
+    // Purchase window just ended on this device (Home refetches and drops it a moment later).
+    const justClosed = isLive && ended;
+    // Live Draw tab (purchase closed, draw pending) and Winners tab (results published).
+    const isAwaiting = stage === "AWAITING_RESULTS" || justClosed;
+    const isDone = stage === "COMPLETED";
+    const winnerCount =
+      campaign?.configuredWinnerCount ||
+      (Array.isArray(campaign?.rankRewards) ? campaign.rankRewards.length : 0);
+    const title =
+      campaign?.campaignName || campaign?.name || "Gold Campaigns & Lucky Draw";
+    const minGrams = campaign?.minimumWeightGrams;
+  // Names without spaces (e.g. "Test_Campaign_24_12") would break mid-word: keep on one line.
+  const oneWord = !/\s/.test(String(title).trim());
+    const statusText = isAwaiting
+      ? "Awaiting lucky draw"
+      : isDone
+        ? "Winners announced"
+        : isLive
+          ? "Live now"
+          : isUpcoming
+            ? "Opening soon"
+            : "Lucky Draw";
+    const drawFacts = [
+      campaign?.minimumWeightGrams ? `Min ${campaign.minimumWeightGrams}g` : null,
+      winnerCount
+        ? `${winnerCount} ${winnerCount === 1 ? "Winner" : "Winners"}`
+        : null,
+    ]
+      .filter(Boolean)
+      .join(" · ");
+    const timeLine = signedOut
+      ? "Sign in to join live gold & silver lucky draws"
+      : isAwaiting
+        ? `Purchase closed${drawFacts ? ` · ${drawFacts}` : " · Draw coming soon"}`
+        : isDone
+          ? `Results are out${drawFacts ? ` · ${drawFacts}` : ""}`
+          : hasCountdown
+            ? `${isUpcoming ? "Opens in" : "Closes in"} ${formatCountdown(targetDate) || ""}`
+            : minGrams
+              ? `Buy min ${minGrams}g eligible gold/silver to enter`
+              : "Buy eligible gold & silver to enter";
+
+    const rawBanner =
+      campaign?.primaryBanner?.url ||
+      campaign?.banners?.[0]?.url ||
+      campaign?.imageUrl;
+    const bannerUrl = rawBanner ? resolveImageUrl(rawBanner) : null;
+    const [rawRatio, setRawRatio] = useState(() => ratioCache.get(bannerUrl) ?? null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    setRawRatio(ratioCache.get(bannerUrl) ?? null);
+    setFailed(false);
+  }, [bannerUrl]);
+  const onRatio = useCallback(
+    (r) => {
+      if (!Number.isFinite(r) || r <= 0) return;
+      ratioCache.set(bannerUrl, r);
+      setRawRatio((prev) => (prev != null && Math.abs(prev - r) < 0.01 ? prev : r));
+    },
+    [bannerUrl],
+  );
+  const onFail = useCallback(() => setFailed(true), []);
+  const showImage = Boolean(bannerUrl) && !failed;
+
+  const ctaLabel = signedOut
+      ? "Sign in"
+      : isAwaiting
+        ? "View status"
+        : isDone
+          ? "View winners"
+          : isLive
+            ? "Join now"
+            : "Explore";
+
+    // Details line: countdown (only this text ticks) or purchase facts. Never cut short.
+  const details = hasCountdown ? (
+    <CountdownText target={targetDate} prefix={isUpcoming ? "Opens in" : "Closes in"} style={styles.details} />
+  ) : (
+    <Text style={styles.details} numberOfLines={2}>
+      {timeLine}
+    </Text>
+  );
+  // Status on its own line: green only when live.
+  const status =
+    isLive && !isAwaiting ? (
+      <LiveBadge />
+    ) : (
+      <View style={styles.liveRow}>
+        <View style={[styles.dot, isAwaiting && styles.dotAwaiting]} />
+        <Text style={[styles.statusText, isAwaiting && styles.statusAwaiting]}>{statusText}</Text>
+      </View>
+    );
+  const info = (
+    <>
+      {status}
+      <Text style={styles.title} numberOfLines={oneWord ? 1 : 2} adjustsFontSizeToFit={oneWord} minimumFontScale={0.75}>
+        {title}
+      </Text>
+      {details}
+    </>
+  );
+  const button = (extra) => (
+    <View style={[styles.btn, extra]}>
+      <Text style={styles.btnText} numberOfLines={1}>
+        {ctaLabel}
+      </Text>
+    </View>
+  );
+
+  if (signedOut) {
+    return (
+      <TouchableOpacity accessibilityRole="button" accessibilityLabel={`Lucky draw: ${title}`} onPress={onPress} activeOpacity={0.88} style={[styles.wrap, style]}>
+        <View style={[styles.card, styles.row]}>
+          <View style={styles.compactMedia}>
+            <BannerFallback compact />
           </View>
-
-          <View style={styles.ctaPill}>
-            <Text style={styles.ctaText}>{isLive ? "Join Now" : "Explore"}</Text>
-            <Ionicons name="arrow-forward" size={13} color="#2B1D13" />
+          <View style={styles.compactInfo}>
+            {info}
+            {button(styles.btnStart)}
           </View>
         </View>
+      </TouchableOpacity>
+    );
+  }
 
-        <View style={styles.body}>
-          {bannerUrl ? (
-            <Image source={{ uri: bannerUrl }} style={styles.bannerThumb} resizeMode="cover" />
-          ) : (
-            <View style={styles.iconOrb}>
-              <Ionicons name="trophy" size={20} color="#F7D57A" />
-            </View>
-          )}
-          <View style={{ flex: 1, gap: 3 }}>
-            <Text style={styles.title} numberOfLines={1}>
-              {title}
-            </Text>
-            <Text style={styles.subtitle} numberOfLines={1}>
-              {subtitle}
-            </Text>
+  // Portrait banner: compact image-left, text-right layout (no tall empty box).
+  if (showImage && isPortrait(rawRatio)) {
+    return (
+      <TouchableOpacity accessibilityRole="button" accessibilityLabel={`Lucky draw: ${title}. ${timeLine}`} onPress={onPress} activeOpacity={0.88} style={[styles.wrap, style]}>
+        <View style={[styles.card, styles.row, styles.fill]}>
+          <View style={styles.compactMedia}>
+            <BannerImage uri={bannerUrl} style={styles.image} onRatio={onRatio} onFail={onFail} backdrop />
+          </View>
+          <View style={styles.compactInfo}>
+            {info}
+            {button(styles.btnStart)}
           </View>
         </View>
-      </LinearGradient>
+      </TouchableOpacity>
+    );
+  }
+
+  // Landscape banner (or fallback): image whole on top, white info section below.
+  const heroRatio = fixedRatio || (rawRatio ? landscapeRatio(rawRatio) : 2);
+  return (
+    <TouchableOpacity accessibilityRole="button" accessibilityLabel={`Lucky draw: ${title}. ${timeLine}`} onPress={onPress} activeOpacity={0.88} style={[styles.wrap, style]}>
+      <View style={[styles.card, styles.fill]}>
+        <View style={[styles.hero, { aspectRatio: heroRatio }]}>
+          {showImage ? <BannerImage uri={bannerUrl} style={styles.image} onRatio={onRatio} onFail={onFail} backdrop /> : <BannerFallback />}
+        </View>
+        <LinearGradient colors={GOLD_LINE} start={{ x: 0, y: 0.5 }} end={{ x: 1, y: 0.5 }} style={styles.goldLine} />
+        <View style={styles.infoRow}>
+          <View style={styles.infoText}>{info}</View>
+          {button()}
+        </View>
+      </View>
     </TouchableOpacity>
   );
 }
+
+// Several live campaigns: one card each, swiped sideways, with page dots.
+  const VIEWABILITY = { itemVisiblePercentThreshold: 60 };
+
+  export const CampaignSpotlightCarousel = memo(function CampaignSpotlightCarousel({
+    campaigns,
+    onOpen,
+    onPageChange,
+    paused = false,
+    style,
+  }) {
+    const { width } = useWindowDimensions();
+    const gutter = pgTheme.space.lg;
+    const pageWidth = width; // one whole page per banner: nothing peeks in from the sides
+    const [page, setPage] = useState(0);
+    const listRef = useRef(null);
+    const pageRef = useRef(0);
+    const [dragging, setDragging] = useState(false);
+    pageRef.current = page;
+    const onPageChangeRef = useRef(onPageChange);
+    onPageChangeRef.current = onPageChange;
+
+    // Auto-slide right-to-left every 4s; paused while the customer is swiping.
+    useEffect(() => {
+      if (paused || dragging || campaigns.length < 2) return undefined;
+      const id = setInterval(() => {
+        const next = (pageRef.current + 1) % campaigns.length;
+        listRef.current?.scrollToOffset({
+          offset: next * pageWidth,
+          animated: true,
+        });
+      }, 4000);
+      return () => clearInterval(id);
+    }, [paused, dragging, campaigns.length, pageWidth]);
+
+    const onViewableItemsChanged = useRef(({ viewableItems }) => {
+      const index = viewableItems?.[0]?.index;
+      if (index != null) {
+        setPage(index);
+        onPageChangeRef.current?.(index);
+      }
+    }).current;
+    const renderItem = useCallback(
+      ({ item }) => (
+        <View style={{ width: pageWidth, paddingHorizontal: gutter, paddingBottom: 8, alignSelf: "stretch" }}>
+          <CampaignSpotlightCard
+            campaign={item}
+            onPress={() => onOpen(item)}
+            style={[styles.carouselCard, styles.fill]}
+            fixedRatio={2}
+          />
+        </View>
+      ),
+      [pageWidth, gutter, onOpen],
+    );
+
+    return (
+      <View style={[styles.carousel, style]}>
+        <FlatList
+          ref={listRef}
+          horizontal
+          onScrollBeginDrag={() => setDragging(true)}
+          onMomentumScrollEnd={() => setDragging(false)}
+          data={campaigns}
+          keyExtractor={(c, i) => String(c.campaignId ?? c.id ?? i)}
+          renderItem={renderItem}
+          showsHorizontalScrollIndicator={false}
+          snapToInterval={pageWidth}
+          snapToAlignment="start"
+          disableIntervalMomentum
+          decelerationRate="fast"
+          getItemLayout={(_, index) => ({
+            length: pageWidth,
+            offset: pageWidth * index,
+            index,
+          })}
+          onViewableItemsChanged={onViewableItemsChanged}
+          viewabilityConfig={VIEWABILITY}
+        />
+        <View
+          style={styles.dots}
+          accessibilityLabel={`Lucky draw ${page + 1} of ${campaigns.length}`}
+        >
+          {campaigns.map((c, i) => (
+            <View
+              key={String(c.campaignId ?? c.id ?? i)}
+              style={[styles.pageDot, i === page && styles.pageDotActive]}
+            />
+          ))}
+        </View>
+      </View>
+    );
+  });
+
+  export default memo(CampaignSpotlightCard);
+
+  // White info section, dark brown type, brown button, champagne-gold accents;
+// green only for "live".
+const TITLE = "#30271D";
+const DETAIL = "#5C4A3A"; // level 2 body text (details line)
+const BUTTON_BG = "#17653D"; // Lucky Draw primary action (deep emerald)
+const BUTTON_TEXT = "#FFFFFF";
+const LIVE_STATUS = "#17653D";
+const AMBER = "#B45309"; // awaiting results
+const GREY = "#8A7B68"; // completed / inactive (warm grey)
+const IVORY = pgTheme.colors.ivory; // campaign information panel
+const EDGE = "#EFE4D0"; // hairline card edge
+const GOLD_ACCENT = "#A8791F";
+const GOLD_LINE = ["#F3E3BC", "#D9B567", "#F3E3BC"];
+const FALLBACK_BG = ["#FFF9EE", "#F3E5C8"];
 
 const styles = StyleSheet.create({
   wrap: {
@@ -164,115 +431,47 @@ const styles = StyleSheet.create({
     marginTop: pgTheme.space.md,
     marginBottom: pgTheme.space.xs,
     borderRadius: 16,
-    shadowColor: "#2B1D13",
-    shadowOpacity: 0.16,
+    backgroundColor: "#FFFFFF",
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: EDGE,
+    shadowColor: "#3A2618",
+    shadowOpacity: 0.08,
     shadowRadius: 10,
-    shadowOffset: { width: 0, height: 4 },
-    elevation: 4,
+    shadowOffset: { width: 0, height: 3 },
+    elevation: 2,
   },
-  card: {
-    borderRadius: 16,
-    padding: 14,
-    borderWidth: 1,
-    borderColor: "rgba(212, 175, 55, 0.45)",
-    overflow: "hidden",
-    gap: 10,
-  },
-  shimmerBeam: {
-    position: "absolute",
-    top: -30,
-    bottom: -30,
-    width: 72,
-    backgroundColor: "rgba(255, 224, 140, 0.08)",
-  },
-  topRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-  },
-  badge: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    backgroundColor: "rgba(255, 255, 255, 0.10)",
-    paddingHorizontal: 9,
-    paddingVertical: 4,
-    borderRadius: 20,
-    borderWidth: 1,
-    borderColor: "rgba(212, 175, 55, 0.35)",
-  },
-  dotWrap: {
-    width: 10,
-    height: 10,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  dotHalo: {
-    position: "absolute",
-    width: 10,
-    height: 10,
-    borderRadius: 5,
-    backgroundColor: "rgba(74, 222, 128, 0.45)",
-  },
-  dotCore: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-  },
-  dotLive: { backgroundColor: "#4ADE80" },
-  dotGold: { backgroundColor: "#F7D57A" },
-  badgeText: {
-    fontSize: 10,
-    fontWeight: "800",
-    color: "#F7D57A",
-    letterSpacing: 0.9,
-  },
-  ctaPill: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
-    backgroundColor: "#F7D57A",
-    paddingHorizontal: 11,
-    paddingVertical: 5,
-    borderRadius: 20,
-  },
-  ctaText: {
-    fontSize: 11,
-    fontWeight: "800",
-    color: "#2B1D13",
-  },
-  body: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-  },
-  iconOrb: {
-    width: 40,
-    height: 40,
-    borderRadius: 12,
-    backgroundColor: "rgba(212, 175, 55, 0.16)",
-    borderWidth: 1,
-    borderColor: "rgba(212, 175, 55, 0.35)",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  bannerThumb: {
-    width: 56,
-    height: 44,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: "rgba(212, 175, 55, 0.4)",
-    backgroundColor: "rgba(255, 255, 255, 0.08)",
-  },
-  title: {
-    fontSize: 15,
-    fontWeight: "700",
-    color: "#FFFFFF",
-    letterSpacing: -0.1,
-  },
-  subtitle: {
-    fontSize: 12,
-    fontWeight: "500",
-    color: "#E8DAC5",
-  },
+  fill: { flexGrow: 1 },
+  carousel: { marginTop: pgTheme.space.md, marginBottom: pgTheme.space.xs, gap: 4 },
+  carouselCard: { marginHorizontal: 0, marginTop: 0, marginBottom: 0 },
+  dots: { flexDirection: "row", justifyContent: "center", alignItems: "center", gap: 5 },
+  pageDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: "#E2D6C2" },
+  pageDotActive: { width: 16, backgroundColor: GOLD_ACCENT },
+  card: { borderRadius: 12, overflow: "hidden", backgroundColor: "#FFFFFF" },
+  row: { flexDirection: "row" },
+  // Landscape
+  hero: { width: "100%", backgroundColor: "#FFFFFF" },
+  image: { ...StyleSheet.absoluteFillObject },
+  goldLine: { height: 2 },
+  infoRow: { flexGrow: 1, flexDirection: "row", alignItems: "center", gap: 14, paddingHorizontal: 16, paddingVertical: 12, backgroundColor: IVORY },
+  infoText: { flex: 1, gap: 4 },
+  // Compact (portrait banner / signed out)
+  compactMedia: { width: "36%", minHeight: 150, backgroundColor: "#FBF5EA" },
+  compactInfo: { flex: 1, gap: 4, padding: 14, justifyContent: "center", backgroundColor: IVORY },
+  // Status / text
+  liveRow: { flexDirection: "row", alignItems: "center", gap: 6 },
+  liveDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: LIVE_STATUS },
+  liveText: { fontSize: 11, fontWeight: "600", color: LIVE_STATUS, letterSpacing: 0.8 },
+  dot: { width: 7, height: 7, borderRadius: 4, backgroundColor: GREY },
+  dotAwaiting: { backgroundColor: AMBER },
+  statusText: { fontSize: 11, fontWeight: "700", color: GREY, letterSpacing: 0.8, textTransform: "uppercase" },
+  statusAwaiting: { color: AMBER },
+  title: { fontSize: 16, lineHeight: 21, fontWeight: "700", color: TITLE, letterSpacing: -0.2 },
+  details: { fontSize: 13, lineHeight: 17, fontWeight: "500", color: DETAIL, fontVariant: ["tabular-nums"] },
+  btn: { height: 36, paddingHorizontal: 14, borderRadius: 10, alignItems: "center", justifyContent: "center", backgroundColor: BUTTON_BG },
+  btnStart: { alignSelf: "flex-start", marginTop: 8 },
+  btnText: { fontSize: 13, fontWeight: "600", color: BUTTON_TEXT },
+  // Fallback
+  fallback: { ...StyleSheet.absoluteFillObject, alignItems: "center", justifyContent: "center", gap: 4 },
+  fallbackKicker: { fontSize: 10, fontWeight: "600", letterSpacing: 1.6, color: GOLD_ACCENT },
+  fallbackText: { fontSize: 18, fontWeight: "700", color: TITLE },
 });

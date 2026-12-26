@@ -8,13 +8,10 @@ const ENV = {
     MARKETING_URL:  'https://meta.oxyloans.com/api',
   },
   staging: {
-    BASE_URL:       'https://meta.oxyglobal.tech/api',
-    MARKETING_URL:  'https://meta.oxyglobal.tech/api',
+    BASE_URL:       'https://api.182.18.139.198.nip.io/api',
+    MARKETING_URL:  'https://api.182.18.139.198.nip.io/api',
   },
 };
 
 const config = ENV[APP_ENV];
-
-// Log configuration on app start
-
 export default config;

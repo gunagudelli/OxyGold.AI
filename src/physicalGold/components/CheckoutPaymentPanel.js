@@ -6,7 +6,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 export default function CheckoutPaymentPanel({
   codAvailable, paymentMode, setPaymentMode, payableAmount, walletBalance, couponCode,
-  couponDiscount, checkoutLoading, disabled, onPay,
+  couponDiscount, checkoutLoading, disabled, onPay, onlineOnly = false, onlineFeeIncluded = false,
 }) {
   const insets = useSafeAreaInsets();
   const walletLabel = walletBalance != null
@@ -19,8 +19,9 @@ export default function CheckoutPaymentPanel({
       <View accessibilityRole="radiogroup" style={styles.payOptionsRow}>
         {[
           { id: "CASHFREE", icon: "card-outline", label: "Online" },
-          { id: "WALLET", icon: "wallet-outline", label: walletLabel },
-          ...(codAvailable ? [{ id: "COD", icon: "cash-outline", label: "COD" }] : []),
+          // Lucky draw (campaign) orders are online only, as on the website.
+          ...(onlineOnly ? [] : [{ id: "WALLET", icon: "wallet-outline", label: walletLabel }]),
+          ...(codAvailable && !onlineOnly ? [{ id: "COD", icon: "cash-outline", label: "COD" }] : []),
         ].map((opt) => {
           const selected = paymentMode === opt.id;
           return (
@@ -45,15 +46,6 @@ export default function CheckoutPaymentPanel({
           );
         })}
       </View>
-
-      {!codAvailable && (
-        <View style={styles.payNote}>
-          <Ionicons name="information-circle-outline" size={15} color={pgTheme.colors.primary} />
-          <Text style={styles.payNoteText}>
-            Gold & Silver products are online payment only. Cash on Delivery isn't available for this order.
-          </Text>
-        </View>
-      )}
 
       <View style={[styles.footerBottomBar, { paddingBottom: pgTheme.space.md + insets.bottom }]}>
         <View style={{ flex: 1 }}>
@@ -84,7 +76,10 @@ export default function CheckoutPaymentPanel({
             <ActivityIndicator size="small" color={pgTheme.colors.onCheckoutCta} />
           ) : (
             <>
-              <Text style={styles.checkoutBtnText}>Place Order</Text>
+              <View style={styles.btnLabel}>
+                <Text style={styles.checkoutBtnText}>Place Order</Text>
+                {onlineFeeIncluded ? <Text style={styles.btnSub}>+2% online fee included</Text> : null}
+              </View>
               <Ionicons name="arrow-forward" size={16} color={pgTheme.colors.onCheckoutCta} />
             </>
           )}
@@ -99,17 +94,14 @@ const styles = StyleSheet.create({
     backgroundColor: pgTheme.colors.footerBg,
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: pgTheme.colors.border,
-    borderTopLeftRadius: 18,
-    borderTopRightRadius: 18,
-    shadowColor: pgTheme.colors.shadow,
-    shadowOpacity: 0.10,
-    shadowRadius: 5,
+    borderTopLeftRadius: pgTheme.radius.xl,
+    borderTopRightRadius: pgTheme.radius.xl,
+    ...pgTheme.shadow.float,
     shadowOffset: { width: 0, height: -2 },
-    elevation: 3,
   },
   payHeaderText: {
     fontSize: pgTheme.type.body.fontSize,
-    fontWeight: "700",
+    fontWeight: "600",
     color: pgTheme.colors.text,
     paddingHorizontal: pgTheme.space.lg,
     paddingTop: pgTheme.space.md,
@@ -136,18 +128,6 @@ const styles = StyleSheet.create({
   payOptionSelected: { borderColor: pgTheme.colors.primary, backgroundColor: pgTheme.colors.primaryTint },
   payOptionText: { flex: 1, fontSize: pgTheme.type.small.fontSize, fontWeight: "500", color: pgTheme.colors.textNeutral },
   payOptionTextSelected: { color: pgTheme.colors.primary, fontWeight: "600" },
-  payNote: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    marginHorizontal: pgTheme.space.lg,
-    marginBottom: pgTheme.space.xs,
-    paddingHorizontal: 10,
-    paddingVertical: pgTheme.space.xs,
-    borderRadius: pgTheme.radius.sm,
-    backgroundColor: pgTheme.colors.primaryTint,
-  },
-  payNoteText: { flex: 1, fontSize: pgTheme.type.small.fontSize, fontWeight: "500", color: pgTheme.colors.chromeSoft },
   footerBottomBar: {
     flexDirection: "row",
     alignItems: "center",
@@ -164,7 +144,7 @@ const styles = StyleSheet.create({
   footerPriceValue: { fontSize: pgTheme.type.priceLarge.fontSize, fontWeight: "700", fontVariant: ["tabular-nums"], color: pgTheme.colors.text, letterSpacing: -0.3 },
   footerPriceSub: { fontSize: pgTheme.type.caption.fontSize, color: pgTheme.colors.primary, fontWeight: "500", marginTop: 2 },
   checkoutBtn: {
-    minHeight: pgTheme.layout.touchTarget,
+    minHeight: pgTheme.layout.buttonHeight,
     backgroundColor: pgTheme.colors.checkoutCta,
     borderRadius: pgTheme.radius.md,
     paddingHorizontal: pgTheme.space.md,
@@ -173,16 +153,13 @@ const styles = StyleSheet.create({
     minWidth: 150,
     justifyContent: "center",
     alignItems: "center",
-    shadowColor: pgTheme.colors.shadow,
-    shadowOpacity: 0.13,
-    shadowRadius: 3,
-    shadowOffset: { width: 0, height: 2 },
-    elevation: 2,
   },
+  btnLabel: { alignItems: "center" },
+  btnSub: { marginTop: 1, fontSize: 11, fontWeight: "600", color: pgTheme.colors.onCheckoutCta, opacity: 0.85 },
   checkoutBtnDisabled: { backgroundColor: pgTheme.colors.textDisabled },
   checkoutBtnText: {
-    fontSize: pgTheme.type.price.fontSize,
-    fontWeight: "700",
+    fontSize: 14,
+    fontWeight: "600",
     color: pgTheme.colors.onCheckoutCta,
     letterSpacing: 0.2,
   },

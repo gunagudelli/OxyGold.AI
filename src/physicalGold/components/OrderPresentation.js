@@ -7,10 +7,12 @@ import { resolveImageUrl } from "../utils/resolveImageUrl";
 import ProductImage from "./ProductImage";
 
 export function OrderAction({
-  label, accessibilityLabel = label, icon, onPress, disabled, loading, expanded, style,
+  label, accessibilityLabel = label, icon, onPress, disabled, loading, expanded, style, variant,
 }) {
   const inactive = Boolean(disabled || loading);
-  const ink = disabled ? colors.textDisabled : colors.textSecondary;
+  // variant (optional): "pill" | "pillPrimary" | "pillDanger" — compact rounded buttons for the order list.
+  const pill = variant ? PILL[variant] : null;
+  const ink = disabled ? colors.textDisabled : pill?.ink || colors.textSecondary;
   return (
     <TouchableOpacity
       accessibilityRole="button"
@@ -19,7 +21,7 @@ export function OrderAction({
       activeOpacity={0.65}
       disabled={inactive}
       onPress={onPress}
-      style={[styles.action, style]}
+      style={[styles.action, pill && styles.pill, pill?.box, style]}
     >
       {loading ? <ActivityIndicator size="small" color={ink} /> : (
         <>
@@ -45,6 +47,24 @@ export const orderDateLabel = (value) => {
   return date.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
 };
 
+// "24 Dec 2026, 11:56 pm" (website order history format).
+export const orderDateTimeLabel = (value) => {
+  if (!value) return undefined;
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return undefined;
+  const day = date.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
+  const h = date.getHours();
+  const time = `${h % 12 || 12}:${String(date.getMinutes()).padStart(2, "0")} ${h < 12 ? "am" : "pm"}`;
+  return `${day}, ${time}`;
+};
+
+// Online / Wallet / COD label, as the website shows it.
+export const paymentModeLabel = (order) => {
+  if (order?.paymentModeDisplay) return String(order.paymentModeDisplay);
+  const mode = statusKey(order?.paymentMode || order?.paymentMethod);
+  return mode === "CASHFREE" ? "ONLINE" : mode || undefined;
+};
+
 const inr = new Intl.NumberFormat("en-IN", {
   style: "currency",
   currency: "INR",
@@ -62,12 +82,16 @@ const waiting = { ink: colors.warning, fill: colors.warningTint, icon: "time-out
 const negative = { ink: colors.danger, fill: colors.dangerTint, icon: "close-circle-outline" };
 const neutral = { ink: colors.textSecondary, fill: colors.bgSubtle, icon: "ellipse-outline" };
 
+const MODE_PILL = { ink: colors.primaryLight, fill: colors.primaryTint };
+
 const STATUS_STYLES = {
   CONFIRMED: positive,
   DELIVERED: positive,
   SUCCESS: positive,
   PAID: positive,
+  COMPLETED: positive,
   PENDING: waiting,
+  PAYMENT_PENDING: waiting,
   PROCESSING: waiting,
   SHIPPED: waiting,
   OUT_FOR_DELIVERY: waiting,
@@ -84,6 +108,20 @@ export function OrderStatusBadge({ status }) {
     <View style={[styles.badge, { backgroundColor: fill }]}>
       <Ionicons name={icon} size={15} color={ink} importantForAccessibility="no" />
       <Text style={[styles.badgeLabel, { color: ink }]}>{statusLabel(status)}</Text>
+    </View>
+  );
+}
+
+// Small "Order: SUCCESS" style tag (website order history). tone follows the status.
+export function StatusPill({ label, status, plain = false }) {
+  const key = statusKey(status);
+  if (!label && !key) return null;
+  const tone = plain ? MODE_PILL : STATUS_STYLES[key] || neutral;
+  return (
+    <View style={[styles.pillTag, { backgroundColor: tone.fill }]}>
+      <Text style={[styles.pillTagText, { color: tone.ink }]} numberOfLines={1}>
+        {label ? `${label}: ${key}` : key}
+      </Text>
     </View>
   );
 }
@@ -135,7 +173,16 @@ export function OrderField({ label, value }) {
   );
 }
 
+const PILL = {
+  pill: { ink: colors.text, box: { borderColor: colors.border, backgroundColor: colors.bg } },
+  pillPrimary: { ink: colors.onPrimary, box: { borderColor: colors.primary, backgroundColor: colors.primary } },
+  pillDanger: { ink: colors.danger, box: { borderColor: colors.dangerTint, backgroundColor: colors.bg } },
+};
+
 const styles = StyleSheet.create({
+  pill: {
+    minHeight: 34, paddingHorizontal: 14, borderRadius: radius.pill, borderWidth: 1,
+  },
   action: {
     flexDirection: "row", alignItems: "center", justifyContent: "center",
     gap: space.xs, minHeight: layout.touchTarget,
@@ -145,7 +192,9 @@ const styles = StyleSheet.create({
     flexDirection: "row", alignItems: "center", alignSelf: "flex-start", flexShrink: 1,
     gap: space.xs, paddingHorizontal: space.sm, paddingVertical: space.xs, borderRadius: radius.pill,
   },
-  badgeLabel: { ...type.small, fontWeight: "700", flexShrink: 1 },
+  badgeLabel: { ...type.small, fontWeight: "600", flexShrink: 1 },
+  pillTag: { borderRadius: radius.pill, paddingHorizontal: 8, paddingVertical: 3 },
+  pillTagText: { fontSize: 11, fontWeight: "600", letterSpacing: 0.2 },
   imageTile: {
     width: 58, height: 58, borderRadius: radius.md, overflow: "hidden",
     backgroundColor: colors.imageTile, alignItems: "center", justifyContent: "center",
@@ -156,7 +205,7 @@ const styles = StyleSheet.create({
     borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border,
     paddingTop: space.lg, marginTop: space.md,
   },
-  heading: { ...type.title, fontWeight: "700", marginBottom: space.sm },
+  heading: { ...type.cardTitle, marginBottom: space.sm },
   field: {
     flexDirection: "row", justifyContent: "space-between", alignItems: "baseline",
     gap: space.md, paddingVertical: space.xs,

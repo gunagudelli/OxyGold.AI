@@ -245,7 +245,9 @@ const s = StyleSheet.create({
   imageBox: {
     height: 200,
     borderRadius: pgTheme.radius.lg,
-    backgroundColor: pgTheme.colors.bgSubtle,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: pgTheme.colors.divider,
+    backgroundColor: pgTheme.colors.bg, // product photos are shot on white
     alignItems: "center",
     justifyContent: "center",
     overflow: "hidden",
@@ -290,7 +292,7 @@ const s = StyleSheet.create({
     borderTopColor: C.line,
   },
   detailsBtn: {
-    minHeight: pgTheme.layout.touchTarget,
+    minHeight: pgTheme.layout.buttonHeight,
     flex: 1,
     borderRadius: pgTheme.radius.sm,
     borderWidth: 1,
@@ -301,7 +303,7 @@ const s = StyleSheet.create({
   },
   detailsBtnText: { fontSize: pgTheme.type.label.fontSize, fontWeight: "600", color: pgTheme.colors.goldText },
   buyBtn: {
-    minHeight: pgTheme.layout.touchTarget,
+    minHeight: pgTheme.layout.buttonHeight,
     flex: 1,
     borderRadius: pgTheme.radius.sm,
     backgroundColor: pgTheme.colors.buyNowBg,

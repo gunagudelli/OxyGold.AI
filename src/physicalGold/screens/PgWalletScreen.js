@@ -1,723 +1,1048 @@
 import * as pgTheme from "../theme";
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   View,
   Text,
   StyleSheet,
   ActivityIndicator,
   TouchableOpacity,
-  FlatList,
   Modal,
   TextInput,
-  Alert,
   Image,
   ScrollView,
+  RefreshControl,
+  Linking,
+  Pressable,
   Keyboard,
-  Platform,
-} from 'react-native';
-import * as ImagePicker from 'expo-image-picker';
-import { useSelector } from 'react-redux';
-import { Ionicons } from '@expo/vector-icons';
-import { selectUserId } from '../../store/authSlice';
+} from "react-native";
+import { LinearGradient } from "expo-linear-gradient";
+import * as ImagePicker from "expo-image-picker";
+import { useSelector } from "react-redux";
+import { Ionicons } from "@expo/vector-icons";
+import { selectUserId } from "../../store/authSlice";
 import {
   getWalletBalance,
   getWalletTransactions,
   uploadWalletDocument,
   saveWalletUtrDetails,
   fetchWalletUtrDetails,
-} from '../api/physicalGoldApi';
-import PgLayout from '../components/PgLayout';
-import PgLoader from '../components/PgLoader';
-import { logger } from '../../utils/logger';
+} from "../api/physicalGoldApi";
+import PgLayout from "../components/PgLayout";
+import { resolveImageUrl } from "../utils/resolveImageUrl";
+import { logger } from "../../utils/logger";
 
-const C = {
-  bg: pgTheme.colors.bg,
-  card: pgTheme.colors.bg,
-  gold: pgTheme.colors.primary,
-  navy: pgTheme.colors.text,
-  navyLight: pgTheme.colors.textMuted,
-  green: pgTheme.colors.success,
-  greenBg: pgTheme.colors.successTint,
-  red: pgTheme.colors.danger,
-  redBg: pgTheme.colors.dangerTint,
-  border: pgTheme.colors.border,
-  divider: pgTheme.colors.divider,
-  textMuted: pgTheme.colors.textDisabled,
+// Same account the website shows under "Bank transfer details".
+const BANK_DETAILS = [
+  { label: "Account name", value: "OXYIDEAS PARTNERS LLP" },
+  { label: "Account number", value: "000805025980" },
+  { label: "Bank", value: "ICICI BANK LIMITED" },
+  { label: "IFSC", value: "ICIC0000183" },
+];
+
+// Company UPI QR (ICICI eazypay, same account holder as the bank details).
+const UPI_QR = require("../../../assets/wallet-upi-qr.png");
+const UPI_ID = "MSOXYIDEASPARTNERSLLP.eazypay@icici";
+const UPI_PAYEE = "M/S.OXYIDEAS PARTNERS LLP";
+const UPI_URI =
+  "upi://pay?pa=MSOXYIDEASPARTNERSLLP.eazypay@icici&pn=M/S.OXYIDEAS%20PARTNERS%20LLP&tr=EZYS7702795895&cu=INR&mc=6012";
+
+const HOW_IT_WORKS = [
+  {
+    title: "Pay OxyGold by UPI QR or bank transfer",
+    text: "Scan the UPI QR with any UPI app, or send the amount via NEFT, RTGS or IMPS to the ICICI Bank account listed under Bank transfer.",
+  },
+  {
+    title: "Submit UTR & payment proof",
+    text: "Enter the exact transaction amount, transaction date, and UTR number, then upload your payment receipt or screenshot.",
+  },
+  {
+    title: "Verification & approval",
+    text: "Our verification team reviews your UTR submission. You can track its status (Pending, Approved, or Rejected) in Bank transfer history.",
+  },
+  {
+    title: "Pay at checkout with 0% extra fee",
+    text: "Once approved, the amount is credited to your Wallet Balance and can be used at checkout without the 2% online payment fee.",
+  },
+];
+
+// Balance card: deep maroon with champagne text (lighter than the old near-black).
+const BALANCE_BG = [pgTheme.colors.chromeSoft, pgTheme.colors.primary]; // premium brown, same as the header
+const CHAMPAGNE = "#F3DDB0";
+
+const EMPTY_FORM = { transactionAmount: "", transactionDate: "", utrNumber: "", comments: "", file: null };
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const WEEKDAYS = ["S", "M", "T", "W", "T", "F", "S"];
+
+const round2 = (n) => Math.round(n * 100) / 100;
+const formatINR = (amount) =>
+  new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 2 }).format(
+    Number(amount) || 0,
+  );
+const pad = (n) => String(n).padStart(2, "0");
+const toYmd = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const formatYmd = (ymd) => {
+  const [y, m, d] = String(ymd || "").split("-").map(Number);
+  return y && m && d ? `${pad(d)} ${MONTHS[m - 1]} ${y}` : "";
+};
+const formatDateOnly = (value) => {
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return String(value || "—");
+  return `${pad(d.getDate())} ${MONTHS[d.getMonth()]} ${d.getFullYear()}`;
 };
 
-const FILTERS = ['ALL', 'CREDIT', 'DEBIT'];
+// Same reading of getUerUtrDetail as the website: the approved amount is the
+// wallet balance (falls back to getWallet), the list is the verification history.
+const readUtrResponse = (utrRes) => {
+  const rawTx = utrRes?.transactionAmount ?? utrRes?.data?.transactionAmount;
+  const tx = Number(rawTx);
+  const history =
+    utrRes?.walletApprovalResponseList ??
+    utrRes?.data?.walletApprovalResponseList ??
+    utrRes?.data?.content ??
+    utrRes?.content ??
+    (Array.isArray(utrRes?.data) ? utrRes.data : Array.isArray(utrRes) ? utrRes : []);
+  return {
+    balance: rawTx !== undefined && rawTx !== null && Number.isFinite(tx) ? round2(tx) : null,
+    history: Array.isArray(history) ? history : [],
+  };
+};
+
+const statusOf = (entry) => {
+  const raw = String(
+    entry.walletStatus ?? entry.status ?? entry.approvalStatus ?? entry.utrStatus ?? entry.verificationStatus ?? "",
+  )
+    .trim()
+    .toUpperCase();
+  return raw === "UPLOADED" ? "PENDING" : raw;
+};
+const toneOf = (status) =>
+  ["APPROVED", "SUCCESS", "CONFIRMED"].includes(status)
+    ? "ok"
+    : ["REJECTED", "FAILED", "DECLINED"].includes(status)
+      ? "bad"
+      : "wait";
+
+// Text field that tells the screen it got focus (so it can scroll it into view).
+function Field({ onFocusField, ...props }) {
+  const ref = useRef(null);
+  return <TextInput ref={ref} {...props} onFocus={() => onFocusField?.(ref)} />;
+}
 
 const PgWalletScreen = ({ navigation }) => {
   const userId = useSelector(selectUserId);
 
-  const [state, setState] = useState({
-    balance: 0,
-    transactions: [],
-    isLoading: false,
-    isRefreshing: false,
-    error: null,
-    filter: 'ALL',
-    utrRequests: [],
-  });
-  const [utrModalOpen, setUtrModalOpen] = useState(false);
-  const [utrAmount, setUtrAmount] = useState('');
-  const [utrNumber, setUtrNumber] = useState('');
-  const [utrDate, setUtrDate] = useState(() => new Date().toISOString().slice(0, 10));
-  const [utrComments, setUtrComments] = useState('');
-  const [utrProof, setUtrProof] = useState(null);
-  const [submittingUtr, setSubmittingUtr] = useState(false);
-  const [keyboardHeight, setKeyboardHeight] = useState(0);
-
+  const [balance, setBalance] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [history, setHistory] = useState([]);
+  const [historyError, setHistoryError] = useState("");
+  const [transactions, setTransactions] = useState([]);
+  const [howOpen, setHowOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  // Keyboard: hide the bottom tab bar while typing (it rides up on the keyboard
+  // and eats the form's space) and scroll the focused field into view.
+  const [kbOpen, setKbOpen] = useState(false);
+  const scrollRef = useRef(null);
+  const contentRef = useRef(null);
   useEffect(() => {
-    const showEvt = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
-    const hideEvt = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
-    const onShow = Keyboard.addListener(showEvt, (e) => {
-      setKeyboardHeight(e?.endCoordinates?.height || 0);
-    });
-    const onHide = Keyboard.addListener(hideEvt, () => {
-      setKeyboardHeight(0);
-    });
+    const show = Keyboard.addListener("keyboardDidShow", () => setKbOpen(true));
+    const hide = Keyboard.addListener("keyboardDidHide", () => setKbOpen(false));
     return () => {
-      onShow.remove();
-      onHide.remove();
+      show.remove();
+      hide.remove();
     };
   }, []);
+  const focusField = useCallback((ref) => {
+    setTimeout(() => {
+      const field = ref?.current;
+      const content = contentRef.current;
+      if (!field || !content || !field.measureLayout) return;
+      field.measureLayout(
+        content,
+        (x, y) => scrollRef.current?.scrollTo({ y: Math.max(0, y - 110), animated: true }),
+        () => {},
+      );
+    }, 250);
+  }, []);
+  const [payTab, setPayTab] = useState("upi"); // "upi" | "bank"
+  const [upiNote, setUpiNote] = useState("");
+  const [dateOpen, setDateOpen] = useState(false);
+  const [form, setForm] = useState(EMPTY_FORM);
+  const [submitting, setSubmitting] = useState(false);
+  const [formError, setFormError] = useState("");
+  const [formSuccess, setFormSuccess] = useState("");
 
-  const patch = useCallback(
-    (partial) => setState((prev) => ({ ...prev, ...partial })),
-    [],
-  );
+  const historySummary = useMemo(() => {
+    if (loading) return "Loading…";
+    if (historyError) return "Couldn't load. Tap to retry.";
+    if (!history.length) return "No submissions yet";
+    const pending = history.filter((e) => toneOf(statusOf(e)) === "wait").length;
+    return `${history.length} submission${history.length === 1 ? "" : "s"}${pending ? ` · ${pending} pending` : ""}`;
+  }, [history, historyError, loading]);
 
-  const fetchWalletData = useCallback(async () => {
-    if (!userId) return;
+  const setField = useCallback((key, value) => setForm((prev) => ({ ...prev, [key]: value })), []);
 
-    patch({ isLoading: true, error: null });
-
-    try {
-      const [balRes, txRes, utrRes] = await Promise.all([
-        getWalletBalance(userId),
-        getWalletTransactions(userId),
-        fetchWalletUtrDetails(userId).catch(() => []),
-      ]);
-
-      const txList = Array.isArray(txRes)
-        ? txRes
-        : Array.isArray(txRes?.content)
-          ? txRes.content
-          : Array.isArray(txRes?.transactions)
-            ? txRes.transactions
-            : Array.isArray(txRes?.data)
-              ? txRes.data
-              : [];
-      const utrList = Array.isArray(utrRes)
-        ? utrRes
-        : Array.isArray(utrRes?.data)
-          ? utrRes.data
-          : Array.isArray(utrRes?.content)
-            ? utrRes.content
-            : [];
-
-      patch({
-        balance: balRes?.balance ?? balRes?.data?.balance ?? 0,
-        transactions: txList,
-        utrRequests: utrList,
-      });
-    } catch (err) {
-      logger.error('[Wallet] Fetch failed:', err);
-      patch({ error: err.message || 'Failed to load wallet' });
-    } finally {
-      patch({ isLoading: false, isRefreshing: false });
+  const loadWallet = useCallback(async () => {
+    if (!userId) {
+      setLoading(false);
+      setHistoryError("Unable to identify your account. Please sign in again.");
+      return;
     }
-  }, [userId, patch]);
-
-  useEffect(() => {
-    fetchWalletData();
+    setHistoryError("");
+    const [balRes, utrRes, txRes] = await Promise.allSettled([
+      getWalletBalance(userId),
+      fetchWalletUtrDetails(userId),
+      getWalletTransactions(userId),
+    ]);
+    let fallback = 0;
+    if (balRes.status === "fulfilled") {
+      const raw = Number(balRes.value?.data?.balance ?? balRes.value?.balance ?? 0);
+      fallback = Number.isFinite(raw) ? round2(raw) : 0;
+    } else {
+      logger.error("[Wallet] balance failed:", balRes.reason);
+    }
+    if (utrRes.status === "fulfilled") {
+      const read = readUtrResponse(utrRes.value);
+      setBalance(read.balance ?? fallback);
+      setHistory(read.history);
+    } else {
+      logger.error("[Wallet] UTR history failed:", utrRes.reason);
+      setBalance(fallback);
+      setHistory([]);
+      setHistoryError(utrRes.reason?.message || "Unable to load verification history.");
+    }
+    if (txRes.status === "fulfilled") {
+      const items = txRes.value?.items ?? txRes.value;
+      setTransactions(Array.isArray(items) ? items : []);
+    }
+    setLoading(false);
+    setRefreshing(false);
   }, [userId]);
 
-  const handleRefresh = () => {
-    patch({ isRefreshing: true });
-    fetchWalletData();
-  };
+  useEffect(() => {
+    loadWallet();
+  }, [loadWallet]);
 
-  const handlePickUtrProof = async () => {
+  const onRefresh = useCallback(() => {
+    setRefreshing(true);
+    loadWallet();
+  }, [loadWallet]);
+
+  const pickDocument = async () => {
     const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (!perm.granted) {
-      Alert.alert('Permission Required', 'Please allow photo library access to upload your payment screenshot.');
+      setFormError("Please allow photo access to upload your payment receipt or screenshot.");
       return;
     }
-    const res = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ['images'],
-      quality: 0.85,
-    });
+    const res = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ["images"], quality: 0.85 });
     if (!res.canceled && res.assets?.[0]) {
       const asset = res.assets[0];
-      setUtrProof({
+      setField("file", {
         uri: asset.uri,
-        name: asset.fileName || 'utr-receipt.jpg',
-        type: asset.mimeType || 'image/jpeg',
+        name: asset.fileName || "wallet-utr-proof.jpg",
+        type: asset.mimeType || "image/jpeg",
       });
+      setFormError("");
     }
   };
 
-  const handleSubmitUtr = async () => {
-    const amt = Number(utrAmount);
-    if (!Number.isFinite(amt) || amt <= 0) {
-      Alert.alert('Invalid Amount', 'Please enter a valid transaction amount.');
+  // Same checks, order and payload as the website's "Submit for verification".
+  const submit = async () => {
+    const amount = Number(form.transactionAmount);
+    setFormError("");
+    setFormSuccess("");
+    if (!userId) {
+      setFormError("Your session has expired. Please sign in again.");
       return;
     }
-    if (!utrNumber.trim()) {
-      Alert.alert('UTR Required', 'Please enter the bank UTR / reference number.');
+    if (!form.file) {
+      setFormError("Please upload the payment document.");
       return;
     }
-    if (!utrProof?.uri) {
-      Alert.alert('Receipt Required', 'Please attach the payment proof screenshot.');
+    if (!Number.isFinite(amount) || amount <= 0) {
+      setFormError("Enter a valid transaction amount.");
       return;
     }
-    setSubmittingUtr(true);
+    if (!form.transactionDate || !form.utrNumber.trim()) {
+      setFormError("Enter the transaction date and UTR number.");
+      return;
+    }
+    setSubmitting(true);
     try {
-      const docRes = await uploadWalletDocument(userId, utrProof);
-      const responseData = Array.isArray(docRes?.data) ? docRes.data[0] : docRes?.data;
-      const documentId = Number(
-        responseData?.documentId ?? docRes?.documentId ?? responseData?.id ?? docRes?.id,
-      );
+      const upload = await uploadWalletDocument(userId, form.file);
+      const data = Array.isArray(upload?.data) ? upload.data[0] : upload?.data;
+      const documentId = Number(data?.documentId ?? upload?.documentId ?? data?.id ?? upload?.id);
       if (!Number.isInteger(documentId) || documentId <= 0) {
-        throw new Error('Document upload did not return a valid document ID.');
+        throw new Error("The document upload did not return a valid document ID.");
       }
-      const dateStr = utrDate.trim() || new Date().toISOString().slice(0, 10);
       await saveWalletUtrDetails({
         userId: Number(userId),
-        transactionAmount: amt,
-        transactionDate: new Date(`${dateStr}T00:00:00`).toISOString(),
+        transactionAmount: amount,
+        transactionDate: new Date(`${form.transactionDate}T00:00:00`).toISOString(),
         documentId,
-        utrNumber: utrNumber.trim(),
-        comments: utrComments.trim() || undefined,
+        utrNumber: form.utrNumber.trim(),
+        ...(form.comments.trim() ? { comments: form.comments.trim() } : {}),
       });
-      setUtrModalOpen(false);
-      setUtrAmount('');
-      setUtrNumber('');
-      setUtrComments('');
-      setUtrProof(null);
-      Alert.alert('Request Submitted', 'Your wallet top-up request has been submitted for verification.');
-      fetchWalletData();
+      setForm(EMPTY_FORM);
+      setFormSuccess("UTR details submitted successfully. Track its status in Bank transfer history.");
+      loadWallet();
     } catch (err) {
-      Alert.alert('Submission Failed', err?.message || 'Unable to submit UTR details.');
+      setFormError(err?.message || "Unable to submit UTR details.");
     } finally {
-      setSubmittingUtr(false);
+      setSubmitting(false);
     }
   };
 
-  const formatINR = (amount) =>
-    new Intl.NumberFormat('en-IN', {
-      style: 'currency',
-      currency: 'INR',
-      maximumFractionDigits: 0,
-    }).format(amount);
-
-  const formatDate = (dateString) =>
-    new Date(dateString).toLocaleDateString('en-IN', {
-      day: '2-digit',
-      month: 'short',
-      year: 'numeric',
-    });
-
-  const getFilteredTransactions = () => {
-    const list = Array.isArray(state.transactions) ? state.transactions : [];
-    if (state.filter === 'ALL') return list;
-    if (state.filter === 'CREDIT') return list.filter((tx) => tx.type === 'LOAD');
-    if (state.filter === 'DEBIT') return list.filter((tx) => tx.type !== 'LOAD');
-    return list;
-  };
-
-  const filteredTransactions = getFilteredTransactions();
-  const renderHeader = () => (
-    <>
-      <View style={styles.balanceCard}>
-        <View style={styles.balanceHeaderRow}>
-          <View style={styles.balanceIconWrap}>
-            <Ionicons name="wallet" size={16} color={pgTheme.colors.onPrimary} />
-          </View>
-          <Text accessibilityRole="header" style={styles.balanceLabel}>Available Balance</Text>
-        </View>
-        <Text style={styles.balanceValue}>
-          {state.isLoading ? '—' : formatINR(state.balance)}
-        </Text>
-        <View style={styles.balanceFooterRow}>
-          <Text style={styles.balanceFooterText}>OxyGold Secure Wallet</Text>
-          <TouchableOpacity
-            onPress={() => setUtrModalOpen(true)}
-            style={styles.addFundsBtn}
-            activeOpacity={0.8}
-          >
-            <Ionicons name="add-circle-outline" size={15} color={pgTheme.colors.primary} />
-            <Text style={styles.addFundsBtnText}>Add Funds (UTR)</Text>
-          </TouchableOpacity>
-        </View>
-      </View>
-
-      {state.utrRequests.length > 0 && (
-        <View style={styles.section}>
-          <View style={styles.sectionHeaderRow}>
-            <Text accessibilityRole="header" style={styles.sectionLabel}>Top-Up Requests</Text>
-            <Text style={styles.sectionCountText}>{state.utrRequests.length}</Text>
-          </View>
-          <View style={styles.utrListCard}>
-            {state.utrRequests.slice(0, 5).map((req, idx) => (
-              <View
-                key={String(req.id || req.utrNumber || idx)}
-                style={[styles.utrItemRow, idx < Math.min(state.utrRequests.length, 5) - 1 && styles.txRowDivider]}
-              >
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.txTitle}>UTR: {req.utrNumber || '—'}</Text>
-                  <Text style={styles.txDate}>{req.transactionDate || formatDate(req.createdAt)}</Text>
-                </View>
-                <View style={styles.txRight}>
-                  <Text style={styles.txAmount}>+{formatINR(req.transactionAmount || 0)}</Text>
-                  <Text style={styles.txStatusText}>{req.status || 'PENDING'}</Text>
-                </View>
-              </View>
-            ))}
-          </View>
-        </View>
-      )}
-
-      <View accessibilityRole="tablist" style={styles.filterRow}>
-        {FILTERS.map((filter) => {
-          const active = state.filter === filter;
-          return (
-            <TouchableOpacity
-              key={filter}
-              accessibilityRole="tab"
-              accessibilityState={{ selected: active }}
-              onPress={() => patch({ filter })}
-              style={[styles.filterChip, active && styles.filterChipActive]}
-              activeOpacity={0.75}
-            >
-              <Text style={[styles.filterChipText, active && styles.filterChipTextActive]}>
-                {filter}
-              </Text>
-            </TouchableOpacity>
-          );
-        })}
-      </View>
-
-      <View style={styles.section}>
-        <View style={styles.sectionHeaderRow}>
-          <Text accessibilityRole="header" style={styles.sectionLabel}>Recent Activity</Text>
-          <View style={styles.sectionCountRow}>
-            <Ionicons name="time-outline" size={12} color={C.navyLight} />
-            <Text style={styles.sectionCountText}>{filteredTransactions.length}</Text>
-          </View>
-        </View>
-      </View>
-    </>
-  );
-
   return (
-    <PgLayout title="My Wallet" showBack onBack={() => navigation.goBack()}>
-      <FlatList
+    <PgLayout title="My Wallet" showBack onBack={() => navigation.goBack()} hideBottomBar={kbOpen}>
+      <ScrollView
+        ref={scrollRef}
         style={styles.root}
         contentContainerStyle={styles.scroll}
+        keyboardShouldPersistTaps="handled"
+        automaticallyAdjustKeyboardInsets
         showsVerticalScrollIndicator={false}
-        data={filteredTransactions}
-        keyExtractor={(item) => item.transactionId?.toString()}
-        refreshing={state.isRefreshing}
-        onRefresh={handleRefresh}
-        ListHeaderComponent={renderHeader()}
-        ListEmptyComponent={state.isLoading && state.transactions.length === 0 ? (
-          <PgLoader label="Loading transactions..." fullscreen={false} />
-        ) : (
-          <View style={styles.emptyBox}>
-            <Ionicons name="time-outline" size={40} color={C.border} />
-            <Text style={styles.emptyText}>No transactions found</Text>
-          </View>
-        )}
-        ListFooterComponent={state.error ? (
-          <View style={styles.errorBox}>
-            <Text style={styles.errorText}>{state.error}</Text>
-          </View>
-        ) : null}
-        renderItem={({ item, index }) => (
-          <WalletTransaction
-            transaction={item}
-            first={index === 0}
-            last={index === filteredTransactions.length - 1}
-          />
-        )}
-      />
-
-      <Modal
-        visible={utrModalOpen}
-        transparent
-        animationType="slide"
-        statusBarTranslucent
-        onRequestClose={() => setUtrModalOpen(false)}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
       >
-        <View style={[styles.modalOverlay, keyboardHeight > 0 && { paddingBottom: keyboardHeight }]}>
-          <View style={styles.modalCard}>
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Add Funds via Bank UTR</Text>
-              <TouchableOpacity onPress={() => setUtrModalOpen(false)}>
-                <Ionicons name="close" size={22} color={C.navy} />
+        <View ref={contentRef} collapsable={false} style={styles.stack}>
+        {/* Balance */}
+        <LinearGradient
+          colors={BALANCE_BG}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 1 }}
+          style={styles.balanceCard}
+        >
+          <View style={styles.balanceText}>
+            <Text style={styles.balanceLabel}>WALLET BALANCE</Text>
+            {loading ? (
+              <ActivityIndicator color={pgTheme.colors.goldSoft} style={styles.balanceLoader} />
+            ) : (
+              <Text style={styles.balanceValue} numberOfLines={1} adjustsFontSizeToFit>
+                {formatINR(balance)}
+              </Text>
+            )}
+          </View>
+          <TouchableOpacity
+            style={styles.howBtn}
+            onPress={() => setHowOpen(true)}
+            activeOpacity={0.8}
+            accessibilityRole="button"
+          >
+            <Ionicons name="help-circle-outline" size={15} color={CHAMPAGNE} />
+            <Text style={styles.howBtnText}>How it works</Text>
+          </TouchableOpacity>
+          <View style={styles.walletIcon}>
+            <Ionicons name="wallet-outline" size={18} color={CHAMPAGNE} />
+          </View>
+        </LinearGradient>
+
+        {/* Bank transfer history: its own sheet, opened from here */}
+        <TouchableOpacity
+          style={styles.historyBtn}
+          onPress={() => setHistoryOpen(true)}
+          activeOpacity={0.8}
+          accessibilityRole="button"
+          accessibilityLabel="Bank transfer history"
+        >
+          <View style={styles.historyIcon}>
+            <Ionicons name="receipt-outline" size={17} color={pgTheme.colors.goldInk} />
+          </View>
+          <View style={styles.historyBtnCopy}>
+            <Text style={styles.historyBtnTitle}>Bank transfer history</Text>
+            <Text style={styles.historyBtnSub} numberOfLines={1}>{historySummary}</Text>
+          </View>
+          <Ionicons name="chevron-forward" size={18} color={pgTheme.colors.textMuted} />
+        </TouchableOpacity>
+
+        {/* Pay to OxyGold: UPI QR or bank transfer */}
+        <View style={styles.card}>
+          <Text accessibilityRole="header" style={styles.cardTitle}>Pay to OxyGold</Text>
+          <Text style={styles.cardSub}>Pay by UPI QR or bank transfer, then submit your UTR below.</Text>
+          <View style={styles.segment} accessibilityRole="tablist">
+            {[
+              { key: "upi", label: "UPI QR", icon: "qr-code-outline" },
+              { key: "bank", label: "Bank transfer", icon: "business-outline" },
+            ].map((t) => {
+              const on = payTab === t.key;
+              return (
+                <TouchableOpacity
+                  key={t.key}
+                  style={[styles.segmentBtn, on && styles.segmentOn]}
+                  onPress={() => setPayTab(t.key)}
+                  activeOpacity={0.8}
+                  accessibilityRole="tab"
+                  accessibilityState={{ selected: on }}
+                >
+                  <Ionicons name={t.icon} size={15} color={on ? pgTheme.colors.goldInk : pgTheme.colors.textMuted} />
+                  <Text style={[styles.segmentText, on && styles.segmentTextOn]}>{t.label}</Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+
+          {payTab === "upi" ? (
+            <View style={styles.upiWrap}>
+              <View style={styles.qrFrame}>
+                <Image source={UPI_QR} style={styles.qr} resizeMode="contain" accessibilityLabel="OxyGold UPI QR code" />
+              </View>
+              <Text style={styles.upiPayee}>{UPI_PAYEE}</Text>
+              <Text style={styles.upiId} selectable>
+                UPI ID: {UPI_ID}
+              </Text>
+              <TouchableOpacity
+                style={styles.upiBtn}
+                activeOpacity={0.85}
+                onPress={() =>
+                  Linking.openURL(UPI_URI)
+                    .then(() => setUpiNote(""))
+                    .catch(() => setUpiNote("No UPI app found on this phone. Scan the QR from another device instead."))
+                }
+              >
+                <Ionicons name="phone-portrait-outline" size={16} color={pgTheme.colors.goldInk} />
+                <Text style={styles.upiBtnText}>Pay with UPI app</Text>
+              </TouchableOpacity>
+              <Text style={[styles.copyHint, styles.upiHint]}>
+                {upiNote || "Scan with any UPI app (GPay, PhonePe, Paytm, BHIM), enter the amount and pay. Keep the UTR / UPI reference number."}
+              </Text>
+            </View>
+          ) : (
+            <>
+              <View style={styles.bankGrid}>
+                {BANK_DETAILS.map((row) => (
+                  <View key={row.label} style={styles.bankCell}>
+                    <Text style={styles.bankLabel}>{row.label}</Text>
+                    <Text style={styles.bankValue} selectable>
+                      {row.value}
+                    </Text>
+                  </View>
+                ))}
+              </View>
+              <Text style={styles.copyHint}>NEFT, RTGS or IMPS. Long-press a detail to copy it.</Text>
+            </>
+          )}
+        </View>
+
+        {/* Add money */}
+        <View style={[styles.card, styles.formCard]}>
+          <Text accessibilityRole="header" style={styles.cardTitle}>Add money by bank transfer</Text>
+          <Text style={styles.cardSub}>Upload your payment proof and submit the UTR number for verification.</Text>
+
+          <Text style={styles.inputLabel}>Transaction amount</Text>
+          <Field
+            onFocusField={focusField}
+            style={styles.input}
+            value={form.transactionAmount}
+            onChangeText={(v) => setField("transactionAmount", v.replace(/[^0-9.]/g, ""))}
+            keyboardType="decimal-pad"
+            placeholder="Enter amount"
+            placeholderTextColor={pgTheme.colors.textDisabled}
+          />
+
+          <Text style={styles.inputLabel}>Transaction date</Text>
+          <TouchableOpacity style={[styles.input, styles.dateInput]} onPress={() => setDateOpen(true)} activeOpacity={0.8}>
+            <Text style={form.transactionDate ? styles.inputText : styles.placeholderText}>
+              {form.transactionDate ? formatYmd(form.transactionDate) : "dd-mm-yyyy"}
+            </Text>
+            <Ionicons name="calendar-outline" size={18} color={pgTheme.colors.textMuted} />
+          </TouchableOpacity>
+
+          <Text style={styles.inputLabel}>UTR number</Text>
+          <Field
+            onFocusField={focusField}
+            style={styles.input}
+            value={form.utrNumber}
+            onChangeText={(v) => setField("utrNumber", v)}
+            autoCapitalize="characters"
+            autoCorrect={false}
+            placeholder="Enter UTR / UPI reference number"
+            placeholderTextColor={pgTheme.colors.textDisabled}
+          />
+
+          <Text style={styles.inputLabel}>Payment document</Text>
+          {form.file ? (
+            <View style={styles.fileRow}>
+              <Image source={{ uri: form.file.uri }} style={styles.fileThumb} />
+              <Text style={styles.fileName} numberOfLines={1}>
+                {form.file.name}
+              </Text>
+              <TouchableOpacity onPress={pickDocument} hitSlop={8}>
+                <Text style={styles.fileAction}>Change</Text>
+              </TouchableOpacity>
+              <TouchableOpacity onPress={() => setField("file", null)} hitSlop={8} accessibilityLabel="Remove document">
+                <Ionicons name="close-circle" size={20} color={pgTheme.colors.textMuted} />
               </TouchableOpacity>
             </View>
-            <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 12 }}>
-              <View>
-                <Text style={styles.inputLabel}>Amount (₹) *</Text>
-                <TextInput
-                  style={styles.input}
-                  value={utrAmount}
-                  onChangeText={setUtrAmount}
-                  keyboardType="numeric"
-                  placeholder="e.g. 5000"
-                  placeholderTextColor={C.textMuted}
-                />
+          ) : (
+            <TouchableOpacity style={styles.fileRow} onPress={pickDocument} activeOpacity={0.8}>
+              <View style={styles.fileChip}>
+                <Text style={styles.fileChipText}>Choose file</Text>
               </View>
-              <View>
-                <Text style={styles.inputLabel}>UTR / Reference Number *</Text>
-                <TextInput
-                  style={styles.input}
-                  value={utrNumber}
-                  onChangeText={setUtrNumber}
-                  placeholder="Enter bank UTR number"
-                  placeholderTextColor={C.textMuted}
-                />
-              </View>
-              <View>
-                <Text style={styles.inputLabel}>Transaction Date (YYYY-MM-DD)</Text>
-                <TextInput
-                  style={styles.input}
-                  value={utrDate}
-                  onChangeText={setUtrDate}
-                  placeholder="YYYY-MM-DD"
-                  placeholderTextColor={C.textMuted}
-                />
-              </View>
-              <View>
-                <Text style={styles.inputLabel}>Comments (Optional)</Text>
-                <TextInput
-                  style={styles.input}
-                  value={utrComments}
-                  onChangeText={setUtrComments}
-                  placeholder="Any remarks"
-                  placeholderTextColor={C.textMuted}
-                />
-              </View>
-              <TouchableOpacity style={styles.uploadBtn} onPress={handlePickUtrProof}>
-                <Ionicons name="cloud-upload-outline" size={18} color={C.gold} />
-                <Text style={styles.uploadBtnText}>
-                  {utrProof ? `Selected: ${utrProof.name}` : 'Upload Payment Screenshot *'}
-                </Text>
-              </TouchableOpacity>
-              {utrProof?.uri && (
-                <Image source={{ uri: utrProof.uri }} style={styles.proofThumb} resizeMode="cover" />
+              <Text style={styles.placeholderText}>Receipt or screenshot</Text>
+            </TouchableOpacity>
+          )}
+
+
+          {formError || formSuccess ? (
+            <View style={[styles.notice, formError ? styles.noticeBad : styles.noticeOk]} accessibilityLiveRegion="polite">
+              <Ionicons
+                name={formError ? "alert-circle-outline" : "checkmark-circle-outline"}
+                size={15}
+                color={formError ? pgTheme.colors.danger : pgTheme.colors.success}
+              />
+              <Text style={[styles.noticeText, { color: formError ? pgTheme.colors.danger : pgTheme.colors.success }]}>
+                {formError || formSuccess}
+              </Text>
+            </View>
+          ) : null}
+
+          <TouchableOpacity
+            style={[styles.submitBtn, submitting && styles.submitBtnBusy]}
+            onPress={submit}
+            disabled={submitting}
+            activeOpacity={0.85}
+          >
+            {submitting ? <ActivityIndicator size="small" color={pgTheme.colors.onPrimary} /> : null}
+            <Text style={styles.submitText}>{submitting ? "Uploading and submitting..." : "Submit for verification"}</Text>
+          </TouchableOpacity>
+        </View>
+
+        {/* Wallet activity (credits / purchases), when the server has any */}
+        {transactions.length > 0 ? (
+          <View style={styles.section}>
+            <Text accessibilityRole="header" style={[styles.sectionTitle, styles.activityTitle]}>Wallet activity</Text>
+            <View style={styles.txCard}>
+              {transactions.map((tx, i) => (
+                <WalletTransaction key={String(tx.transactionId ?? i)} transaction={tx} last={i === transactions.length - 1} />
+              ))}
+            </View>
+          </View>
+        ) : null}
+        </View>
+      </ScrollView>
+
+      <Modal visible={historyOpen} transparent animationType="slide" statusBarTranslucent onRequestClose={() => setHistoryOpen(false)}>
+        <View style={styles.sheetOverlay}>
+          <Pressable style={styles.sheetBackdrop} onPress={() => setHistoryOpen(false)} />
+          <View style={styles.sheet}>
+            <View style={styles.sheetHead}>
+              <Text accessibilityRole="header" style={styles.sheetTitle}>Bank transfer history</Text>
+              {loading || refreshing ? <ActivityIndicator size="small" color={pgTheme.colors.goldInk} /> : (
+                <TouchableOpacity onPress={onRefresh} hitSlop={10} accessibilityLabel="Refresh">
+                  <Ionicons name="refresh" size={19} color={pgTheme.colors.textMuted} />
+                </TouchableOpacity>
               )}
-              <TouchableOpacity
-                style={[styles.submitBtn, submittingUtr && { opacity: 0.65 }]}
-                onPress={handleSubmitUtr}
-                disabled={submittingUtr}
-              >
-                {submittingUtr ? (
-                  <ActivityIndicator size="small" color={pgTheme.colors.onPrimary} />
-                ) : (
-                  <Text style={styles.submitBtnText}>Submit Top-Up Request</Text>
-                )}
+              <TouchableOpacity onPress={() => setHistoryOpen(false)} hitSlop={10} accessibilityLabel="Close">
+                <Ionicons name="close" size={22} color={pgTheme.colors.text} />
               </TouchableOpacity>
+            </View>
+            <ScrollView contentContainerStyle={styles.sheetBody} showsVerticalScrollIndicator={false}>
+              {historyError ? (
+                <View style={[styles.notice, styles.noticeBad]}>
+                  <Ionicons name="alert-circle-outline" size={15} color={pgTheme.colors.danger} />
+                  <Text style={[styles.noticeText, { color: pgTheme.colors.danger }]}>{historyError}</Text>
+                  <TouchableOpacity onPress={onRefresh} hitSlop={8}>
+                    <Text style={styles.retry}>Try again</Text>
+                  </TouchableOpacity>
+                </View>
+              ) : !loading && history.length === 0 ? (
+                <Text style={styles.emptyBox}>No bank transfer submissions yet.</Text>
+              ) : (
+                history.map((entry, index) => <HistoryRow key={String(entry.id ?? entry.utrId ?? entry.documentId ?? index)} entry={entry} />)
+              )}
             </ScrollView>
           </View>
         </View>
       </Modal>
+
+      <HowItWorksModal visible={howOpen} onClose={() => setHowOpen(false)} />
+      <DatePickerModal
+        visible={dateOpen}
+        value={form.transactionDate}
+        onClose={() => setDateOpen(false)}
+        onPick={(ymd) => {
+          setField("transactionDate", ymd);
+          setDateOpen(false);
+        }}
+      />
     </PgLayout>
   );
 };
 
-const WalletTransaction = React.memo(({ transaction, first, last }) => {
-  const credit = transaction.type === 'LOAD';
-  const statusColor = transaction.status === 'SUCCESS' ? C.green : pgTheme.colors.warning;
+const HistoryRow = React.memo(function HistoryRow({ entry }) {
+  const status = statusOf(entry);
+  const tone = toneOf(status);
+  const amount = entry.transactionAmount ?? entry.amount;
+  const date = entry.transactionDate ?? entry.createdAt;
+  const comment = entry.comments ?? entry.comment;
+  const slipUrl = resolveImageUrl(entry.transactionSlipUrl ?? entry.documentUrl ?? entry.documentPath);
   return (
-    <View style={[styles.txRow, first && styles.txFirst, last ? styles.txLast : styles.txRowDivider]}>
-      <View style={styles.txLeft}>
-        <View style={[styles.txIconWrap, credit ? styles.txIconWrapCredit : styles.txIconWrapDebit]}>
-          <Ionicons
-            name={credit ? 'arrow-up-outline' : 'arrow-down-outline'}
-            size={18}
-            color={credit ? C.green : C.red}
-          />
+    <View style={styles.historyCard}>
+      <View style={styles.historyTop}>
+        <View style={styles.historyLeft}>
+          <Text style={styles.historyUtr} selectable>
+            UTR: {entry.utrNumber ?? entry.utr ?? "—"}
+          </Text>
+          <Text style={styles.historyDate}>{date ? formatDateOnly(date) : "—"}</Text>
         </View>
-        <View style={{ flexShrink: 1 }}>
-          <Text style={styles.txTitle}>{credit ? 'Added to Wallet' : 'Product Purchase'}</Text>
-          <Text style={styles.txDate}>{formatDate(transaction.createdAt)}</Text>
+        <View style={styles.historyRight}>
+          {amount != null ? <Text style={styles.historyAmount}>{formatINR(amount)}</Text> : null}
+          <View style={[styles.pill, styles[`pill_${tone}`]]}>
+            <Text style={[styles.pillText, styles[`pillText_${tone}`]]}>{status || "STATUS UNAVAILABLE"}</Text>
+          </View>
         </View>
       </View>
-      <View style={styles.txRight}>
-        <Text style={[styles.txAmount, credit && styles.txAmountCredit]}>
-          {credit ? '+' : '-'}{formatINR(transaction.amount)}
-        </Text>
-        <View style={styles.txStatusRow}>
-          <View style={[styles.txStatusDot, { backgroundColor: statusColor }]} />
-          <Text style={styles.txStatusText}>{transaction.status}</Text>
+      {comment || slipUrl ? (
+        <View style={styles.historyFoot}>
+          {comment ? <Text style={styles.historyComment}>{comment}</Text> : null}
+          {slipUrl ? (
+            <TouchableOpacity onPress={() => Linking.openURL(slipUrl).catch(() => {})} hitSlop={6}>
+              <Text style={styles.slipLink}>View payment slip</Text>
+            </TouchableOpacity>
+          ) : null}
         </View>
+      ) : null}
+    </View>
+  );
+});
+
+const WalletTransaction = React.memo(function WalletTransaction({ transaction, last }) {
+  const credit = transaction.type === "LOAD";
+  return (
+    <View style={[styles.txRow, !last && styles.txDivider]}>
+      <View style={[styles.txIcon, credit ? styles.txIconCredit : styles.txIconDebit]}>
+        <Ionicons
+          name={credit ? "arrow-down-outline" : "arrow-up-outline"}
+          size={16}
+          color={credit ? pgTheme.colors.success : pgTheme.colors.danger}
+        />
+      </View>
+      <View style={styles.txMid}>
+        <Text style={styles.txTitle}>{credit ? "Added to wallet" : "Product purchase"}</Text>
+        <Text style={styles.historyDate}>{transaction.createdAt ? formatDateOnly(transaction.createdAt) : "—"}</Text>
+      </View>
+      <View style={styles.historyRight}>
+        <Text style={[styles.historyAmount, credit && { color: pgTheme.colors.success }]}>
+          {credit ? "+" : "-"}
+          {formatINR(transaction.amount)}
+        </Text>
+        {transaction.status ? <Text style={styles.txStatus}>{transaction.status}</Text> : null}
       </View>
     </View>
   );
 });
 
+function HowItWorksModal({ visible, onClose }) {
+  return (
+    <Modal visible={visible} transparent animationType="fade" statusBarTranslucent onRequestClose={onClose}>
+      <Pressable style={styles.overlay} onPress={onClose}>
+        <Pressable style={styles.dialog} onPress={() => {}}>
+          <View style={styles.dialogHead}>
+            <Ionicons name="help-circle-outline" size={20} color={pgTheme.colors.goldInk} />
+            <Text style={styles.dialogTitle}>How OxyGold Wallet Works</Text>
+            <TouchableOpacity onPress={onClose} hitSlop={10} accessibilityLabel="Close">
+              <Ionicons name="close" size={20} color={pgTheme.colors.textMuted} />
+            </TouchableOpacity>
+          </View>
+          {HOW_IT_WORKS.map((step, i) => (
+            <View key={step.title} style={styles.step}>
+              <View style={styles.stepNum}>
+                <Text style={styles.stepNumText}>{i + 1}</Text>
+              </View>
+              <View style={styles.stepBody}>
+                <Text style={styles.stepTitle}>{step.title}</Text>
+                <Text style={styles.stepText}>{step.text}</Text>
+              </View>
+            </View>
+          ))}
+          <TouchableOpacity style={styles.gotIt} onPress={onClose} activeOpacity={0.85}>
+            <Text style={styles.submitText}>Got it</Text>
+          </TouchableOpacity>
+        </Pressable>
+      </Pressable>
+    </Modal>
+  );
+}
+
+// Small month calendar (no native date picker in this build). Future dates are off.
+function DatePickerModal({ visible, value, onClose, onPick }) {
+  const today = useMemo(() => new Date(), [visible]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [month, setMonth] = useState(() => new Date(today.getFullYear(), today.getMonth(), 1));
+  useEffect(() => {
+    if (!visible) return;
+    const [y, m] = String(value || "").split("-").map(Number);
+    setMonth(y && m ? new Date(y, m - 1, 1) : new Date(today.getFullYear(), today.getMonth(), 1));
+  }, [visible, value, today]);
+  const todayYmd = toYmd(today);
+  const atCurrentMonth = month.getFullYear() === today.getFullYear() && month.getMonth() === today.getMonth();
+  const cells = useMemo(() => {
+    const first = month.getDay();
+    const days = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate();
+    const out = Array.from({ length: first }, () => null);
+    for (let d = 1; d <= days; d += 1) out.push(d);
+    while (out.length % 7) out.push(null);
+    return out;
+  }, [month]);
+  const shift = (n) => setMonth((m) => new Date(m.getFullYear(), m.getMonth() + n, 1));
+  return (
+    <Modal visible={visible} transparent animationType="fade" statusBarTranslucent onRequestClose={onClose}>
+      <Pressable style={styles.overlay} onPress={onClose}>
+        <Pressable style={styles.dialog} onPress={() => {}}>
+          <View style={styles.calHead}>
+            <TouchableOpacity onPress={() => shift(-1)} hitSlop={10} accessibilityLabel="Previous month">
+              <Ionicons name="chevron-back" size={20} color={pgTheme.colors.text} />
+            </TouchableOpacity>
+            <Text style={[styles.dialogTitle, styles.calTitle]}>
+              {MONTHS[month.getMonth()]} {month.getFullYear()}
+            </Text>
+            <TouchableOpacity
+              onPress={() => shift(1)}
+              disabled={atCurrentMonth}
+              hitSlop={10}
+              accessibilityLabel="Next month"
+            >
+              <Ionicons name="chevron-forward" size={20} color={atCurrentMonth ? pgTheme.colors.border : pgTheme.colors.text} />
+            </TouchableOpacity>
+          </View>
+          <View style={styles.calGrid}>
+            {WEEKDAYS.map((w, i) => (
+              <Text key={`w${i}`} style={styles.calWeek}>
+                {w}
+              </Text>
+            ))}
+            {cells.map((d, i) => {
+              if (!d) return <View key={`e${i}`} style={styles.calCell} />;
+              const ymd = toYmd(new Date(month.getFullYear(), month.getMonth(), d));
+              const future = ymd > todayYmd;
+              const selected = ymd === value;
+              return (
+                <TouchableOpacity
+                  key={ymd}
+                  style={[styles.calCell, selected && styles.calSelected]}
+                  disabled={future}
+                  onPress={() => onPick(ymd)}
+                >
+                  <Text
+                    style={[
+                      styles.calDay,
+                      ymd === todayYmd && styles.calToday,
+                      future && styles.calFuture,
+                      selected && styles.calSelectedText,
+                    ]}
+                  >
+                    {d}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+          <View style={styles.calFoot}>
+            <TouchableOpacity onPress={() => onPick(todayYmd)} hitSlop={8}>
+              <Text style={styles.slipLink}>Today</Text>
+            </TouchableOpacity>
+            <TouchableOpacity onPress={onClose} hitSlop={8}>
+              <Text style={styles.calCancel}>Cancel</Text>
+            </TouchableOpacity>
+          </View>
+        </Pressable>
+      </Pressable>
+    </Modal>
+  );
+}
+
+const c = pgTheme.colors;
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: pgTheme.colors.background },
-  scroll: { paddingBottom: pgTheme.space.xxl },
+  root: { flex: 1, backgroundColor: c.bgSubtle },
+  scroll: { padding: pgTheme.space.lg, paddingBottom: pgTheme.space.xxl },
+  stack: { gap: pgTheme.space.md },
 
-  // ── Balance Card ──
   balanceCard: {
-    marginHorizontal: pgTheme.space.lg,
-    marginTop: pgTheme.space.lg,
-    backgroundColor: pgTheme.colors.chrome,
-    borderWidth: 1,
-    borderColor: pgTheme.colors.brandGold,
-    borderRadius: 20,
-    padding: 20,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    borderRadius: 12,
+    paddingHorizontal: 16,
+    paddingVertical: 13,
   },
-  balanceHeaderRow: { flexDirection: 'row', alignItems: 'center', gap: pgTheme.space.sm, marginBottom: pgTheme.space.lg },
-  balanceIconWrap: {
-    width: 30,
-    height: 30,
-    borderRadius: pgTheme.radius.sm,
-    backgroundColor: pgTheme.colors.onDarkWash,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  balanceLabel: {
-    fontSize: pgTheme.type.caption.fontSize,
-    fontWeight: '700',
-    color: pgTheme.colors.onDarkText,
-    letterSpacing: 1.2,
-    textTransform: 'uppercase',
-  },
-  balanceValue: {
-    fontSize: pgTheme.type.heroLarge.fontSize,
-    fontWeight: '700',
-    color: pgTheme.colors.onPrimary,
-    letterSpacing: -0.5,
-  },
-  balanceFooterRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginTop: 20,
-    paddingTop: 14,
-    borderTopWidth: 1,
-    borderTopColor: pgTheme.colors.onDarkWash,
-  },
-  balanceFooterText: {
-    fontSize: pgTheme.type.caption.fontSize,
-    fontWeight: '600',
-    color: pgTheme.colors.onDarkText,
-    letterSpacing: 1,
-    textTransform: 'uppercase',
-  },
-  balanceCheckBadge: {
-    width: 24,
-    height: 24,
-    borderRadius: pgTheme.radius.md,
-    backgroundColor: pgTheme.colors.successTint,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-
-  // ── Filter Tabs ──
-  filterRow: { flexDirection: 'row', gap: pgTheme.space.sm, marginHorizontal: pgTheme.space.lg, marginTop: 20 },
-  filterChip: {
-    flex: 1,
-    borderRadius: pgTheme.radius.md,
-    paddingVertical: 11,
-    alignItems: 'center',
-    backgroundColor: C.card,
-    borderWidth: 1,
-    borderColor: C.border,
-  },
-  filterChipActive: { backgroundColor: C.gold, borderColor: C.gold },
-  filterChipText: {
-    fontSize: pgTheme.type.caption.fontSize,
-    fontWeight: '700',
-    color: C.navyLight,
-    letterSpacing: 1,
-    textTransform: 'uppercase',
-  },
-  filterChipTextActive: { color: pgTheme.colors.onPrimary },
-
-  // ── Section ──
-  section: { marginHorizontal: pgTheme.space.lg, marginTop: 22 },
-  sectionHeaderRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: pgTheme.space.md,
-    paddingHorizontal: 2,
-  },
-  sectionLabel: {
-    fontSize: pgTheme.type.caption.fontSize,
-    fontWeight: '700',
-    color: C.navyLight,
-    letterSpacing: 1,
-    textTransform: 'uppercase',
-  },
-  sectionCountRow: { flexDirection: 'row', alignItems: 'center', gap: pgTheme.space.xs },
-  sectionCountText: { fontSize: pgTheme.type.caption.fontSize, fontWeight: '700', color: C.textMuted },
-
-  stateBox: {
-    borderRadius: pgTheme.radius.lg,
-    borderWidth: 1,
-    borderColor: C.border,
-    backgroundColor: C.card,
-    paddingVertical: 48,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  emptyBox: {
-    marginHorizontal: pgTheme.layout.gutter,
-    borderRadius: pgTheme.radius.lg,
-    borderWidth: 1.5,
-    borderStyle: 'dashed',
-    borderColor: C.border,
-    backgroundColor: C.card,
-    paddingVertical: 48,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  emptyText: {
-    marginTop: 10,
-    fontSize: pgTheme.type.small.fontSize,
-    fontWeight: '600',
-    color: C.textMuted,
-  },
-
-  // ── Transaction List ──
-  txFirst: { borderTopLeftRadius: pgTheme.radius.md, borderTopRightRadius: pgTheme.radius.md },
-  txLast: { borderBottomLeftRadius: pgTheme.radius.md, borderBottomRightRadius: pgTheme.radius.md },
-  txRow: {
-    backgroundColor: pgTheme.colors.bg,
-    marginHorizontal: pgTheme.layout.gutter,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 14,
-    paddingVertical: pgTheme.space.md,
-  },
-  txRowDivider: { borderBottomWidth: 1, borderBottomColor: C.divider },
-  txLeft: { flexDirection: 'row', alignItems: 'center', gap: pgTheme.space.md, flex: 1 },
-  txIconWrap: {
-    width: 40,
-    height: 40,
-    borderRadius: pgTheme.radius.md,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  txIconWrapCredit: { backgroundColor: C.greenBg },
-  txIconWrapDebit: { backgroundColor: C.redBg },
-  txTitle: { fontSize: pgTheme.type.body.fontSize, fontWeight: '600', color: C.navy },
-  txDate: {
-    fontSize: pgTheme.type.caption.fontSize,
-    fontWeight: '600',
-    color: C.textMuted,
-    marginTop: 2,
-    textTransform: 'uppercase',
-  },
-  txRight: { alignItems: 'flex-end' },
-  txAmount: { fontSize: pgTheme.type.label.fontSize, fontWeight: '700', color: C.navy, letterSpacing: -0.2 },
-  txAmountCredit: { color: C.green },
-  txStatusRow: { flexDirection: 'row', alignItems: 'center', gap: pgTheme.space.xs, marginTop: 3 },
-  txStatusDot: { width: 5, height: 5, borderRadius: 3 },
-  txStatusText: {
-    fontSize: pgTheme.type.caption.fontSize,
-    fontWeight: '700',
-    color: C.textMuted,
-    letterSpacing: 0.4,
-  },
-
-  // ── Error ──
-  errorBox: {
-    marginHorizontal: pgTheme.layout.gutter,
-    marginTop: pgTheme.space.lg,
-    backgroundColor: C.redBg,
-    borderRadius: pgTheme.radius.md,
-    padding: pgTheme.space.md,
-    borderWidth: 1,
-    borderColor: pgTheme.colors.dangerTint,
-  },
-  errorText: { fontSize: pgTheme.type.small.fontSize, fontWeight: '600', color: C.red },
-  addFundsBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
+  balanceText: { flex: 1, minWidth: 0 },
+  balanceLabel: { fontSize: 11, fontWeight: "600", color: CHAMPAGNE, letterSpacing: 1.4, opacity: 0.9 },
+  balanceValue: { marginTop: 2, fontSize: 22, fontWeight: "700", color: "#FFFFFF", letterSpacing: -0.3 },
+  balanceLoader: { alignSelf: "flex-start", marginTop: 8 },
+  howBtn: {
+    flexDirection: "row",
+    alignItems: "center",
     gap: 5,
-    backgroundColor: pgTheme.colors.champagne,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: pgTheme.radius.sm,
-  },
-  addFundsBtnText: { fontSize: 12, fontWeight: '700', color: pgTheme.colors.primary },
-  utrListCard: {
-    backgroundColor: pgTheme.colors.bg,
-    borderRadius: pgTheme.radius.md,
     borderWidth: 1,
-    borderColor: C.border,
+    borderColor: "rgba(243,221,176,0.45)",
+    backgroundColor: "rgba(255,255,255,0.10)",
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
   },
-  utrItemRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
+  howBtnText: { fontSize: 12, fontWeight: "600", color: CHAMPAGNE },
+  walletIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: "rgba(255,255,255,0.12)",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  historyBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    backgroundColor: c.bg,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: c.border,
     paddingHorizontal: 14,
-    paddingVertical: 10,
+    paddingVertical: 12,
   },
-  modalOverlay: {
-    flex: 1,
-    backgroundColor: pgTheme.colors.overlay,
-    justifyContent: 'flex-end',
+  historyIcon: {
+    width: 34,
+    height: 34,
+    borderRadius: 10,
+    backgroundColor: c.pillBg,
+    alignItems: "center",
+    justifyContent: "center",
   },
-  modalCard: {
-    backgroundColor: pgTheme.colors.bg,
+  historyBtnCopy: { flex: 1, minWidth: 0 },
+  historyBtnTitle: { fontSize: 14, fontWeight: "600", color: c.text },
+  historyBtnSub: { marginTop: 2, fontSize: 12, color: c.textMuted },
+  sheetOverlay: { flex: 1, justifyContent: "flex-end", backgroundColor: c.overlay },
+  sheetBackdrop: { ...StyleSheet.absoluteFillObject },
+  sheet: {
+    maxHeight: "82%",
+    backgroundColor: c.bgSubtle,
     borderTopLeftRadius: 20,
     borderTopRightRadius: 20,
-    padding: pgTheme.space.lg,
-    maxHeight: '85%',
+    paddingBottom: 24,
   },
-  modalHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 14,
+  sheetHead: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 14,
+    paddingHorizontal: 18,
+    paddingVertical: 14,
+    backgroundColor: c.bg,
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: c.border,
   },
-  modalTitle: { fontSize: 17, fontWeight: '700', color: C.navy },
-  inputLabel: { fontSize: 12, fontWeight: '600', color: C.navyLight, marginBottom: 4 },
+  sheetTitle: { flex: 1, fontSize: 16, fontWeight: "600", color: c.text },
+  sheetBody: { padding: 16 },
+
+  card: { backgroundColor: c.bg, borderRadius: 12, borderWidth: 1, borderColor: c.border, padding: 16 },
+  formCard: {},
+  cardTitle: { ...pgTheme.type.cardTitle },
+  cardSub: { marginTop: 4, fontSize: 13, lineHeight: 18, color: c.textMuted },
+  segment: { flexDirection: "row", gap: 6, marginTop: 12, padding: 3, borderRadius: 10, backgroundColor: c.bgSubtle },
+  segmentBtn: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+    paddingVertical: 8,
+    borderRadius: 8,
+  },
+  segmentOn: { backgroundColor: c.bg, borderWidth: StyleSheet.hairlineWidth, borderColor: c.primaryBorder },
+  segmentText: { fontSize: 13, fontWeight: "600", color: c.textMuted },
+  segmentTextOn: { color: c.goldInk, fontWeight: "600" },
+  upiWrap: { alignItems: "center", marginTop: 14 },
+  qrFrame: { padding: 8, borderRadius: 12, borderWidth: 1, borderColor: c.border, backgroundColor: c.bg },
+  qr: { width: 210, height: 210 },
+  upiPayee: { marginTop: 10, fontSize: 14, fontWeight: "600", color: c.text, textAlign: "center" },
+  upiId: { marginTop: 3, fontSize: 12, color: c.textSecondary, textAlign: "center" },
+  upiBtn: {
+    marginTop: 12,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    borderWidth: 1,
+    borderColor: c.ivoryBorder,
+    backgroundColor: c.ivory,
+    borderRadius: 10,
+    minHeight: pgTheme.layout.buttonHeightSm,
+    paddingHorizontal: 16,
+  },
+  upiHint: { textAlign: "center", lineHeight: 16 },
+  upiBtnText: { fontSize: 13, fontWeight: "600", color: c.goldInk },
+  bankGrid: { flexDirection: "row", flexWrap: "wrap", marginTop: 12, rowGap: 12 },
+  bankCell: { width: "50%", paddingRight: 8 },
+  bankLabel: { fontSize: 12, color: c.textMuted },
+  bankValue: { marginTop: 3, fontSize: 13, fontWeight: "600", color: c.text },
+  copyHint: { marginTop: 12, fontSize: 12, color: c.textMuted },
+
+  inputLabel: { marginTop: 14, marginBottom: 6, fontSize: 12, fontWeight: "600", color: c.textSecondary },
   input: {
     borderWidth: 1,
-    borderColor: C.border,
-    borderRadius: pgTheme.radius.md,
+    borderColor: c.border,
+    backgroundColor: c.bg,
+    borderRadius: 10,
+    minHeight: pgTheme.layout.buttonHeight,
     paddingHorizontal: 12,
     paddingVertical: 10,
     fontSize: 14,
-    color: C.navy,
-    backgroundColor: pgTheme.colors.bgSubtle,
+    color: c.text,
   },
-  uploadBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    paddingVertical: 12,
-    borderRadius: pgTheme.radius.md,
+  dateInput: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  inputText: { fontSize: 14, color: c.text },
+  placeholderText: { fontSize: 14, color: c.textDisabled, flexShrink: 1 },
+  fileRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
     borderWidth: 1,
-    borderStyle: 'dashed',
-    borderColor: C.gold,
-    backgroundColor: pgTheme.colors.primaryTint,
+    borderColor: c.border,
+    backgroundColor: c.bg,
+    borderRadius: 10,
+    minHeight: pgTheme.layout.buttonHeight,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
   },
-  uploadBtnText: { fontSize: 13, fontWeight: '600', color: C.gold },
-  proofThumb: { width: '100%', height: 140, borderRadius: pgTheme.radius.md },
+  fileChip: { backgroundColor: c.pillBg, borderRadius: 6, paddingHorizontal: 10, paddingVertical: 6 },
+  fileChipText: { fontSize: 12, fontWeight: "600", color: c.pillInk },
+  fileThumb: { width: 36, height: 36, borderRadius: 6, backgroundColor: c.bgSubtle },
+  fileName: { flex: 1, fontSize: 13, color: c.text },
+  fileAction: { fontSize: 12, fontWeight: "600", color: c.goldInk },
+
+  notice: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 8,
+    marginTop: 14,
+    borderWidth: 1,
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  noticeBad: { backgroundColor: c.dangerTint, borderColor: c.dangerBorder },
+  noticeOk: { backgroundColor: c.successTint, borderColor: c.successBorder },
+  noticeText: { flex: 1, fontSize: 12, lineHeight: 17, fontWeight: "600" },
+  retry: { fontSize: 12, fontWeight: "600", color: c.danger, textDecorationLine: "underline" },
+
   submitBtn: {
-    backgroundColor: pgTheme.colors.primary,
-    borderRadius: pgTheme.radius.md,
-    paddingVertical: 13,
-    alignItems: 'center',
-    marginTop: 4,
+    marginTop: 16,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    backgroundColor: c.buyNowBg,
+    borderRadius: 10,
+    minHeight: pgTheme.layout.buttonHeight,
   },
-  submitBtnText: { fontSize: 14, fontWeight: '700', color: pgTheme.colors.onPrimary },
+  submitBtnBusy: { opacity: 0.65 },
+  submitText: { fontSize: 14, fontWeight: "600", color: c.onPrimary },
+
+  section: { marginTop: 4 },
+  sectionTitle: { flex: 1, ...pgTheme.type.section },
+  emptyBox: {
+    backgroundColor: c.bg,
+    borderWidth: 1,
+    borderColor: c.border,
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 14,
+    fontSize: 13,
+    color: c.textMuted,
+    textAlign: "center",
+  },
+  historyCard: {
+    backgroundColor: c.bg,
+    borderWidth: 1,
+    borderColor: c.border,
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    marginBottom: 10,
+  },
+  historyTop: { flexDirection: "row", justifyContent: "space-between", gap: 10 },
+  historyLeft: { flex: 1, minWidth: 0 },
+  historyRight: { alignItems: "flex-end" },
+  historyUtr: { fontSize: 13, fontWeight: "600", color: c.text },
+  historyDate: { marginTop: 3, fontSize: 12, color: c.textMuted },
+  historyAmount: { fontSize: 13, fontWeight: "700", color: c.text },
+  pill: { marginTop: 5, borderRadius: 999, paddingHorizontal: 8, paddingVertical: 3 },
+  pill_ok: { backgroundColor: c.successTint },
+  pill_bad: { backgroundColor: c.dangerTint },
+  pill_wait: { backgroundColor: c.warningTint },
+  pillText: { fontSize: 11, fontWeight: "600", letterSpacing: 0.4 },
+  pillText_ok: { color: c.success },
+  pillText_bad: { color: c.danger },
+  pillText_wait: { color: c.warning },
+  historyFoot: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
+    gap: 12,
+    marginTop: 10,
+    paddingTop: 8,
+    borderTopWidth: 1,
+    borderTopColor: c.divider,
+  },
+  historyComment: { flexShrink: 1, fontSize: 12, color: c.textSecondary },
+  slipLink: { fontSize: 12, fontWeight: "600", color: c.goldInk },
+
+  txCard: { backgroundColor: c.bg, borderWidth: 1, borderColor: c.border, borderRadius: 12, paddingHorizontal: 14 },
+  txRow: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 12 },
+  txDivider: { borderBottomWidth: 1, borderBottomColor: c.divider },
+  txIcon: { width: 34, height: 34, borderRadius: 10, alignItems: "center", justifyContent: "center" },
+  txIconCredit: { backgroundColor: c.successTint },
+  txIconDebit: { backgroundColor: c.dangerTint },
+  txMid: { flex: 1, minWidth: 0 },
+  txTitle: { fontSize: 13, fontWeight: "600", color: c.text },
+  txStatus: { marginTop: 3, fontSize: 11, fontWeight: "600", color: c.textMuted },
+
+  overlay: { flex: 1, backgroundColor: c.overlay, alignItems: "center", justifyContent: "center", padding: 20 },
+  dialog: { width: "100%", maxWidth: 420, backgroundColor: c.bg, borderRadius: 12, padding: 18 },
+  dialogHead: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    paddingBottom: 12,
+    marginBottom: 4,
+    borderBottomWidth: 1,
+    borderBottomColor: c.divider,
+  },
+  dialogTitle: { flex: 1, fontSize: 16, fontWeight: "600", color: c.text, textAlign: "left" },
+  step: { flexDirection: "row", gap: 12, marginTop: 12 },
+  stepNum: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    backgroundColor: c.pillBg,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  stepNumText: { fontSize: 11, fontWeight: "600", color: c.pillInk },
+  stepBody: { flex: 1 },
+  stepTitle: { fontSize: 13, fontWeight: "600", color: c.text },
+  stepText: { marginTop: 2, fontSize: 12, lineHeight: 17, color: c.textSecondary },
+  gotIt: {
+    alignSelf: "flex-end",
+    marginTop: 18,
+    backgroundColor: c.buyNowBg,
+    borderRadius: 10,
+    minHeight: pgTheme.layout.buttonHeightSm,
+    justifyContent: "center",
+    paddingHorizontal: 18,
+  },
+
+  calHead: { flexDirection: "row", alignItems: "center", gap: 12, marginBottom: 10 },
+  calTitle: { textAlign: "center" },
+  activityTitle: { marginBottom: 10 },
+  calGrid: { flexDirection: "row", flexWrap: "wrap" },
+  calWeek: { width: `${100 / 7}%`, textAlign: "center", fontSize: 11, fontWeight: "600", color: c.textMuted, paddingVertical: 6 },
+  calCell: { width: `${100 / 7}%`, aspectRatio: 1, alignItems: "center", justifyContent: "center", borderRadius: 999 },
+  calDay: { fontSize: 14, color: c.text },
+  calToday: { fontWeight: "600", color: c.goldInk },
+  calFuture: { color: c.border },
+  calSelected: { backgroundColor: c.buyNowBg },
+  calSelectedText: { color: c.onPrimary, fontWeight: "600" },
+  calFoot: { flexDirection: "row", justifyContent: "space-between", marginTop: 12 },
+  calCancel: { fontSize: 13, fontWeight: "600", color: c.textMuted },
 });
 
 export default PgWalletScreen;

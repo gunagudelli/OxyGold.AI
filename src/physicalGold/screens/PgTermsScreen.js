@@ -1,79 +1,34 @@
 import React from "react";
-import PgPolicyPage, { PgPolicySection as Section } from "../components/PgPolicyPage";
+import PgPolicyPage, { PgPolicySection as Section, PgPolicyContact } from "../components/PgPolicyPage";
 
+// Same text as the website (oxygold src/PhysicalGold/TermsConditions.tsx) — keep the two in sync.
 const PgTermsScreen = ({ navigation }) => (
-  <PgPolicyPage title="Terms & Conditions" icon="document-text-outline" onBack={() => navigation.goBack()}>
-    <Section title="1. Introduction">
-      Welcome to our platform. By purchasing physical gold from our
-      application, you agree to the following terms and conditions.
+  <PgPolicyPage title="Terms & Conditions" icon="document-text-outline" updated="Last Updated: September 2026" onBack={() => navigation.goBack()}>
+    <Section title="1. Acceptance of Terms">
+      {"By accessing and using OxyGold's website and services, you accept and agree to be bound by these Terms and Conditions. If you do not agree to these terms, please do not use our services.\n\nBy using the website, placing an order, or providing information to OxyGold, you acknowledge that your personal data may be processed as described in the applicable OxyGold Privacy Policy and privacy notices.\n\nAcceptance of these Terms and Conditions does not, by itself, constitute consent to every processing activity for which separate consent is required under applicable data protection law. Where consent is required, OxyGold will obtain it through an appropriate clear and affirmative action."}
     </Section>
-
     <Section title="2. Product Information">
-      • All gold products sold are 24K / 22K certified and sourced from
-      trusted vendors.{"\n"}• Product weight, purity, and price details
-      are clearly mentioned before purchase.{"\n"}• Prices are subject to
-      change based on live market rates.
+      {"All gold jewellery sold on OxyGold is:\n\n• BIS Hallmarked and certified for purity\n• Accompanied by proper certification and documentation\n• Subject to availability and may vary slightly from images shown\n• Priced according to current gold rates and making charges"}
     </Section>
-
-    <Section title="3. Pricing & Payment">
-      • Gold prices are dynamic and may change at any time.{"\n"}• Final
-      price will be confirmed at the time of order placement.{"\n"}•
-      Payments can be made via supported payment methods (UPI, Card, Net
-      Banking, etc.).{"\n"}• Applicable taxes (GST) will be included in
-      the final amount.
+    <Section title="3. Orders and Payment">
+      {"When you place an order:\n\n• You must provide accurate and complete information\n• Payment must be made in full before order processing (UPI, Cards, Net Banking, or OxyGold Wallet). Cash on Delivery (COD) is not available.\n• Once an order is confirmed and payment is processed, all sales are final — order cancellations and refunds are not permitted.\n• We reserve the right to refuse or cancel any order\n• Prices are subject to change without notice\n• All payments are processed securely through authorized payment gateways\n\nInformation provided while placing an order may include personal data such as identification, contact, delivery, payment-related, and transaction information. Such personal data will be processed only for specified purposes such as order processing, payment, delivery, customer support, fraud prevention, security, and compliance with applicable law.\n\nWhere processing is based on consent, OxyGold will provide the applicable notice and obtain consent through clear affirmative action where required by law."}
     </Section>
-
-    <Section title="4. Order Confirmation">
-      • Once the payment is successful, your order will be confirmed.
-      {"\n"}• You will receive an order confirmation via app notification
-      or email.
+    <Section title="4. Delivery">
+      {"We strive to deliver your orders within 2-3 business days. Delivery times may vary based on location and product availability. All shipments are fully insured until delivery.\n\nInformation necessary for delivery, including relevant contact and delivery information, may be shared with authorized delivery, logistics, payment, technology, or other service providers where required to provide the requested service and as permitted or required by applicable law."}
     </Section>
-
-    <Section title="5. Delivery">
-      • Gold and silver will be delivered to your selected address.{"\n"}•
-      Orders are delivered within 2–3 business days by our delivery
-      partner.
+    <Section title="5. Intellectual Property">
+      {"All content on this website, including images, text, logos, and designs, is the property of OXYIDEAS PARTNERS LLP and protected by copyright laws. Unauthorized use is prohibited."}
     </Section>
-
-    <Section title="6. Cancellation">
-      • Orders cannot be cancelled once placed.
+    <Section title="6. Limitation of Liability">
+      {"OxyGold shall not be liable for any indirect, incidental, or consequential damages arising from the use of our products or services. Our liability is limited to the purchase price of the product.\n\nNothing in these Terms is intended to exclude or limit any rights or protections that cannot lawfully be excluded or limited under applicable law."}
     </Section>
-
-    <Section title="7. Returns & Refunds">
-      • All gold and silver purchases are final — there are no returns
-      or refunds.{"\n"}• If a payment fails but money is debited, it is
-      automatically reversed by your bank or payment provider.
+    <Section title="7. Governing Law">
+      {"These terms are governed by the laws of India. Any disputes shall be subject to the exclusive jurisdiction of courts in Hyderabad, Telangana."}
     </Section>
-
-    <Section title="8. KYC & Compliance">
-      • PAN verification may be required for purchases above ₹50,000.
-      {"\n"}• Users must provide accurate personal details as per
-      government regulations.
+    <Section title="8. Privacy and Data Protection">
+      {"8.1 Processing of Personal Data\nOxyGold may collect and process personal data provided by users in connection with accessing the website, creating an account where applicable, placing orders, making payments, requesting delivery, returns or exchanges, contacting customer support, and using other services provided through the platform.\n\nThe categories of personal data processed may include identification and contact information, account information, delivery information, transaction information, payment-related information, device and usage information, and other information necessary for providing the requested services.\n\nOxyGold will process personal data for specified purposes and in accordance with the Digital Personal Data Protection Act, 2023 (\"DPDP Act\"), applicable rules made thereunder, and other applicable laws.\n\n8.2 Notice and Consent\nWhere processing is based on consent, OxyGold will provide an applicable notice describing the personal data to be processed and the specified purpose for such processing.\n\nConsent, where required, will be obtained through clear affirmative action and will be free, specific, informed, unconditional, and unambiguous.\n\nWhere consent is required for a separate or additional purpose, such consent will be obtained separately through an appropriate consent mechanism.\n\n8.3 Withdrawal of Consent\nWhere personal data is processed on the basis of consent, the Data Principal may withdraw consent through the available mechanism provided by OxyGold.\n\nWithdrawal of consent will not affect the lawfulness of processing carried out before such withdrawal.\n\nWhere withdrawal affects processing that is necessary for providing a particular service, OxyGold may be unable to continue that service to the extent the processing is necessary and no other lawful basis is available.\n\n8.4 Data Principal Rights\nSubject to applicable law and the conditions prescribed thereunder, a Data Principal may exercise applicable rights in relation to their personal data, including:\n\n• Access to information about their personal data and its processing\n• Correction, completion, or updating of inaccurate or incomplete personal data\n• Erasure of personal data where applicable\n• Withdrawal of consent where processing is based on consent\n• Grievance redressal\n• Nomination, where applicable under law\n\nRequests may be made through the contact mechanism provided by OxyGold.\n\n8.5 Children's Personal Data\nOxyGold will comply with the additional requirements applicable to the processing of personal data of children under the DPDP Act.\n\nWhere personal data of a child is processed, OxyGold will obtain verifiable consent of the parent or lawful guardian in the manner required by applicable law.\n\nOxyGold will not undertake processing of children's personal data that is likely to cause a detrimental effect on the well-being of a child and will not undertake tracking or behavioural monitoring of children or targeted advertising directed at children, except where an applicable legal exemption or prescribed condition applies.\n\n8.6 Disclosure and Service Providers\nPersonal data may be disclosed to authorized service providers, including payment processors, delivery and logistics providers, technology providers, customer support providers, fraud-prevention providers, and other persons or entities where such disclosure is necessary for providing the requested services or is permitted or required by applicable law.\n\nSuch processing and disclosures will be subject to applicable contractual, technical, organizational, and legal safeguards as required.\n\nOxyGold may also disclose personal data where required by law, lawful order, regulatory requirement, or other legally authorized direction.\n\n8.7 Security of Personal Data\nOxyGold will implement reasonable technical and organisational measures to protect personal data against unauthorized processing, access, disclosure, alteration, loss, or other applicable security risks, having regard to the nature of the personal data and the risks associated with its processing.\n\nHowever, no internet-based system or method of electronic transmission can be guaranteed to be completely secure.\n\n8.8 Retention and Deletion\nPersonal data will be retained only for as long as necessary for the specified purpose for which it was processed and for any additional period required or permitted under applicable law.\n\nWhen personal data is no longer required for the specified purpose and there is no legal or regulatory requirement to retain it, OxyGold will delete or securely dispose of the personal data in accordance with applicable requirements.\n\n8.9 Personal Data Breach\nIn the event of a personal data breach, OxyGold will take measures required under applicable law, including applicable requirements relating to notification of the Data Protection Board and affected Data Principals, where applicable.\n\n8.10 Changes Requiring Consent\nOxyGold may update these Terms and Conditions from time to time.\n\nWhere a change involves processing for a new or additional purpose for which consent is required, OxyGold will provide the applicable notice and obtain fresh consent through an appropriate affirmative action where required by law.\n\nContinued use of the website or services will not by itself be treated as consent where separate consent is legally required."}
     </Section>
-
-    <Section title="9. Risk Disclaimer">
-      • Gold prices fluctuate based on market conditions.{"\n"}• The
-      platform is not responsible for any loss due to price changes.
-    </Section>
-
-    <Section title="10. User Responsibilities">
-      • Ensure correct delivery address and contact details.{"\n"}•
-      Maintain confidentiality of account credentials.
-    </Section>
-
-    <Section title="11. Limitation of Liability">
-      • The platform shall not be liable for any indirect or consequential
-      losses.
-    </Section>
-
-    <Section title="12. Changes to Terms">
-      • We reserve the right to update these terms at any time.{"\n"}•
-      Continued use of the platform means acceptance of updated terms.
-    </Section>
-
-    <Section title="13. Contact">
-      For any queries or support, please contact our support team.
-    </Section>
+    <Section title="9. Contact Information" contact={<PgPolicyContact name="OXYIDEAS PARTNERS LLP">{"Email: support@oxygold.ai"}{"Phone: +91 81432 71103"}</PgPolicyContact>} />
   </PgPolicyPage>
 );
 

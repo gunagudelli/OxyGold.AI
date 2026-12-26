@@ -157,7 +157,7 @@ const styles = StyleSheet.create({
   },
   photo: { width: "100%", height: "100%", borderRadius: 36, backgroundColor: colors.bgSubtle },
   // Full names wrap to 2 lines (reserved) so every card has the same height.
-  name: { marginTop: space.sm, minHeight: 34, fontSize: 13, lineHeight: 17, fontWeight: "700", color: colors.text, textAlign: "center" },
+  name: { marginTop: space.sm, minHeight: 34, fontSize: 13, lineHeight: 17, fontWeight: "600", color: colors.text, textAlign: "center" },
   role: { marginTop: 2, minHeight: 30, fontSize: 11, lineHeight: 15, color: colors.textMuted, textAlign: "center" },
   linkedin: { flexDirection: "row", alignItems: "center", gap: 4, marginTop: 6 },
   linkedinText: { fontSize: 11, fontWeight: "600", color: colors.goldInk },

@@ -1,385 +1,359 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
-  Alert,
   FlatList,
-  Modal,
+  RefreshControl,
   StyleSheet,
   Text,
-  TextInput,
   TouchableOpacity,
   View,
 } from "react-native";
-import { Ionicons } from "@expo/vector-icons";
 import { useSelector } from "react-redux";
+import { useFocusEffect } from "@react-navigation/native";
 import { selectUserId } from "../../store/authSlice";
-import {
-  fetchMyPrizes,
-  fetchMyEntries,
-  fetchPrizeDetail,
-  claimPrize,
-  getUserAddresses,
-} from "../api/physicalGoldApi";
+import { fetchMyPrizes, fetchMyEntries } from "../api/physicalGoldApi";
 import PgLayout from "../components/PgLayout";
 import PgLoader from "../components/PgLoader";
+import PgEmptyState from "../components/PgEmptyState";
+import GuestLoginSheet from "../components/GuestLoginSheet";
+import PrizeClaimSheet from "../components/campaigns/PrizeClaimSheet";
+import { EntryCard, PrizeCard } from "../components/campaigns/RewardCards";
+import { FadeInView, PressableScale } from "../components/campaigns/motion";
+import { BRAND, UI, statusBadge } from "../components/campaigns/campaignUi";
 import * as pgTheme from "../theme";
 
-export default function PgRewardsScreen({ navigation }) {
-  const userId = useSelector(selectUserId);
-  const [tab, setTab] = useState("prizes"); // 'prizes' | 'entries'
-  const [prizes, setPrizes] = useState([]);
-  const [entries, setEntries] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [claimModalPrize, setClaimModalPrize] = useState(null);
-  const [collectionType, setCollectionType] = useState("HOME_DELIVERY");
-  const [nomineeName, setNomineeName] = useState("");
-  const [nomineePhone, setNomineePhone] = useState("");
-  const [addresses, setAddresses] = useState([]);
-  const [selectedAddressId, setSelectedAddressId] = useState(null);
-  const [claiming, setClaiming] = useState(false);
+const PAGE_SIZE = 20;
 
-  const loadData = useCallback(async () => {
-    if (!userId) {
-      setLoading(false);
-      return;
-    }
-    setLoading(true);
+// An entry whose draw has not concluded yet (no winning rank, and its status is
+// still qualified / entered / awaiting results — not won, not won-lost, not ended).
+const isAwaitingResult = (e) =>
+  e?.winningRank == null && ["awaiting", "live", "upcoming"].includes(statusBadge(e?.participationResult || e?.drawStatus).tone);
+const TABS = [
+  { key: "entries", label: "My Entries" },
+  { key: "prizes", label: "My Prizes" },
+];
+
+// One paged list (entries or prizes) with load-more and stale-response protection.
+function usePagedList(fetchPage, enabled) {
+  const [items, setItems] = useState([]);
+  const [total, setTotal] = useState(0);
+  const [page, setPage] = useState(0);
+  const [last, setLast] = useState(true);
+  const [loading, setLoading] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [error, setError] = useState(false);
+  const requestRef = useRef(0);
+
+  // silent: refresh in place (screen shown again) — no loader, the list stays on screen.
+  const load = useCallback(async (silent = false) => {
+    if (!enabled) return;
+    const id = ++requestRef.current;
+    if (!silent) setLoading(true);
+    setError(false);
     try {
-      const [prizesRes, entriesRes] = await Promise.all([
-        fetchMyPrizes(0, 20).catch(() => ({ content: [] })),
-        fetchMyEntries(0, 20).catch(() => ({ content: [] })),
-      ]);
-      setPrizes(Array.isArray(prizesRes?.content) ? prizesRes.content : []);
-      setEntries(Array.isArray(entriesRes?.content) ? entriesRes.content : []);
+      const res = await fetchPage(0, PAGE_SIZE);
+      if (id !== requestRef.current) return;
+      const rows = Array.isArray(res?.content) ? res.content : [];
+      setItems(rows);
+      setTotal(Number(res?.totalElements ?? rows.length));
+      setPage(0);
+      setLast(res?.last ?? rows.length < PAGE_SIZE);
+    } catch {
+      if (id === requestRef.current && !silent) setError(true);
     } finally {
-      setLoading(false);
+      if (id === requestRef.current) setLoading(false);
     }
-  }, [userId]);
+  }, [fetchPage, enabled]);
 
-  useEffect(() => {
-    loadData();
-  }, [loadData]);
-
-  const openClaimModal = async (prize) => {
-    const winnerId = prize.winnerId || prize.id;
-    setClaimModalPrize(prize);
-    setCollectionType("HOME_DELIVERY");
-    setNomineeName("");
-    setNomineePhone("");
+  const loadMore = useCallback(async () => {
+    if (!enabled || last || loadingMore || loading) return;
+    const id = requestRef.current;
+    setLoadingMore(true);
     try {
-      const [addrs] = await Promise.all([
-        getUserAddresses(userId).catch(() => []),
-        fetchPrizeDetail(winnerId).catch(() => null),
-      ]);
-      const list = Array.isArray(addrs) ? addrs : [];
-      setAddresses(list);
-      if (list.length > 0) setSelectedAddressId(list[0].id || list[0].addressId);
-    } catch {}
+      const next = page + 1;
+      const res = await fetchPage(next, PAGE_SIZE);
+      if (id !== requestRef.current) return;
+      const rows = Array.isArray(res?.content) ? res.content : [];
+      setItems((prev) => [...prev, ...rows]);
+      setPage(next);
+      setLast(res?.last ?? rows.length < PAGE_SIZE);
+    } catch {
+      // keep what we have; the footer button lets the user retry
+    } finally {
+      setLoadingMore(false);
+    }
+  }, [enabled, last, loadingMore, loading, page, fetchPage]);
+
+  return { items, total, last, loading, loadingMore, error, load, loadMore };
+}
+
+export default function PgRewardsScreen({ navigation, route }) {
+  const userId = useSelector(selectUserId);
+  // Open on the tab the caller asked for; otherwise My Entries, switching to
+  // My Prizes once we know the user actually has a prize.
+  const requestedTab = route?.params?.tab === "prizes" || route?.params?.tab === "entries" ? route.params.tab : null;
+  const initialTab = requestedTab || "entries";
+  const [tab, setTab] = useState(initialTab);
+  const [claimPrizeItem, setClaimPrizeItem] = useState(null);
+  const [guestSheetVisible, setGuestSheetVisible] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+
+  const entries = usePagedList(fetchMyEntries, Boolean(userId));
+  const prizes = usePagedList(fetchMyPrizes, Boolean(userId));
+  const { load: loadEntries } = entries;
+  const { load: loadPrizes } = prizes;
+
+  const loadedAtRef = useRef(0);
+  useEffect(() => {
+    loadedAtRef.current = Date.now();
+    loadEntries();
+    loadPrizes();
+  }, [loadEntries, loadPrizes]);
+
+  // Shown again (back from a draw, a claim, a Live Draw): refresh in place so a
+  // result or claim published meanwhile shows up. At most every 15s.
+  useFocusEffect(
+    useCallback(() => {
+      if (Date.now() - loadedAtRef.current < 15000) return;
+      loadedAtRef.current = Date.now();
+      loadEntries(true);
+      loadPrizes(true);
+    }, [loadEntries, loadPrizes]),
+  );
+
+  // Opened again with a tab asked for (e.g. "Claim prize" → My Prizes): show it.
+  const routeParams = route?.params;
+  useEffect(() => {
+    if (requestedTab) setTab(requestedTab);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [routeParams]);
+
+  const onRefresh = useCallback(async () => {
+    setRefreshing(true);
+    await Promise.all([loadEntries(), loadPrizes()]);
+    setRefreshing(false);
+  }, [loadEntries, loadPrizes]);
+
+
+  // A tap on a tab/summary is the user's choice; never override it.
+  const userPickedTabRef = useRef(false);
+  const selectTab = useCallback((key) => {
+    userPickedTabRef.current = true;
+    setTab(key);
+  }, []);
+  useEffect(() => {
+    if (requestedTab || userPickedTabRef.current) return;
+    if (!prizes.loading && prizes.total > 0) setTab("prizes");
+  }, [requestedTab, prizes.loading, prizes.total]);
+
+  const viewDraw = useCallback((e) => {
+    navigation.navigate("PgCampaigns", { campaignId: e.campaignId, drawId: e.drawId });
+  }, [navigation]);
+
+  // Entries awaiting results first (display order only; the server's order is kept within each group).
+  const sortedEntries = useMemo(() => {
+    const rows = entries.items.map((e, i) => ({ e, i, w: isAwaitingResult(e) ? 0 : 1 }));
+    return rows.sort((a, b) => a.w - b.w || a.i - b.i).map((r) => r.e);
+  }, [entries.items]);
+  const pendingCount = useMemo(() => entries.items.filter(isAwaitingResult).length, [entries.items]);
+
+  const list = tab === "entries" ? entries : prizes;
+  const listItems = tab === "entries" ? sortedEntries : prizes.items;
+
+  const renderEmpty = () => {
+    if (list.loading) return <PgLoader label={tab === "entries" ? "Loading your entries…" : "Loading your prizes…"} fullscreen={false} />;
+    if (list.error) {
+      return (
+        <PgEmptyState
+          icon="cloud-offline-outline"
+          tone="error"
+          title={`Couldn't load ${tab === "entries" ? "your entries" : "your prizes"}`}
+          text="Check your connection and try again."
+          actionLabel="Try again"
+          actionIcon="refresh"
+          onAction={list.load}
+        />
+      );
+    }
+    // Simple empty states driven by the real entries data.
+    const isEntries = tab === "entries";
+    const waiting = !isEntries && pendingCount > 0;
+    const title = isEntries ? "No entries yet" : "No prizes yet";
+    const desc = isEntries
+      ? "Buy an eligible product during an active campaign to get your entry code."
+      : waiting
+        ? `You have ${pendingCount} ${pendingCount === 1 ? "entry" : "entries"} awaiting results.`
+        : entries.total > 0
+          ? "Your entries didn't win this time. Join an active campaign for another chance."
+          : "Join a lucky draw campaign for a chance to win.";
+    return (
+      <FadeInView>
+        <PgEmptyState
+          icon={waiting ? "hourglass-outline" : isEntries ? "ticket-outline" : "gift-outline"}
+          title={title}
+          text={desc}
+          actionLabel={waiting ? "View my entries" : "Explore campaigns"}
+          onAction={waiting ? () => selectTab("entries") : () => navigation.navigate("PgCampaigns")}
+        />
+      </FadeInView>
+    );
   };
 
-  const handleClaimPrize = async () => {
-    if (!claimModalPrize) return;
-    if (collectionType === "HOME_DELIVERY" && !selectedAddressId) {
-      Alert.alert("Address Required", "Please add a delivery address first.", [
-        { text: "Cancel", style: "cancel" },
-        { text: "Add Address", onPress: () => navigation.navigate("PgAddress", { userId }) },
-      ]);
-      return;
-    }
-    if (collectionType === "NOMINEE_COLLECTION" && (!nomineeName.trim() || !nomineePhone.trim())) {
-      Alert.alert("Nominee Required", "Please enter nominee name and phone number.");
-      return;
-    }
-    const winnerId = claimModalPrize.winnerId || claimModalPrize.id;
-    setClaiming(true);
-    try {
-      await claimPrize(winnerId, {
-        prizeCollectionType: collectionType,
-        idempotencyKey: `claim-${winnerId}-${Date.now()}`,
-        ...(collectionType === "HOME_DELIVERY" ? { addressId: Number(selectedAddressId) } : {}),
-        ...(collectionType === "NOMINEE_COLLECTION"
-          ? { nomineeName: nomineeName.trim(), nomineePhone: nomineePhone.trim() }
-          : {}),
-      });
-      setClaimModalPrize(null);
-      Alert.alert("Prize Claimed!", "Your prize claim has been submitted.");
-      loadData();
-    } catch (err) {
-      Alert.alert("Claim Failed", err?.message || "Unable to claim prize.");
-    } finally {
-      setClaiming(false);
-    }
+  const renderFooter = () => {
+    if (list.items.length === 0) return null;
+    return (
+      <View style={styles.footer}>
+        {!list.last ? (
+          <TouchableOpacity style={styles.moreBtn} onPress={list.loadMore} disabled={list.loadingMore} activeOpacity={0.8}>
+            {list.loadingMore
+              ? <ActivityIndicator size="small" color={UI.brown} />
+              : <Text style={styles.moreText}>Load more {tab === "entries" ? "entries" : "prizes"}</Text>}
+          </TouchableOpacity>
+        ) : null}
+      </View>
+    );
   };
 
   return (
-    <PgLayout title="My Rewards & Entries" showBack onBack={() => navigation.goBack()}>
+    <PgLayout title="My Entries & Prizes" showBack onBack={() => navigation.goBack()} headerBg={BRAND.deep}>
       <View style={styles.root}>
-        <View style={styles.tabRow}>
-          {[
-            { key: "prizes", label: `My Prizes (${prizes.length})` },
-            { key: "entries", label: `Lucky Entries (${entries.length})` },
-          ].map((t) => {
+        <View style={styles.tabBar}>
+          {TABS.map((t) => {
             const active = tab === t.key;
+            const count = t.key === "entries" ? entries.total : prizes.total;
             return (
-              <TouchableOpacity
+              <PressableScale
                 key={t.key}
-                style={[styles.tabBtn, active && styles.tabBtnActive]}
-                onPress={() => setTab(t.key)}
+                containerStyle={{ flex: 1 }}
+                style={[styles.tab, active && styles.tabActive]}
+                onPress={() => selectTab(t.key)}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: active }}
               >
-                <Text style={[styles.tabText, active && styles.tabTextActive]}>{t.label}</Text>
-              </TouchableOpacity>
+                <Text style={[styles.tabText, active && styles.tabTextActive]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.85}>{t.label}</Text>
+                {userId && count > 0 ? (
+                  <View style={[styles.count, active && styles.countActive]}>
+                    <Text style={[styles.countText, active && styles.countTextActive]}>{count}</Text>
+                  </View>
+                ) : null}
+              </PressableScale>
             );
           })}
         </View>
 
-        {loading ? (
-          <PgLoader label="Loading rewards..." fullscreen={false} />
-        ) : tab === "prizes" ? (
-          <FlatList
-            data={prizes}
-            keyExtractor={(item, i) => String(item.winnerId || item.id || i)}
-            contentContainerStyle={styles.list}
-            ListEmptyComponent={
-              <View style={styles.emptyBox}>
-                <Ionicons name="trophy-outline" size={38} color={pgTheme.colors.brandGold} />
-                <Text style={styles.emptyTitle}>No Prizes Yet</Text>
-                <Text style={styles.emptyDesc}>Participate in active campaigns to win gold & silver prizes.</Text>
-                <TouchableOpacity style={styles.browseBtn} onPress={() => navigation.navigate("PgCampaigns")}>
-                  <Text style={styles.browseBtnText}>Explore Campaigns</Text>
-                </TouchableOpacity>
-              </View>
-            }
-            renderItem={({ item }) => {
-              const claimed = Boolean(item.claimed || item.claimStatus === "CLAIMED");
-              return (
-                <View style={styles.card}>
-                  <View style={styles.cardTop}>
-                    <Text style={styles.cardTitle}>{item.prizeTitle || item.prizeName || "Campaign Prize"}</Text>
-                    <Text style={[styles.statusBadge, claimed && styles.statusClaimed]}>
-                      {item.claimStatus || (claimed ? "CLAIMED" : "UNCLAIMED")}
-                    </Text>
-                  </View>
-                  <Text style={styles.cardSub}>{item.campaignName || "OxyGold Campaign"}</Text>
-                  {!claimed && (
-                    <TouchableOpacity style={styles.claimBtn} onPress={() => openClaimModal(item)}>
-                      <Text style={styles.claimBtnText}>Claim Prize</Text>
-                    </TouchableOpacity>
-                  )}
-                </View>
-              );
-            }}
+        {!userId ? (
+          <PgEmptyState
+            icon="lock-closed-outline"
+            title="Sign in to see your entries & prizes"
+            text="Your lucky draw entries and prizes are linked to your account."
+            actionLabel="Sign in"
+            onAction={() => setGuestSheetVisible(true)}
           />
         ) : (
           <FlatList
-            data={entries}
-            keyExtractor={(item, i) => String(item.entryId || item.drawId || i)}
-            contentContainerStyle={styles.list}
-            ListEmptyComponent={
-              <View style={styles.emptyBox}>
-                <Ionicons name="ticket-outline" size={38} color={pgTheme.colors.brandGold} />
-                <Text style={styles.emptyTitle}>No Entries Yet</Text>
-                <Text style={styles.emptyDesc}>Buy eligible products during a campaign to earn lucky draw entries.</Text>
-              </View>
-            }
-            renderItem={({ item }) => (
-              <View style={styles.card}>
-                <Text style={styles.cardTitle}>{item.campaignName || "Campaign Entry"}</Text>
-                <Text style={styles.cardSub}>
-                  Draw #{item.drawId || "—"} · {item.entryStatus || item.status || "ACTIVE"}
-                </Text>
+            key={tab}
+            data={list.loading && !refreshing ? [] : listItems}
+            keyExtractor={(item, i) =>
+              tab === "entries"
+                ? `${item.campaignId}-${item.drawId}-${item.entryCode || i}`
+                : String(item.winnerId ?? i)}
+            renderItem={({ item, index }) => (
+              <FadeInView delay={Math.min(index, 6) * 60}>
+                {tab === "entries"
+                  ? <EntryCard entry={item} onViewDraw={viewDraw} onViewPrize={() => selectTab("prizes")} />
+                  : <PrizeCard prize={item} onOpen={setClaimPrizeItem} />}
+              </FadeInView>
+            )}
+            ListHeaderComponent={(
+              <View style={list.items.length > 0 && tab !== "entries" ? styles.header : null}>
+                {list.items.length > 0 && tab !== "entries" ? (
+                  <View style={styles.listHead}>
+                    <Text style={styles.listTitle} numberOfLines={1} accessibilityRole="header">
+                      {tab === "entries" ? "Your Entries" : "Your Prizes"}
+                    </Text>
+                    <View style={styles.listPill}>
+                      <Text style={styles.listPillText}>{list.total}</Text>
+                    </View>
+                  </View>
+                ) : null}
               </View>
             )}
+            ListEmptyComponent={renderEmpty}
+            ListFooterComponent={renderFooter}
+            contentContainerStyle={[styles.list, tab === "entries" && styles.listTight]}
+            ItemSeparatorComponent={tab === "entries" ? Divider : Separator}
+            initialNumToRender={6}
+            windowSize={7}
+            removeClippedSubviews
+            refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={UI.brown} colors={[UI.brown]} />}
+            showsVerticalScrollIndicator={false}
           />
         )}
       </View>
 
-      <Modal visible={Boolean(claimModalPrize)} transparent animationType="slide" onRequestClose={() => setClaimModalPrize(null)}>
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalCard}>
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Claim Prize</Text>
-              <TouchableOpacity onPress={() => setClaimModalPrize(null)}>
-                <Ionicons name="close" size={22} color={pgTheme.colors.text} />
-              </TouchableOpacity>
-            </View>
-            <View style={{ flexDirection: "row", gap: 6 }}>
-              {[
-                { key: "HOME_DELIVERY", label: "Home Delivery" },
-                { key: "SELF_PICKUP", label: "Self Pickup" },
-                { key: "NOMINEE_COLLECTION", label: "Nominee" },
-              ].map((opt) => {
-                const active = collectionType === opt.key;
-                return (
-                  <TouchableOpacity
-                    key={opt.key}
-                    style={[styles.tabBtn, active && styles.tabBtnActive, { paddingVertical: 7 }]}
-                    onPress={() => setCollectionType(opt.key)}
-                  >
-                    <Text style={[styles.tabText, active && styles.tabTextActive, { fontSize: 11 }]}>{opt.label}</Text>
-                  </TouchableOpacity>
-                );
-              })}
-            </View>
-            {collectionType === "HOME_DELIVERY" && (
-              <>
-                <Text style={styles.cardSub}>
-                  Select a delivery address for {claimModalPrize?.prizeTitle || "your prize"}:
-                </Text>
-                {addresses.length === 0 ? (
-                  <TouchableOpacity
-                    style={styles.browseBtn}
-                    onPress={() => {
-                      setClaimModalPrize(null);
-                      navigation.navigate("PgAddress", { userId });
-                    }}
-                  >
-                    <Text style={styles.browseBtnText}>Add Delivery Address</Text>
-                  </TouchableOpacity>
-                ) : (
-                  addresses.map((addr) => {
-                    const aid = addr.id || addr.addressId;
-                    const active = aid === selectedAddressId;
-                    return (
-                      <TouchableOpacity
-                        key={String(aid)}
-                        style={[styles.addrOption, active && styles.addrOptionActive]}
-                        onPress={() => setSelectedAddressId(aid)}
-                      >
-                        <Ionicons
-                          name={active ? "radio-button-on" : "radio-button-off"}
-                          size={18}
-                          color={pgTheme.colors.primary}
-                        />
-                        <Text style={styles.addrText} numberOfLines={2}>
-                          {[addr.addressLine1, addr.city, addr.pincode].filter(Boolean).join(", ")}
-                        </Text>
-                      </TouchableOpacity>
-                    );
-                  })
-                )}
-              </>
-            )}
-            {collectionType === "NOMINEE_COLLECTION" && (
-              <View style={{ gap: 8 }}>
-                <TextInput
-                  style={styles.input}
-                  value={nomineeName}
-                  onChangeText={setNomineeName}
-                  placeholder="Nominee Full Name"
-                  placeholderTextColor={pgTheme.colors.textDisabled}
-                />
-                <TextInput
-                  style={styles.input}
-                  value={nomineePhone}
-                  onChangeText={setNomineePhone}
-                  keyboardType="phone-pad"
-                  placeholder="Nominee Phone Number"
-                  placeholderTextColor={pgTheme.colors.textDisabled}
-                />
-              </View>
-            )}
-            {collectionType === "SELF_PICKUP" && (
-              <Text style={styles.cardSub}>
-                You can collect your prize directly from the designated OxyGold hub once confirmed.
-              </Text>
-            )}
-            <TouchableOpacity
-              style={[styles.claimBtn, claiming && { opacity: 0.65 }]}
-              onPress={handleClaimPrize}
-              disabled={claiming || (collectionType === "HOME_DELIVERY" && addresses.length === 0)}
-            >
-              {claiming ? (
-                <ActivityIndicator size="small" color={pgTheme.colors.onPrimary} />
-              ) : (
-                <Text style={styles.claimBtnText}>Confirm & Claim</Text>
-              )}
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
+      {claimPrizeItem ? (
+        <PrizeClaimSheet
+          prize={claimPrizeItem}
+          userId={userId}
+          onClose={() => setClaimPrizeItem(null)}
+          onClaimed={loadPrizes}
+          onAddAddress={() => {
+            setClaimPrizeItem(null);
+            navigation.navigate("PgAddress", { userId });
+          }}
+        />
+      ) : null}
+
+      <GuestLoginSheet
+        visible={guestSheetVisible}
+        onClose={() => setGuestSheetVisible(false)}
+        onSuccess={() => setGuestSheetVisible(false)}
+      />
     </PgLayout>
   );
 }
 
+const Separator = () => <View style={styles.separator} />;
+const Divider = () => <View style={styles.divider} />;
+
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: pgTheme.colors.background },
-  tabRow: { flexDirection: "row", gap: 10, padding: pgTheme.space.lg },
-  tabBtn: {
-    flex: 1,
-    paddingVertical: 10,
-    borderRadius: pgTheme.radius.md,
-    borderWidth: 1,
-    borderColor: pgTheme.colors.border,
-    alignItems: "center",
-    backgroundColor: pgTheme.colors.bg,
+  header: { gap: 12, marginBottom: 10 },
+  listHead: { flexDirection: "row", alignItems: "center", gap: 8 },
+  listTitle: { flexShrink: 1, fontSize: 18, fontWeight: "700", letterSpacing: -0.2, color: UI.ink },
+  listPill: { minWidth: 22, alignItems: "center", paddingHorizontal: 7, paddingVertical: 2, borderRadius: 999, backgroundColor: pgTheme.colors.pillBg },
+  listPillText: { fontSize: 11, fontWeight: "700", color: pgTheme.colors.pillInk, fontVariant: ["tabular-nums"] },
+  separator: { height: 8 },
+  listTight: { paddingTop: 4 },
+  divider: { height: StyleSheet.hairlineWidth, backgroundColor: UI.line, marginLeft: 76 },
+  tabBar: {
+    flexDirection: "row",
+    gap: 8,
+    paddingHorizontal: pgTheme.space.lg,
+    paddingTop: 2,
+    paddingBottom: 10,
+    backgroundColor: BRAND.deep,
   },
-  tabBtnActive: { backgroundColor: pgTheme.colors.primary, borderColor: pgTheme.colors.primary },
-  tabText: { fontSize: 13, fontWeight: "700", color: pgTheme.colors.textMuted },
-  tabTextActive: { color: pgTheme.colors.onPrimary },
-  list: { paddingHorizontal: pgTheme.space.lg, paddingBottom: pgTheme.space.xxl, gap: 10 },
-  card: {
-    padding: 14,
-    borderRadius: pgTheme.radius.md,
-    borderWidth: 1,
-    borderColor: pgTheme.colors.border,
-    backgroundColor: pgTheme.colors.bg,
-    gap: 6,
-  },
-  cardTop: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8 },
-  cardTitle: { fontSize: 15, fontWeight: "700", color: pgTheme.colors.text, flex: 1 },
-  cardSub: { fontSize: 13, color: pgTheme.colors.textMuted },
-  statusBadge: {
-    fontSize: 11,
-    fontWeight: "700",
-    color: pgTheme.colors.warning,
-    backgroundColor: pgTheme.colors.warningTint,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 6,
-  },
-  statusClaimed: { color: pgTheme.colors.success, backgroundColor: pgTheme.colors.successTint },
-  claimBtn: {
-    marginTop: 4,
-    backgroundColor: pgTheme.colors.primary,
-    paddingVertical: 10,
-    borderRadius: pgTheme.radius.sm,
-    alignItems: "center",
-  },
-  claimBtnText: { fontSize: 13, fontWeight: "700", color: pgTheme.colors.onPrimary },
-  emptyBox: { alignItems: "center", padding: 36, gap: 8 },
-  emptyTitle: { fontSize: 16, fontWeight: "700", color: pgTheme.colors.text },
-  emptyDesc: { fontSize: 13, color: pgTheme.colors.textMuted, textAlign: "center" },
-  browseBtn: {
-    marginTop: 6,
-    backgroundColor: pgTheme.colors.primary,
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    borderRadius: pgTheme.radius.sm,
-  },
-  browseBtnText: { fontSize: 13, fontWeight: "700", color: pgTheme.colors.onPrimary },
-  modalOverlay: { flex: 1, backgroundColor: pgTheme.colors.overlay, justifyContent: "flex-end" },
-  modalCard: { backgroundColor: pgTheme.colors.bg, borderTopLeftRadius: 20, borderTopRightRadius: 20, padding: pgTheme.space.lg, gap: 12 },
-  modalHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
-  modalTitle: { fontSize: 17, fontWeight: "700", color: pgTheme.colors.text },
-  addrOption: {
+  tab: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 8,
-    padding: 10,
-    borderRadius: pgTheme.radius.sm,
+    justifyContent: "center",
+    gap: 6,
+    height: 34,
+    paddingHorizontal: 8,
+    borderRadius: 999,
     borderWidth: 1,
-    borderColor: pgTheme.colors.border,
+    borderColor: "rgba(255,255,255,0.16)",
   },
-  addrOptionActive: { borderColor: pgTheme.colors.primary, backgroundColor: pgTheme.colors.primaryTint },
-  addrText: { fontSize: 13, color: pgTheme.colors.text, flex: 1 },
-  input: {
-    borderWidth: 1,
-    borderColor: pgTheme.colors.border,
-    borderRadius: pgTheme.radius.sm,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    fontSize: 14,
-    color: pgTheme.colors.text,
-    backgroundColor: pgTheme.colors.bgSubtle,
-  },
+  tabActive: { backgroundColor: "#EBCB86", borderColor: "#EBCB86" },
+  tabText: { fontSize: 13, fontWeight: "600", color: BRAND.onDarkMuted, flexShrink: 1 },
+  list: { paddingHorizontal: pgTheme.space.lg, paddingTop: 14, paddingBottom: pgTheme.space.xxl + 8, flexGrow: 1 },
+  root: { flex: 1, backgroundColor: "#FFFFFF" },
+  tabTextActive: { color: BRAND.deep },
+  count: { minWidth: 18, height: 18, paddingHorizontal: 5, borderRadius: 9, backgroundColor: "rgba(255,255,255,0.16)", alignItems: "center", justifyContent: "center" },
+  countActive: { backgroundColor: BRAND.deep },
+  countText: { fontSize: 10, fontWeight: "700", color: BRAND.onDarkMuted },
+  countTextActive: { color: "#EBCB86" },
+  footer: { paddingTop: 14 },
+  moreBtn: { height: 46, borderRadius: 12, borderWidth: 1, borderColor: UI.creamLine, alignItems: "center", justifyContent: "center", backgroundColor: UI.cream },
+  moreText: { fontSize: 13, fontWeight: "600", color: UI.brown },
 });

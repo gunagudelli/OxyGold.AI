@@ -23,6 +23,7 @@ const SimilarProducts = memo(({
           <View key={product.id} style={{ width: cardWidth }}>
             <ProductCard
               homeStyle={homeStyle}
+              lightActions={homeStyle}
               product={product}
               onPress={onPress}
               onAddToCart={onAddToCart}
