@@ -3,6 +3,7 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, View, useWindowDimensio
 import { Ionicons } from "@expo/vector-icons";
 import ProductImage from "./ProductImage";
 import { colors, radius, space } from "../theme";
+import { discountBadgeStyle, discountTextStyle } from "./DiscountBadge";
 import { getProductCardCopy } from "../utils/productCardContent";
 
 /**
@@ -118,8 +119,6 @@ const styles = StyleSheet.create({
   homeCard: {
     backgroundColor: colors.bg,
     borderRadius: radius.lg,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.cardBorder,
     padding: space.sm,
     shadowColor: colors.shadow,
     shadowOpacity: 0.06,
@@ -175,8 +174,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6,
   },
   badgeText: { fontSize: 10, lineHeight: 14, fontWeight: "700", letterSpacing: 0.3 },
-  offerBadge: { backgroundColor: colors.success },
-  offerText: { color: colors.onPrimary },
+  offerBadge: discountBadgeStyle,
+  offerText: discountTextStyle,
   statusBadge: { backgroundColor: colors.dangerTint },
   statusText: { color: colors.danger },
   // 44dp target in the tile's top-right corner; the visible circle is 30dp.

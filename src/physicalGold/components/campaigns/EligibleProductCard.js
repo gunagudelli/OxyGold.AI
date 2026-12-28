@@ -38,7 +38,7 @@ function EligibleProductCard({ item, imageUri, isOpen, busy, anyBusy, onOpen, on
         <View style={styles.footer}>
           <View style={{ flexShrink: 1 }}>
             {Number.isFinite(priceNum) && priceNum > 0 ? (
-              <Text style={styles.price}>₹{priceNum.toLocaleString("en-IN", { maximumFractionDigits: 2 })}</Text>
+              <Text style={styles.price}>₹{priceNum.toLocaleString("en-IN", Number.isInteger(priceNum) ? { maximumFractionDigits: 0 } : { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</Text>
             ) : null}
             <View style={styles.stockRow}>
               <View style={[styles.stockDot, { backgroundColor: inStock ? UI.live : UI.danger }]} />

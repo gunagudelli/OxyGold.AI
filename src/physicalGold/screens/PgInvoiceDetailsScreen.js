@@ -9,10 +9,12 @@ import { colors, space, type } from "../theme";
 import PgLayout from "../components/PgLayout";
 import OrderTracking from "../components/OrderTracking";
 import {
-  OrderAction, OrderField, OrderProductImage, OrderSection, OrderStatusBadge, StatusPill, orderAmount,
+  OrderField, OrderProductImage, OrderSection, OrderStatusBadge, OrderStatusLine, StatusPill, orderAmount,
   orderDateLabel, orderDateTimeLabel, orderDisplayNumber, orderItems, paymentModeLabel, statusKey, statusLabel,
 } from "../components/OrderPresentation";
 import { premiumSurface } from "../components/premiumSurface";
+import PgActionButton from "../components/PgActionButton";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { PICKUP_CENTRE, isSelfPickup } from "../utils/pickupCentre";
 
 function OrderProduct({ item, invoice }) {
@@ -50,13 +52,13 @@ const num = (v) => {
   const n = Number(v);
   return Number.isFinite(n) ? n : null;
 };
-const inr2 = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 2 });
+const inr2 = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const money = (n) => inr2.format(n);
 const plural = (n, word) => `${n} ${word}${Number(n) === 1 ? "" : "s"}`;
 
 function DetailsItem({ item }) {
   const variant = typeof item.variant === "string" ? item.variant : item.variant?.variantName;
-  const spec = variant || [item.purity, item.weight != null ? `${item.weight}g` : null].filter(Boolean).join(" | ");
+  const spec = variant || [item.weight != null ? `${item.weight} g` : null, item.purity].filter(Boolean).join(" · ");
   const qty = num(item.quantity);
   const price = num(item.price);
   const line = num(item.subtotal) ?? (price != null && qty != null ? price * qty : num(item.finalItemTotal ?? item.itemTotal));
@@ -71,7 +73,7 @@ function DetailsItem({ item }) {
         {!!spec && <Text style={styles.itemSpec}>{spec}</Text>}
         {qty != null && (
           <Text style={styles.itemQty}>
-            Qty: {qty}{price != null ? ` · ${money(price)} per pc` : ""}
+            Qty {qty}{price != null ? `  ×  ${money(price)}` : ""}
           </Text>
         )}
       </View>
@@ -103,25 +105,25 @@ function PaymentSummary({ order, items }) {
   const mode = paymentModeLabel(order);
   return (
     <View style={styles.panel}>
-      <Text accessibilityRole="header" style={styles.panelTitle}>Payment Summary</Text>
+      <Text accessibilityRole="header" style={styles.panelTitle}>Payment summary</Text>
       {subtotal != null && <SummaryRow label={`Subtotal (${plural(count, "item")})`} value={money(subtotal)} />}
-      {making != null && <SummaryRow label="Making Charges" value={money(making)} />}
-      {handling != null && <SummaryRow label="Handling Charges" value={money(handling)} />}
+      {making != null && <SummaryRow label="Making charges" value={money(making)} />}
+      {handling != null && <SummaryRow label="Handling charges" value={money(handling)} />}
       {gst != null && <SummaryRow label="GST" value={money(gst)} />}
       {discount != null && discount > 0 && <SummaryRow label="Discount" value={`-${money(discount)}`} tone="save" />}
       {order.couponCode ? (
         <SummaryRow label={`Coupon (${order.couponCode})`} value={`-${money(coupon ?? 0)}`} tone="save" />
       ) : coupon != null && coupon > 0 ? (
-        <SummaryRow label="Coupon Discount" value={`-${money(coupon)}`} tone="save" />
+        <SummaryRow label="Coupon discount" value={`-${money(coupon)}`} tone="save" />
       ) : null}
       {isSelfPickup(order) ? (
         <SummaryRow label="Self-Pickup" value="FREE" />
       ) : delivery != null ? (
-        <SummaryRow label="Delivery Fee" value={delivery > 0 ? money(delivery) : "FREE"} />
+        <SummaryRow label="Delivery fee" value={delivery > 0 ? money(delivery) : "FREE"} />
       ) : null}
       {total != null && (
         <View style={styles.paidRow}>
-          <Text style={styles.paidLabel}>Total Paid</Text>
+          <Text style={styles.paidLabel}>Total paid</Text>
           <Text selectable style={styles.paidValue}>{money(total)}</Text>
         </View>
       )}
@@ -141,7 +143,6 @@ function OrderDetailsBody({ order, userId }) {
   const items = orderItems(order);
   const placedOn = orderDateTimeLabel(order.createdAt) || orderDateTimeLabel(order.orderDate);
   const total = num(order.totalAmount);
-  const mode = paymentModeLabel(order);
   const pieces = num(order.totalItems) ?? items.reduce((n, it) => n + (num(it.quantity) ?? 0), 0);
   return (
     <>
@@ -153,21 +154,17 @@ function OrderDetailsBody({ order, userId }) {
           </View>
           {total != null && <Text style={styles.headAmount}>{money(total)}</Text>}
         </View>
-        <View style={styles.pills}>
-          <StatusPill label="Order" status={order.orderStatus} />
-          <StatusPill label="Payment" status={order.paymentStatus} />
-          {mode ? <StatusPill status={mode} plain /> : null}
-        </View>
+        <OrderStatusLine order={order} style={styles.pills} />
       </View>
 
-      <Text accessibilityRole="header" style={styles.kicker}>ORDER ITEMS ({plural(pieces, "PIECE")})</Text>
+      <Text accessibilityRole="header" style={styles.kicker}>Items · {plural(pieces, "piece")}</Text>
       {items.length > 0
         ? items.map((item, index) => <DetailsItem key={item.orderItemId ?? index} item={item} />)
         : <Text style={styles.muted}>Product details unavailable</Text>}
 
       {isSelfPickup(order) ? (
         <View style={styles.panel}>
-          <Text accessibilityRole="header" style={styles.panelTitle}>Self-Pickup</Text>
+          <Text accessibilityRole="header" style={styles.panelTitle}>Self-pickup</Text>
           <Text style={styles.pickupName}>{PICKUP_CENTRE.name}</Text>
           <Text selectable style={styles.address}>{PICKUP_CENTRE.address}</Text>
           <Text style={styles.pickupHint}>{PICKUP_CENTRE.timing}</Text>
@@ -179,7 +176,7 @@ function OrderDetailsBody({ order, userId }) {
 
       {!isSelfPickup(order) && (
       <View style={styles.panel}>
-        <Text accessibilityRole="header" style={styles.panelTitle}>Delivery Tracking</Text>
+        <Text accessibilityRole="header" style={styles.panelTitle}>Delivery tracking</Text>
         <OrderField label="Delivery status" value={statusLabel(order.deliveryStatus)} />
         <OrderField label="Tracking number" value={order.trackingNumber} />
         <OrderTracking orderId={order.orderId || order.id} userId={userId} />
@@ -204,7 +201,7 @@ function DeliveryAddress({ order, compact = false }) {
     if (!lines.length) return null;
     return (
       <View style={styles.panel}>
-        <Text accessibilityRole="header" style={styles.panelTitle}>Delivery Address</Text>
+        <Text accessibilityRole="header" style={styles.panelTitle}>Delivery address</Text>
         <Text selectable style={styles.address}>{lines.join(", ")}</Text>
       </View>
     );
@@ -252,6 +249,7 @@ function OrderDocument({ navigation, route, invoice = false }) {
   const accessToken = useSelector(selectAccessToken);
   const reduxUserId = useSelector(selectUserId);
   const { order, userId = reduxUserId } = route?.params || {};
+  const insets = useSafeAreaInsets();
   const [downloading, setDownloading] = React.useState(false);
   const [sharing, setSharing] = React.useState(false);
   const invoiceBusyRef = React.useRef(false);
@@ -382,21 +380,21 @@ function OrderDocument({ navigation, route, invoice = false }) {
         </ScrollView>
 
         {showInvoiceActions && (
-          <View style={styles.actionBar}>
+          <View style={[styles.actionBar, { paddingBottom: space.sm + insets.bottom }]}>
             {invoice ? (
               <>
-                <OrderAction
-                  label="Download Invoice" icon="download-outline" style={styles.action}
+                <PgActionButton
+                  size="lg" icon="download-outline" label="Download"
                   onPress={handleDownloadPDF} loading={downloading} disabled={sharing}
                 />
-                <OrderAction
-                  label="Share Invoice" icon="share-outline" style={styles.action}
+                <PgActionButton
+                  size="lg" variant="outline" icon="share-outline" label="Share"
                   onPress={handleSharePDF} loading={sharing} disabled={downloading}
                 />
               </>
             ) : (
-              <OrderAction
-                label="View Invoice" icon="document-text-outline" style={styles.action}
+              <PgActionButton
+                size="lg" variant="outline" icon="document-text-outline" label="View invoice"
                 onPress={() => navigation.navigate("PgInvoiceDetails", { order })}
               />
             )}
@@ -416,7 +414,9 @@ export default function PgInvoiceDetailsScreen(props) {
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: colors.bgSubtle },
+  // Soft warm cream page (not the neutral grey), so the white cards sit in the
+  // app's cream / gold palette.
+  root: { flex: 1, backgroundColor: "#F8F2E7" },
   scroll: { padding: space.lg, paddingBottom: space.xl },
   document: { ...premiumSurface, padding: space.lg },
   headerRow: { flexDirection: "row", alignItems: "flex-start", gap: space.sm, marginBottom: space.sm },
@@ -437,21 +437,22 @@ const styles = StyleSheet.create({
   detailsScroll: { gap: 12 },
   pickupName: { fontSize: 14, fontWeight: "600", color: colors.text },
   pickupHint: { marginTop: 6, fontSize: 12, color: colors.goldInk },
-  panel: { ...premiumSurface, padding: space.lg },
+  // Borderless white cards on the cream page.
+  panel: { ...premiumSurface, borderWidth: 0, padding: space.lg },
   headTop: { flexDirection: "row", alignItems: "flex-start", gap: space.sm },
   headCopy: { flex: 1, minWidth: 0 },
   headNumber: { fontSize: 14, fontWeight: "600", color: colors.text, fontVariant: ["tabular-nums"] },
   headDate: { marginTop: 3, fontSize: 12, color: colors.textMuted },
   headAmount: { fontSize: 16, fontWeight: "700", color: colors.text, fontVariant: ["tabular-nums"] },
-  pills: { flexDirection: "row", flexWrap: "wrap", gap: 6, marginTop: space.md },
-  kicker: { marginTop: 4, marginLeft: 2, fontSize: 12, fontWeight: "600", letterSpacing: 0.6, color: colors.textMuted },
-  itemCard: { ...premiumSurface, flexDirection: "row", gap: space.md, padding: space.md },
+  pills: { marginTop: space.md },
+  kicker: { ...type.cardTitle, marginTop: 4, marginLeft: 2 },
+  itemCard: { ...premiumSurface, borderWidth: 0, flexDirection: "row", gap: space.md, padding: space.md },
   itemCopy: { flex: 1, minWidth: 0 },
   itemTop: { flexDirection: "row", alignItems: "flex-start", gap: space.sm },
   itemName: { flex: 1, fontSize: 14, fontWeight: "600", lineHeight: 19, color: colors.text },
   itemPrice: { fontSize: 14, fontWeight: "700", color: colors.text, fontVariant: ["tabular-nums"] },
-  itemSpec: { marginTop: 3, fontSize: 12, fontWeight: "600", color: colors.goldInk },
-  itemQty: { marginTop: 3, fontSize: 12, color: colors.textMuted },
+  itemSpec: { marginTop: 3, fontSize: 12, color: colors.textSecondary },
+  itemQty: { marginTop: 2, fontSize: 12, color: colors.textMuted, fontVariant: ["tabular-nums"] },
   panelTitle: { ...type.cardTitle, marginBottom: space.sm },
   sumRow: { flexDirection: "row", justifyContent: "space-between", gap: space.md, paddingVertical: 5 },
   sumLabel: { fontSize: 13, color: colors.textMuted, flex: 1 },
@@ -459,15 +460,14 @@ const styles = StyleSheet.create({
   sumSave: { color: colors.success, fontWeight: "600" },
   paidRow: {
     flexDirection: "row", justifyContent: "space-between", alignItems: "baseline",
-    marginTop: space.sm, paddingTop: space.sm, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border,
+    marginTop: space.sm, paddingTop: space.sm, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.ivoryBorder,
   },
   paidLabel: { fontSize: 14, fontWeight: "600", color: colors.text },
   paidValue: { fontSize: 16, fontWeight: "700", color: colors.goldInk, fontVariant: ["tabular-nums"] },
   modeRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: space.sm, marginTop: space.md },
   modeText: { flex: 1, fontSize: 12, color: colors.textSecondary },
   actionBar: {
-    flexDirection: "row", gap: space.sm, paddingHorizontal: space.lg,
+    flexDirection: "row", gap: space.sm, paddingHorizontal: space.lg, paddingTop: space.sm,
     backgroundColor: colors.bg, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.cardBorder,
   },
-  action: { flex: 1 },
 });

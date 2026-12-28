@@ -75,7 +75,7 @@ const WEEKDAYS = ["S", "M", "T", "W", "T", "F", "S"];
 
 const round2 = (n) => Math.round(n * 100) / 100;
 const formatINR = (amount) =>
-  new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 2 }).format(
+  new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(
     Number(amount) || 0,
   );
 const pad = (n) => String(n).padStart(2, "0");

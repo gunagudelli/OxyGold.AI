@@ -16,14 +16,13 @@ import {
   TouchableOpacity,
   ActivityIndicator,
   Alert,
-  TextInput,
   Modal,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { useSelector } from "react-redux";
 import { useFocusEffect, useIsFocused } from "@react-navigation/native";
 import { selectUserId, selectAccessToken } from "../../store/authSlice";
-import CheckoutPaymentPanel from "../components/CheckoutPaymentPanel";
+import CheckoutPaymentPanel, { PaymentMethodPicker } from "../components/CheckoutPaymentPanel";
 import useCheckoutCoupons from "../hooks/useCheckoutCoupons";
 import PgLayout from "../components/PgLayout";
 import PgLoader from "../components/PgLoader";
@@ -62,6 +61,7 @@ import PgQtyStepper from "../components/PgQtyStepper";
 import { logger } from '../../utils/logger';
 import useAppActive from "../hooks/useAppActive";
 
+import DiscountBadge from "../components/DiscountBadge";
 // Every eligible product of a campaign, read in normal-sized pages (the
 // endpoint rejects one oversized page). Read-only; capped at 20 pages.
 async function loadAllEligible(campaignId) {
@@ -106,7 +106,7 @@ const C = {
   warnBorder: pgTheme.colors.warning,
 };
 
-const PAGE_BG = pgTheme.colors.background;
+const PAGE_BG = pgTheme.colors.page; // warm cream page; white only for the address card and coupon row
 // Thin grey band between flat sections (instead of boxed cards).
 const SECTION_GAP = pgTheme.colors.bgSubtle;
 const SAVE = pgTheme.colors.offer;
@@ -654,7 +654,7 @@ const PgCheckoutScreen = ({ navigation, route }) => {
     if (paymentMode === "WALLET" && (walletBalance == null || walletBalance < payableAmount)) {
       Alert.alert(
         "Insufficient Wallet Balance",
-        `Your wallet balance is ₹${Number(walletBalance || 0).toLocaleString("en-IN")}. Please add funds to your wallet or choose Online Payment.`,
+        `Your wallet balance is ₹${Number(walletBalance || 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}. Please add funds to your wallet or choose Online Payment.`,
         [
           { text: "Cancel", style: "cancel" },
           { text: "Add Funds", onPress: () => navigation.navigate("PgWallet") },
@@ -922,8 +922,8 @@ const PgCheckoutScreen = ({ navigation, route }) => {
           {/* Order: Delivery Address → Your Items → Apply Coupon (right above
               the bill, so the saving shows at once) → Bill details. */}
           {/* ── How to receive the order (website checkout) ── */}
-          <View style={styles.card}>
-            <SectionHeader title="How would you like to receive your order?" sentence />
+          <View style={styles.section}>
+            <SectionHeader title="Deliver your order" sentence />
             <View style={styles.receiveRow} accessibilityRole="radiogroup">
               {[
                 { key: "DELIVERY", label: "Home Delivery", icon: "car-outline" },
@@ -949,7 +949,7 @@ const PgCheckoutScreen = ({ navigation, route }) => {
 
           {pickup ? (
             <View style={styles.card}>
-              <SectionHeader title="PICKUP LOCATION" />
+              <SectionHeader title="Pickup location" sentence />
               <View style={styles.pickupBox}>
                 <Ionicons name="location" size={18} color={C.gold} style={styles.pickupIcon} />
                 <View style={styles.pickupCopy}>
@@ -969,7 +969,7 @@ const PgCheckoutScreen = ({ navigation, route }) => {
           /* ── Delivery Address ── */
           <View style={styles.card}>
             <View style={styles.cardHeaderRow}>
-              <SectionHeader title="DELIVERY ADDRESS" />
+              <SectionHeader title="Delivery address" sentence />
               <TouchableOpacity accessibilityRole="button"
                 style={styles.manageButton}
                 onPress={() =>
@@ -980,33 +980,6 @@ const PgCheckoutScreen = ({ navigation, route }) => {
                 <Text style={styles.manageText}>Manage</Text>
                 <Ionicons name="chevron-forward" size={14} color={C.navyMid} />
               </TouchableOpacity>
-            </View>
-
-            {/* Delivery time + partner, as on the website */}
-            <View style={styles.deliveryInfo}>
-              <View style={styles.infoRow} accessible accessibilityLabel={`Delivery will take ${DELIVERY_ETA}`}>
-                <View style={styles.infoIcon}>
-                  <Ionicons name="time-outline" size={18} color={pgTheme.colors.goldInk} />
-                </View>
-                <Text style={styles.infoText}>
-                  Delivery in <Text style={styles.infoStrong}>{DELIVERY_ETA}</Text>
-                </Text>
-              </View>
-              <View style={styles.infoDivider} />
-              <View style={styles.infoRow} accessible accessibilityLabel={`Delivered by our partner ${DELIVERY_PARTNER}, fully insured from pickup to your door`}>
-                <View style={styles.infoIcon}>
-                  <Ionicons name="car-outline" size={18} color={pgTheme.colors.goldInk} />
-                </View>
-                <View style={styles.infoCopy}>
-                  <Text style={styles.infoText}>
-                    Delivered by our partner <Text style={styles.infoStrong}>{DELIVERY_PARTNER}</Text>
-                  </Text>
-                  <View style={styles.partnerInsured}>
-                    <Ionicons name="shield-checkmark-outline" size={12} color={pgTheme.colors.success} />
-                    <Text style={styles.partnerInsuredText}>Fully insured from pickup to your door</Text>
-                  </View>
-                </View>
-              </View>
             </View>
 
             {addresses.length === 0 ? (
@@ -1104,6 +1077,20 @@ const PgCheckoutScreen = ({ navigation, route }) => {
                 )}
               </View>
             )}
+
+            {/* Delivery time + partner (website): one compact line */}
+            <View
+              style={styles.deliveryStrip}
+              accessible
+              accessibilityLabel={`Delivery in ${DELIVERY_ETA} by our partner ${DELIVERY_PARTNER}, fully insured from pickup to your door`}
+            >
+              <Ionicons name="shield-checkmark-outline" size={18} color={pgTheme.colors.success} />
+              <View style={styles.deliveryStripRule} />
+              <View style={styles.infoCopy}>
+                <Text style={styles.deliveryStripStrong}>{DELIVERY_ETA} · {DELIVERY_PARTNER}</Text>
+                <Text style={styles.deliveryStripText}>Fully insured from pickup to your door</Text>
+              </View>
+            </View>
           </View>
           )}
 
@@ -1111,7 +1098,7 @@ const PgCheckoutScreen = ({ navigation, route }) => {
 
           {cartItems?.length > 0 && (
             <View style={styles.card}>
-              <SectionHeader title={`YOUR ITEMS (${cartItems.length})`} />
+              <SectionHeader title={`Order summary (${cartItems.length})`} sentence />
               {cartItems.map((item, index) => {
                 const quantity = Number(item?.quantity) > 0 ? Number(item.quantity) : 1;
                 const details = getCheckoutItemDetails(item);
@@ -1158,7 +1145,7 @@ const PgCheckoutScreen = ({ navigation, route }) => {
                                 {offer && (
                                   <View style={styles.checkoutOfferRow}>
                                     <Text style={styles.checkoutOfferStrike}>₹{mrpTotal.toLocaleString("en-IN")}</Text>
-                                    <Text style={styles.checkoutOfferPct}>{Math.round(((mrpTotal - lineTotal) / mrpTotal) * 100)}% OFF</Text>
+                                    <DiscountBadge percent={((mrpTotal - lineTotal) / mrpTotal) * 100} />
                                   </View>
                                 )}
                               </View>
@@ -1170,95 +1157,59 @@ const PgCheckoutScreen = ({ navigation, route }) => {
                   </View>
                 );
               })}
+              {/* ── Coupon: one simple row; codes and offers open in the sheet ── */}
+              <View style={styles.couponInCard}>
+                {appliedCoupon ? (
+                  <View style={styles.couponRow}>
+                    <Ionicons name="checkmark-circle" size={20} color={pgTheme.colors.success} />
+                    <View style={styles.couponCopy}>
+                      <Text style={styles.couponAppliedCode}>'{appliedCoupon.couponCode}' applied</Text>
+                      <Text style={styles.couponAppliedSave}>
+                        You saved ₹{couponDiscount.toLocaleString("en-IN")}
+                      </Text>
+                    </View>
+                    <TouchableOpacity accessibilityRole="button"
+                      onPress={() => {
+                        handleRemoveCoupon();
+                        setCouponInput("");
+                      }}
+                      hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                    >
+                      <Text style={styles.couponRemove}>Remove</Text>
+                    </TouchableOpacity>
+                  </View>
+                ) : (
+                  <TouchableOpacity
+                    accessibilityRole="button"
+                    accessibilityLabel="Apply coupon"
+                    style={styles.couponRow}
+                    onPress={() => setShowCouponsSheet(true)}
+                    activeOpacity={0.75}
+                  >
+                    <Ionicons name="pricetag-outline" size={20} color={pgTheme.colors.text} />
+                    <View style={styles.couponCopy}>
+                      <Text style={styles.couponTitle}>Apply coupon</Text>
+                      {bestCouponSaving > 0 ? (
+                        <Text style={styles.couponHint}>Save up to ₹{bestCouponSaving.toLocaleString("en-IN")} with available offers</Text>
+                      ) : null}
+                    </View>
+                    <Ionicons name="chevron-forward" size={18} color={pgTheme.colors.textMuted} />
+                  </TouchableOpacity>
+                )}
+                {!!couponError && !showCouponsSheet && (
+                  <Text style={styles.couponErrorText}>{couponError}</Text>
+                )}
+              </View>
             </View>
           )}
 
-          {/* ── Coupons & Offers — inline code input like the ASKOXY.AI app,
-              with the full offers list one tap away. ── */}
-          <View style={styles.card}>
-            <View style={styles.couponHeaderRow}>
-              <Text style={styles.couponTitle}>Apply Coupon</Text>
-              {availableCoupons.length > 0 && (
-                <TouchableOpacity accessibilityRole="button"
-                  onPress={() => setShowCouponsSheet(true)}
-                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                >
-                  <Text style={styles.couponViewAll}>
-                    View offers ({availableCoupons.length})
-                  </Text>
-                </TouchableOpacity>
-              )}
-            </View>
-
-            {appliedCoupon ? (
-              <View style={styles.couponAppliedRow}>
-                <Ionicons name="checkmark-circle" size={18} color={C.gold} />
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.couponAppliedCode}>'{appliedCoupon.couponCode}' applied</Text>
-                  <Text style={styles.couponAppliedSave}>
-                    You saved ₹{couponDiscount.toLocaleString("en-IN")}
-                  </Text>
-                </View>
-                <TouchableOpacity accessibilityRole="button"
-                  onPress={() => {
-                    handleRemoveCoupon();
-                    setCouponInput("");
-                  }}
-                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                >
-                  <Text style={styles.couponRemove}>Remove</Text>
-                </TouchableOpacity>
-              </View>
-            ) : (
-              <>
-                <View style={styles.couponInputRow}>
-                  <TextInput accessibilityLabel="Enter code"
-                    style={styles.couponInput}
-                    placeholder="Enter code"
-                    placeholderTextColor={C.navyLight}
-                    value={couponInput}
-                    onChangeText={(t) => {
-                      setCouponInput(t.toUpperCase());
-                      setCouponError("");
-                    }}
-                    autoCapitalize="characters"
-                    autoCorrect={false}
-                    returnKeyType="done"
-                    onSubmitEditing={() => couponInput.trim() && handleApplyCoupon(couponInput)}
-                  />
-                  <TouchableOpacity accessibilityRole="button"
-                    style={[
-                      styles.couponApplyBtn,
-                      (!couponInput.trim() || !!applyingCouponCode) && styles.couponApplyBtnDisabled,
-                    ]}
-                    disabled={!couponInput.trim() || !!applyingCouponCode}
-                    onPress={() => handleApplyCoupon(couponInput)}
-                    activeOpacity={0.8}
-                  >
-                    {applyingCouponCode ? (
-                      <ActivityIndicator size="small" color={pgTheme.colors.onCheckoutCta} />
-                    ) : (
-                      <Text style={styles.couponApplyText}>Apply</Text>
-                    )}
-                  </TouchableOpacity>
-                </View>
-                {bestCouponSaving > 0 && !couponError && (
-                  <Text style={styles.couponHint}>
-                    Save up to ₹{bestCouponSaving.toLocaleString("en-IN")} with available offers
-                  </Text>
-                )}
-              </>
-            )}
-            {!!couponError && !showCouponsSheet && (
-              <Text style={styles.couponErrorText}>{couponError}</Text>
-            )}
-          </View>
-
           {/* ── Bill details — same shared card as the Cart ── */}
-          <View style={styles.billWrap}>
+          <View style={styles.card}>
             <BillDetailsCard
               checkout
-              style={styles.billCard}
+              flat
+              collapsible
+
               itemCount={cartItems?.length || 0}
               subtotal={cartSubtotal}
               making={cartMaking}
@@ -1277,6 +1228,17 @@ const PgCheckoutScreen = ({ navigation, route }) => {
               total={totalToPay}
             />
           </View>
+
+          {/* ── Payment method ── */}
+          <View style={styles.card}>
+            <SectionHeader title="Payment method" sentence />
+            <PaymentMethodPicker
+              codAvailable={codAvailable && !campaignId}
+              paymentMode={paymentMode}
+              setPaymentMode={setPaymentMode}
+              walletBalance={walletBalance}
+            />
+          </View>
         </ScrollView>
 
         <CheckoutPaymentPanel
@@ -1288,6 +1250,7 @@ const PgCheckoutScreen = ({ navigation, route }) => {
           walletBalance={walletBalance}
           couponCode={appliedCoupon?.couponCode}
           couponDiscount={couponDiscount}
+          showMethods={false}
           checkoutLoading={checkoutLoading}
           disabled={checkoutLoading || (!pickup && !selectedAddressId) || !profileComplete || Object.values(cartUpdating).some(Boolean)}
           onPay={handlePay}
@@ -1403,16 +1366,19 @@ const styles = StyleSheet.create({
   },
   sectionTitle: { ...pgTheme.type.cardTitle },
 
-  // ── Cards ──
+  // ── Sections: flat on the cream page; one white card (address) ──
+  section: {
+    marginHorizontal: pgTheme.layout.gutter,
+    marginBottom: pgTheme.space.lg,
+  },
   card: {
     marginHorizontal: pgTheme.layout.gutter,
     marginBottom: pgTheme.space.md,
-    paddingHorizontal: pgTheme.space.lg,
-    paddingVertical: pgTheme.space.md,
+    paddingHorizontal: 14,
+    paddingTop: 12,
+    paddingBottom: 12,
     backgroundColor: pgTheme.colors.bg,
     borderRadius: pgTheme.radius.lg,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: pgTheme.colors.divider,
     ...pgTheme.shadow.card,
   },
   cardHeaderRow: {
@@ -1457,7 +1423,7 @@ const styles = StyleSheet.create({
     aspectRatio: 1,
     flexShrink: 0,
     borderRadius: pgTheme.radius.md,
-    backgroundColor: pgTheme.colors.bgSubtle,
+    backgroundColor: pgTheme.colors.bg,
     overflow: "hidden",
     justifyContent: "center",
     alignItems: "center",
@@ -1466,17 +1432,17 @@ const styles = StyleSheet.create({
   checkoutProductInfo: { flex: 1, minWidth: 0, gap: pgTheme.space.xs },
   checkoutProductName: { fontSize: pgTheme.type.body.fontSize, lineHeight: 19, fontWeight: "600", color: C.navy },
   checkoutProductDetails: { fontSize: pgTheme.type.caption.fontSize, color: C.navyLight },
+  // Stepper on the left, price on the right, centred on one line.
   checkoutQtyPriceRow: {
     flexDirection: "row",
-    flexWrap: "wrap",
     alignItems: "center",
-    columnGap: pgTheme.space.sm,
-    rowGap: pgTheme.space.xs,
+    justifyContent: "space-between",
+    gap: pgTheme.space.sm,
+    marginTop: 2,
   },
-  checkoutPriceCol: { flexGrow: 1, flexShrink: 1, alignItems: "flex-end" },
+  checkoutPriceCol: { flexShrink: 1, alignItems: "flex-end" },
   checkoutOfferRow: { flexDirection: "row", flexWrap: "wrap", justifyContent: "flex-end", alignItems: "center", gap: 5, marginTop: 2 },
   checkoutOfferStrike: { fontSize: pgTheme.type.caption.fontSize, fontWeight: "500", color: pgTheme.colors.textMuted, textDecorationLine: "line-through" },
-  checkoutOfferPct: { fontSize: pgTheme.type.caption.fontSize, fontWeight: "600", color: pgTheme.colors.success },
   checkoutProductPrice: { textAlign: "right", fontSize: pgTheme.type.title.fontSize, fontWeight: "700", fontVariant: ["tabular-nums"], color: C.navy },
 
   emptyAddressBox: {
@@ -1500,21 +1466,26 @@ const styles = StyleSheet.create({
   },
   emptyAddressText: { fontSize: pgTheme.type.body.fontSize, color: C.navyMid, fontWeight: "500" },
 
-  receiveRow: { flexDirection: "row", gap: 8, marginTop: 4 },
+  // One segmented control: Home Delivery | Self-Pickup
+  receiveRow: {
+    flexDirection: "row",
+    padding: 3,
+    borderRadius: pgTheme.radius.md,
+    borderWidth: 1,
+    borderColor: pgTheme.colors.border,
+    backgroundColor: pgTheme.colors.bg,
+  },
   receiveBtn: {
     flex: 1,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
     gap: 6,
-    paddingVertical: 11,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: pgTheme.colors.border,
-    backgroundColor: pgTheme.colors.bg,
+    minHeight: 40,
+    borderRadius: pgTheme.radius.sm,
   },
-  receiveBtnOn: { borderColor: pgTheme.colors.goldAccent, backgroundColor: pgTheme.colors.primaryTint },
-  receiveText: { fontSize: 13, fontWeight: "600", color: pgTheme.colors.text },
+  receiveBtnOn: { backgroundColor: pgTheme.colors.primaryTint },
+  receiveText: { fontSize: 14, fontWeight: "500", color: pgTheme.colors.textSecondary },
   receiveTextOn: { color: pgTheme.colors.goldInk, fontWeight: "600" },
   pickupBox: {
     flexDirection: "row",
@@ -1543,77 +1514,57 @@ const styles = StyleSheet.create({
   },
   pickupTimingText: { flexShrink: 1, fontSize: 11, fontWeight: "600", color: pgTheme.colors.goldInk },
   pickupNote: { marginTop: 10, fontSize: 12, lineHeight: 16, color: pgTheme.colors.textMuted },
-  deliveryInfo: {
-    marginTop: 2, marginBottom: 12, paddingHorizontal: 12, paddingVertical: 10,
-    borderRadius: 12, borderWidth: 1, borderColor: pgTheme.colors.ivoryBorder,
+  // Delivery time + partner: one compact ivory line under the address
+  deliveryStrip: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    marginTop: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    borderRadius: pgTheme.radius.md,
+    backgroundColor: pgTheme.colors.bgSubtle,
   },
-  infoDivider: { height: StyleSheet.hairlineWidth, backgroundColor: pgTheme.colors.divider, marginVertical: 9, marginLeft: 40 },
-  infoRow: { flexDirection: "row", alignItems: "flex-start", gap: pgTheme.space.sm },
-  infoIcon: { width: 28, height: 20, alignItems: "center", justifyContent: "center" },
-  infoCopy: { flex: 1, minWidth: 0, gap: 2 },
-  infoText: { flexShrink: 1, fontSize: pgTheme.type.body.fontSize, lineHeight: 20, color: pgTheme.colors.textMuted },
-  infoStrong: { fontWeight: "700", color: pgTheme.colors.checkoutCta },
-  partnerInsured: { flexDirection: "row", alignItems: "center", gap: 4 },
-  partnerInsuredText: { fontSize: 12, fontWeight: "500", color: pgTheme.colors.success },
+  deliveryStripRule: { width: StyleSheet.hairlineWidth, alignSelf: "stretch", backgroundColor: pgTheme.colors.border },
+  infoCopy: { flex: 1, minWidth: 0, gap: 1 },
+  deliveryStripStrong: { fontSize: 13, fontWeight: "600", color: pgTheme.colors.checkoutCta },
+  deliveryStripText: { fontSize: 12, color: pgTheme.colors.textMuted },
   locMissing: { flexDirection: "row", alignItems: "center", gap: 4, marginTop: 4, alignSelf: "flex-start" },
   locMissingText: { fontSize: 12, color: pgTheme.colors.warning },
   locMissingLink: { fontWeight: "600", color: pgTheme.colors.goldInk, textDecorationLine: "underline" },
 
-  // ── Coupons & Offers (flat, inline input) ──
-  couponHeaderRow: {
+  // ── Coupon: one light row (codes + offers in the sheet) ──
+  // Inside the order summary card, under the items.
+  couponInCard: {
+    marginTop: 6,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: pgTheme.colors.divider,
+  },
+  couponRow: {
     flexDirection: "row",
     alignItems: "center",
-    justifyContent: "space-between",
-    marginBottom: pgTheme.space.sm,
+    gap: 12,
+    minHeight: 48,
+    paddingTop: 10,
+    paddingBottom: 2,
   },
-  couponTitle: { fontSize: pgTheme.type.label.fontSize, fontWeight: "600", color: C.navy },
+  couponCopy: { flex: 1, minWidth: 0 },
+  couponTitle: { fontSize: 14, fontWeight: "600", color: C.navy },
   // Compact delivery address
-  addrRow: { flexDirection: "row", alignItems: "flex-start", gap: pgTheme.space.sm, padding: pgTheme.space.sm, borderRadius: pgTheme.radius.md },
+  addrRow: { flexDirection: "row", alignItems: "flex-start", gap: 10, paddingVertical: 6, paddingHorizontal: 2, borderRadius: pgTheme.radius.md },
   addrRowSelected: { backgroundColor: pgTheme.colors.primaryTint },
   addressIcon: { width: 32, height: 32, borderRadius: 16, backgroundColor: pgTheme.colors.bgSubtle, alignItems: "center", justifyContent: "center" },
   addrType: { fontSize: pgTheme.type.body.fontSize, fontWeight: "600", color: pgTheme.colors.text },
   addrLine: { fontSize: pgTheme.type.body.fontSize, color: pgTheme.colors.text, lineHeight: 18, marginTop: 1 },
   changeAddrBtn: { flexDirection: "row", alignItems: "center", alignSelf: "flex-start", gap: pgTheme.space.xs, minHeight: 40, paddingHorizontal: pgTheme.space.sm },
   changeAddrText: { fontSize: pgTheme.type.small.fontSize, fontWeight: "600", color: C.gold },
-  couponViewAll: { fontSize: pgTheme.type.body.fontSize, fontWeight: "600", color: C.gold },
-  couponInputRow: { flexDirection: "row", alignItems: "center", gap: pgTheme.space.sm },
-  couponInput: {
-    flex: 1,
-    height: 40,
-    borderWidth: 1,
-    borderColor: pgTheme.colors.border,
-    borderRadius: 10,
-    paddingHorizontal: pgTheme.space.md,
-    paddingVertical: 0,
-    fontSize: pgTheme.type.body.fontSize,
-    fontWeight: "500",
-    letterSpacing: 0.5,
-    color: C.navy,
-  },
-  couponApplyBtn: {
-    height: 40,
-    minWidth: 76,
-    paddingHorizontal: pgTheme.space.lg,
-    borderRadius: 10,
-    backgroundColor: pgTheme.colors.buyNowBg,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  couponApplyBtnDisabled: { opacity: 0.45 },
-  couponApplyText: { color: pgTheme.colors.onCheckoutCta, fontSize: pgTheme.type.body.fontSize, fontWeight: "600" },
-  couponHint: { fontSize: pgTheme.type.small.fontSize, color: C.navyLight, marginTop: pgTheme.space.sm },
-  couponAppliedRow: { flexDirection: "row", alignItems: "center", gap: 10 },
+  couponHint: { fontSize: pgTheme.type.small.fontSize, color: C.navyLight, marginTop: 2 },
   couponAppliedCode: { fontSize: pgTheme.type.label.fontSize, fontWeight: "600", color: C.navy },
   couponAppliedSave: { fontSize: pgTheme.type.small.fontSize, color: SAVE, fontWeight: "500", marginTop: 2 },
   couponRemove: { fontSize: pgTheme.type.body.fontSize, fontWeight: "600", color: pgTheme.colors.danger },
   couponErrorText: { fontSize: pgTheme.type.small.fontSize, color: C.red, fontWeight: "500", marginTop: pgTheme.space.sm },
 
-  billWrap: { paddingTop: 0, paddingBottom: 6 },
-  billCard: {
-    marginHorizontal: pgTheme.layout.gutter,
-    borderWidth: StyleSheet.hairlineWidth,
-    ...pgTheme.shadow.card,
-  },
+
 
   // ── Bottom panel ──
 });

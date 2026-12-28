@@ -101,6 +101,36 @@ const STATUS_STYLES = {
   FAILED: negative,
 };
 
+// { ink, fill } colours for a status (green / amber / red / grey).
+export const statusTone = (status) => STATUS_STYLES[statusKey(status)] || neutral;
+
+// One status pill (order status) plus a payment problem and the payment
+// mode as plain text — the same fields the website shows, each shown once.
+export function OrderStatusLine({ order, style }) {
+  const statusUpper = statusKey(order?.orderStatus);
+  const payUpper = statusKey(order?.paymentStatus);
+  const payOk = !payUpper || payUpper === statusUpper || ["SUCCESS", "PAID", "COMPLETED"].includes(payUpper);
+  const pillStatus = statusUpper || payUpper;
+  const pillText = pillStatus === "SUCCESS" ? "Successful" : statusLabel(pillStatus);
+  const mode = paymentModeLabel(order);
+  const side = [
+    payOk ? null : `Payment ${statusLabel(payUpper).toLowerCase()}`,
+    mode ? statusLabel(mode) : null,
+  ].filter(Boolean).join("  ·  ");
+  const tone = statusTone(pillStatus);
+  return (
+    <View style={[styles.statusRow, style]}>
+      {pillStatus ? (
+        <View style={[styles.statusPill, { backgroundColor: tone.fill }]}>
+          <View style={[styles.statusDot, { backgroundColor: tone.ink }]} />
+          <Text style={[styles.statusText, { color: tone.ink }]} numberOfLines={1}>{pillText}</Text>
+        </View>
+      ) : null}
+      {side ? <Text style={styles.statusSide} numberOfLines={1}>{side}</Text> : null}
+    </View>
+  );
+}
+
 export function OrderStatusBadge({ status }) {
   if (!statusKey(status)) return null;
   const { ink, fill, icon } = STATUS_STYLES[statusKey(status)] || neutral;
@@ -193,6 +223,14 @@ const styles = StyleSheet.create({
     gap: space.xs, paddingHorizontal: space.sm, paddingVertical: space.xs, borderRadius: radius.pill,
   },
   badgeLabel: { ...type.small, fontWeight: "600", flexShrink: 1 },
+  statusRow: { flexDirection: "row", alignItems: "center", gap: 10 },
+  statusPill: {
+    flexDirection: "row", alignItems: "center", gap: 6,
+    borderRadius: radius.pill, paddingHorizontal: 10, paddingVertical: 4,
+  },
+  statusDot: { width: 6, height: 6, borderRadius: 3 },
+  statusText: { fontSize: 12, fontWeight: "600" },
+  statusSide: { flexShrink: 1, fontSize: 12, fontWeight: "500", color: colors.textSecondary },
   pillTag: { borderRadius: radius.pill, paddingHorizontal: 8, paddingVertical: 3 },
   pillTagText: { fontSize: 11, fontWeight: "600", letterSpacing: 0.2 },
   imageTile: {

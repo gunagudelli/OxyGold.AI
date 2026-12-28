@@ -16,7 +16,9 @@ import {
 // The signed-in user's purchases counted for this campaign (GET /campaigns/{id}/my-purchases).
 // A campaign runs a draw per business day: each purchase says which draw it
 // counted for, so it is never mistaken for the draw selected above.
-function MyPurchasesPanel({ purchases, loading, error, onRetry, selectedDrawId }) {
+// schedule (optional): the campaign's luckyDrawSchedule, so the tag names the
+// draw exactly like the draw chips above ("Draw 1 · 25 Dec").
+function MyPurchasesPanel({ purchases, loading, error, onRetry, selectedDrawId, schedule }) {
   return (
     <View style={styles.section}>
       <SectionHeader
@@ -51,11 +53,17 @@ function MyPurchasesPanel({ purchases, loading, error, onRetry, selectedDrawId }
               p.purchaseTimestamp ? formatDateTime(p.purchaseTimestamp) : null,
             ].filter(Boolean).join(" · ");
             const thisDraw = selectedDrawId != null && p.drawId != null && sameId(p.drawId, selectedDrawId);
+            const row = p.drawId != null && Array.isArray(schedule)
+              ? schedule.find((r) => sameId(r?.drawId, p.drawId))
+              : null;
+            const named = row?.sequenceNumber != null
+              ? `Draw ${row.sequenceNumber} · ${formatShortDate(row.businessDate || row.scheduledDrawAt)}`
+              : null;
             const drawLabel = p.drawId == null && !p.drawBusinessDate
               ? null
               : thisDraw
-                ? "This draw"
-                : p.drawBusinessDate ? `${formatShortDate(p.drawBusinessDate)} draw` : "Another draw";
+                ? (named ? `This draw (${named})` : "This draw")
+                : named || (p.drawBusinessDate ? `${formatShortDate(p.drawBusinessDate)} draw` : "Another draw");
             return (
               <View key={`${key}-${i}`} style={[styles.row, i > 0 && styles.rowBorder]}>
                 <View style={styles.index}>

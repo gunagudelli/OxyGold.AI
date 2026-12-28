@@ -58,6 +58,7 @@ import {
   cleanDescription,
   cleanTerms,
   confirmCampaignAvailability,
+  drawTypeLine,
   formatShortDate,
   nextCampaignRefresh,
   productImageOf,
@@ -78,6 +79,8 @@ import { resolveImageUrl } from "../utils/resolveImageUrl";
 import * as pgTheme from "../theme";
 import { claimDrawWatch } from "../components/campaigns/liveDrawRegistry";
 import { useDrawEntered } from "../components/campaigns/campaignEntry";
+import { sameDataStillValid, stableJson } from "../utils/stableData";
+import UnclaimedPrizeBanner, { firstClaimablePrize } from "../components/campaigns/UnclaimedPrizeBanner";
 
 const PAGE_SIZE = 20;
 
@@ -85,21 +88,11 @@ const PAGE_SIZE = 20;
 // campaigns or filters never re-requests an image we already resolved.
 const productImageCache = new Map();
 
-// Polled responses carry the server clock (serverTime), which changes on every
-// call. Compare without such fields so an otherwise identical response keeps
-// the old object and React skips re-rendering the screen.
-const VOLATILE_KEYS = new Set(["serverTime", "generatedAt", "timestamp", "fetchedAt"]);
-const stableJson = (value) => {
-  try {
-    return JSON.stringify(value, (key, v) => (VOLATILE_KEYS.has(key) ? undefined : v));
-  } catch {
-    return null;
-  }
-};
-const keepIfSame = (next) => (prev) => {
-  const a = stableJson(prev);
-  return a !== null && a === stableJson(next) ? prev : next;
-};
+// Polled responses carry the server clock and freshly re-signed image links,
+// which change on every call. Compare without them so an otherwise identical
+// response keeps the old object: React skips re-rendering the screen and the
+// banner / prize photos don't reload (see utils/stableData).
+const keepIfSame = (next) => (prev) => (sameDataStillValid(prev, next) ? prev : next);
 // Clock offset: ignore sub-second jitter between calls.
 const keepOffset = (next) => (prev) => (Math.abs((prev || 0) - next) < 1000 ? prev : next);
 const FAST_POLL_MS = 1500;
@@ -113,6 +106,13 @@ const STALE_POLL_MS = 60 * 1000;
 // Participation and the participant list change rarely while a draw runs:
 // refreshed every 30s, and at once when the results change (a winner appears).
 const SIDE_REFRESH_MS = 30 * 1000;
+
+// Tab labels: "Awaiting Results" is shortened so all four stages and
+// "My prizes" fit on one row (the stage badge keeps the full name).
+const TAB_ITEMS = CAMPAIGN_FILTERS.map((f) => ({
+  key: f.value,
+  label: f.value === "awaiting_results" ? "Awaiting" : f.label,
+}));
 
 export default function PgCampaignsScreen({ navigation, route }) {
   const userId = useSelector(selectUserId);
@@ -602,6 +602,7 @@ export default function PgCampaignsScreen({ navigation, route }) {
   const showDrawView = stage === "AWAITING_RESULTS" || stage === "COMPLETED";
 
   const drawAt = selectedRow?.scheduledDrawAt || detail?.currentScheduledDrawAt;
+  const drawType = drawTypeLine(detail?.campaignType, selectedRow?.sequenceNumber);
   const opensAt = selectedRow?.purchaseOpensAt || detail?.purchaseStartsAt;
   const closesAt = selectedRow?.purchaseClosesAt || detail?.purchaseEndsAt;
   const minGrams = detail?.minimumWeightGrams != null ? Number(detail.minimumWeightGrams) : null;
@@ -864,7 +865,7 @@ export default function PgCampaignsScreen({ navigation, route }) {
     return () => { alive = false; };
   }, [userId, isFocused, detailReloadKey]);
 
-  const unclaimedPrize = useMemo(() => myPrizes.find((p) => p.claimAvailable) ?? null, [myPrizes]);
+  const unclaimedPrize = useMemo(() => firstClaimablePrize(myPrizes), [myPrizes]);
   const myWin = useMemo(
     () => myPrizes.find((p) => sameId(p.campaignId, selectedCampaignId) && (selectedDrawId == null || sameId(p.drawId, selectedDrawId))) ?? null,
     [myPrizes, selectedCampaignId, selectedDrawId],
@@ -896,7 +897,7 @@ export default function PgCampaignsScreen({ navigation, route }) {
     <View style={styles.filterBar}>
       <UnderlineTabs
         style={styles.tabsFlex}
-        items={CAMPAIGN_FILTERS.map((f) => ({ key: f.value, label: f.label }))}
+        items={TAB_ITEMS}
         value={filter}
         onChange={changeFilter}
       />
@@ -1019,6 +1020,8 @@ export default function PgCampaignsScreen({ navigation, route }) {
       onOpenPrizes={openRewards}
       onSignIn={openSignIn}
       otherDrawNote={otherDrawNote}
+      drawAt={drawAt}
+      drawType={drawType}
     />
   );
 
@@ -1135,6 +1138,7 @@ export default function PgCampaignsScreen({ navigation, route }) {
               eligibilityMode={detail.eligibilityMode}
               winners={configuredWinners}
               drawAt={drawAt}
+              drawType={drawType}
               availabilityMessage={stage === "ACTIVE" ? detail.availabilityMessage : null}
               sponsorName={detail.sponsorName}
               sponsorDetails={detail.sponsorDetails}
@@ -1152,7 +1156,7 @@ export default function PgCampaignsScreen({ navigation, route }) {
               ? [["stage", renderDrawStage()], ["strip", strip], ["results", renderDrawResults()], ["prizes", prizeList], ["progress", userId ? renderParticipation() : null]]
               : [["strip", strip], ["products", renderProducts()], ["progress", renderParticipation()], ["prizes", prizeList]]),
             // My purchases only after a successful response: a failed request hides the section.
-            ["purchases", userId && !purchasesError && !purchasesLoading ? <MyPurchasesPanel purchases={purchases} loading={false} error={false} onRetry={retryPurchases} selectedDrawId={selectedDrawId} /> : null],
+            ["purchases", userId && !purchasesError && !purchasesLoading ? <MyPurchasesPanel purchases={purchases} loading={false} error={false} onRetry={retryPurchases} selectedDrawId={selectedDrawId} schedule={schedule} /> : null],
           ].filter(([, node]) => node);
           // Sections show at once (no fade/slide while scrolling — testers saw it as blur/jumping).
           return sections.map(([key, node]) => (
@@ -1234,25 +1238,9 @@ export default function PgCampaignsScreen({ navigation, route }) {
         </View>
       );
     }
-    const unclaimedBanner = unclaimedPrize ? (
-      <FadeInView style={styles.unclaimedWrap}>
-        <PressableScale style={styles.unclaimed} onPress={openMyPrizes} accessibilityRole="button">
-          <View style={styles.unclaimedIcon}>
-            <Ionicons name="gift" size={17} color="#FFFFFF" />
-          </View>
-          <View style={{ flex: 1 }}>
-            <Text style={styles.unclaimedTitle}>You have an unclaimed prize!</Text>
-            <Text style={styles.unclaimedSub} numberOfLines={1}>
-              {[unclaimedPrize.rewardProductName, unclaimedPrize.winningRank != null ? `Rank #${unclaimedPrize.winningRank}` : null].filter(Boolean).join(" · ")}
-            </Text>
-          </View>
-          <View style={styles.unclaimedBtn}>
-            <Text style={styles.unclaimedBtnText}>Claim</Text>
-            <Ionicons name="arrow-forward" size={13} color="#F3D9A0" />
-          </View>
-        </PressableScale>
-      </FadeInView>
-    ) : null;
+    const unclaimedBanner = (
+      <UnclaimedPrizeBanner prize={unclaimedPrize} onPress={openMyPrizes} style={styles.unclaimedWrap} />
+    );
 
     // ── Details of the chosen campaign ──
     if (selectedCampaignId != null) {
@@ -1366,12 +1354,6 @@ const styles = StyleSheet.create({
   scroll: { paddingBottom: pgTheme.space.xxl + 8 },
   prizeDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: UI.danger },
   unclaimedWrap: { paddingHorizontal: pgTheme.space.lg, paddingTop: 12 },
-  unclaimed: { flexDirection: "row", alignItems: "center", gap: 10, padding: 12, borderRadius: 12, borderWidth: 1, borderColor: UI.creamLine, backgroundColor: UI.goldSoft },
-  unclaimedIcon: { width: 36, height: 36, borderRadius: 18, backgroundColor: UI.goldBright, alignItems: "center", justifyContent: "center" },
-  unclaimedTitle: { fontSize: 13, fontWeight: "600", color: BRAND.deep },
-  unclaimedSub: { fontSize: 11, color: UI.body, marginTop: 1 },
-  unclaimedBtn: { flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 12, height: 32, borderRadius: 10, backgroundColor: UI.green },
-  unclaimedBtnText: { fontSize: 12, fontWeight: "600", color: "#F3D9A0" },
 
   // Stage tabs: compact underline tabs on white (same as Home)
   filterBar: {

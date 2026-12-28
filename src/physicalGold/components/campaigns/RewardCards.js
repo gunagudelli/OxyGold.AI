@@ -7,6 +7,8 @@ import { PressableScale } from "./motion";
 import {
   UI,
   formatDateTime,
+  DRAW_TIME_LABEL,
+  formatDrawTime,
   formatLongDate,
   rewardName,
   statusBadge,
@@ -75,7 +77,9 @@ function EntryThumb({ banner }) {
 // One lucky-draw participation (GET /campaigns/my-entries) as a plain list row.
 // Tapping the row opens the draw; the copy icon shares the entry code (system
 // sheet offers "Copy" — unchanged). Prize details live in My Prizes.
-export const EntryCard = memo(function EntryCard({ entry: e, onViewDraw, onViewPrize }) {
+// drawAt: the draw's scheduled time from the campaign schedule (see entryDrawTime).
+export const EntryCard = memo(function EntryCard({ entry: e, drawAt, onViewDraw, onViewPrize }) {
+  const drawTime = formatDrawTime(drawAt);
   const won = e.winningRank != null;
   const status = e.participationResult || e.drawStatus;
   const badge = status ? statusBadge(status) : null;
@@ -109,11 +113,17 @@ export const EntryCard = memo(function EntryCard({ entry: e, onViewDraw, onViewP
             </View>
           ) : null}
         </View>
-        {/* Draw date on the left, entry code + copy on the right of the same line */}
-        <View style={styles.eMetaRow}>
-          <Text style={styles.eMeta} numberOfLines={1}>
-            {e.drawDate ? formatLongDate(e.drawDate) : "Date TBA"}
+        {/* Scheduled draw date & time — same text as the campaign's "At a glance" */}
+        <View style={styles.eDrawRow}>
+          <Ionicons name="time-outline" size={13} color={UI.gold} importantForAccessibility="no" />
+          <Text style={styles.eDrawLabel}>{DRAW_TIME_LABEL}</Text>
+          <Text style={styles.eDrawTime} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.85}>
+            {drawTime || (e.drawDate ? formatLongDate(e.drawDate) : "Date to be announced")}
           </Text>
+        </View>
+        {/* Entry code + copy */}
+        <View style={styles.eMetaRow}>
+          <Text style={styles.eMeta} numberOfLines={1}>Entry code</Text>
           <View style={styles.eCodeLine}>
             <Text style={styles.eCode} selectable numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>
               {e.entryCode || "—"}
@@ -254,6 +264,9 @@ const styles = StyleSheet.create({
   eTitle: { flex: 1, minWidth: 0, fontSize: 14, fontWeight: "600", color: UI.ink, lineHeight: 19 },
   ePill: { flexShrink: 0, paddingHorizontal: 8, paddingVertical: 2, borderRadius: 10 },
   eStatus: { fontSize: 12, fontWeight: "700", lineHeight: 16 },
+  eDrawRow: { flexDirection: "row", alignItems: "center", gap: 5 },
+  eDrawLabel: { fontSize: 12, color: UI.muted },
+  eDrawTime: { flexShrink: 1, fontSize: 12.5, fontWeight: "600", color: UI.ink, fontVariant: ["tabular-nums"] },
   eMetaRow: { flexDirection: "row", alignItems: "center", gap: 10 },
   eMeta: { flexShrink: 0, fontSize: 12, color: UI.muted },
   eCodeLine: { flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: 6 },

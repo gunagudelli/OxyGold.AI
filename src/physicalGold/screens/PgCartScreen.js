@@ -35,6 +35,7 @@ import { getCart, getProductImages, getUserAddresses, clearCartInflight } from "
 import { performanceMonitor } from "../../utils/performanceMonitor";
 import { FLATLIST_OPTIMIZATIONS, keyExtractor } from "../../utils/flatListOptimizations";
 
+import DiscountBadge from "../components/DiscountBadge";
 const C = {
   bg: pgTheme.colors.bg,
   card: pgTheme.colors.bg,
@@ -156,9 +157,7 @@ const CartItemRow = ({ item, busy, imageUrl, onIncrement, onDecrement, onImagePr
           {!!item.mrp && mrpTotal > lineTotal && (
             <View style={styles.offerRow}>
               <Text style={styles.offerStrike}>₹{mrpTotal.toLocaleString("en-IN")}</Text>
-              <Text style={styles.offerPct}>
-                {Math.round(((mrpTotal - lineTotal) / mrpTotal) * 100)}% OFF
-              </Text>
+              <DiscountBadge percent={((mrpTotal - lineTotal) / mrpTotal) * 100} />
             </View>
           )}
         </View>
@@ -508,7 +507,7 @@ const PgCartScreen = ({ navigation }) => {
 // ─── Styles ───────────────────────────────────────────────────────────────────
 const styles = StyleSheet.create({
   // Light grey page with white cards — same look as My Orders / Checkout.
-  root: { flex: 1, backgroundColor: pgTheme.colors.background },
+  root: { flex: 1, backgroundColor: pgTheme.colors.page },
   itemList: { flex: 1 },
   feeNotice: { marginTop: pgTheme.space.md },
   scroll: { paddingTop: pgTheme.space.lg, paddingBottom: pgTheme.space.xl, paddingHorizontal: pgTheme.layout.gutter },
@@ -528,8 +527,6 @@ const styles = StyleSheet.create({
   surface: {
     backgroundColor: pgTheme.colors.bg,
     borderRadius: pgTheme.radius.lg,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: pgTheme.colors.divider,
     shadowColor: pgTheme.colors.shadow,
     shadowOpacity: 0.06,
     shadowRadius: 6,
@@ -619,7 +616,6 @@ const styles = StyleSheet.create({
     textDecorationLine: "line-through",
     fontWeight: "500",
   },
-  offerPct: { fontSize: pgTheme.type.caption.fontSize, fontWeight: "600", color: pgTheme.colors.success },
 
   // ── Summary card ──
   billScroll: { flexGrow: 0, marginBottom: pgTheme.space.xs },

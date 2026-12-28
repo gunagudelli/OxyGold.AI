@@ -2,6 +2,7 @@ import React, { memo, useState } from "react";
 import { Image as ReactNativeImage, StyleSheet, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { colors } from "../theme";
+import { unsignedUrl } from "../utils/stableData";
 
 // A development client can be older than the JavaScript bundle and may not
 // contain ExpoImage yet. Keep product screens usable in that case; rebuilt
@@ -18,6 +19,10 @@ const ExpoImage = (() => {
 // caller can size a frame to the image's own aspect ratio (no cropping).
 function ProductImage({ uri, style, priority = "normal", onLoadSize }) {
   const [failedUri, setFailedUri] = useState(null);
+  // Image links are re-signed on every API call (same file, new signature).
+  // Cache by the link without its signature so a re-signed link shows the
+  // already-loaded picture at once instead of blanking and downloading again.
+  const cacheKey = unsignedUrl(uri);
   if (!uri || failedUri === uri) {
     return (
       <View style={[styles.placeholder, style]} accessible={false}>
@@ -28,11 +33,11 @@ function ProductImage({ uri, style, priority = "normal", onLoadSize }) {
   if (ExpoImage) {
     return (
       <ExpoImage
-        source={uri}
+        source={cacheKey && cacheKey !== uri ? { uri, cacheKey } : uri}
         style={style}
         contentFit="contain"
         cachePolicy="memory-disk"
-        recyclingKey={uri}
+        recyclingKey={cacheKey}
         transition={0}
         priority={priority}
         onError={() => setFailedUri(uri)}

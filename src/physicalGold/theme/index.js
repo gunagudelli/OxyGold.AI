@@ -37,6 +37,7 @@ export const colors = {
   // Surfaces
   bg: "#FFFFFF",
   background: "#FFFFFF",
+  page: "#F6F6F4", // light neutral grey page behind white cards (Home, Checkout)
   bgSubtle: "#F7F6F3",
   footerBg: "#FFFFFF",
   divider: "#EDEBE6",

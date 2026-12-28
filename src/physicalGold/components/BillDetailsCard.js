@@ -1,6 +1,7 @@
 import * as pgTheme from "../theme";
-import React from "react";
-import { View, Text, StyleSheet } from "react-native";
+import React, { useState } from "react";
+import { LayoutAnimation, View, Text, StyleSheet, TouchableOpacity } from "react-native";
+import { Ionicons } from "@expo/vector-icons";
 
 // "Bill details" card — shared by Cart and Checkout so both show the price
 // breakdown with exactly the same look: icon + label rows, grand total and a
@@ -52,17 +53,40 @@ const BillDetailsCard = ({
   total = 0,
   checkout = false,
   selfPickup = false, // checkout: order collected at the pickup centre (no delivery fee)
+  flat = false, // no card: sits straight on the page (checkout)
+  collapsible = false, // subtotal + "View price breakdown" (opens the other rows) + total
   style,
 }) => {
   const couponSavings = Number(couponDiscount || 0);
+  const [open, setOpen] = useState(false);
+  const toggle = () => {
+    LayoutAnimation.configureNext(LayoutAnimation.create(180, "easeInEaseOut", "opacity"));
+    setOpen((v) => !v);
+  };
+  const showRows = !collapsible || open;
   return (
-    <View style={[s.card, style]}>
+    <View style={[s.card, flat && s.flat, style]}>
       <Text accessibilityRole="header" style={s.title}>Bill details</Text>
 
       <BillRow
         label={checkout ? `Subtotal (${itemCount} ${itemCount === 1 ? "item" : "items"})` : `Items total (${itemCount})`}
         value={checkout ? inr2(subtotal) : inr(subtotal)}
       />
+      {collapsible ? (
+        <TouchableOpacity
+          style={s.toggle}
+          onPress={toggle}
+          activeOpacity={0.7}
+          accessibilityRole="button"
+          accessibilityState={{ expanded: open }}
+          accessibilityLabel={open ? "Hide price breakdown" : "View price breakdown"}
+        >
+          <Text style={s.toggleText}>{open ? "Hide price breakdown" : "View price breakdown"}</Text>
+          <Ionicons name={open ? "chevron-up" : "chevron-down"} size={16} color={pgTheme.colors.textMuted} />
+        </TouchableOpacity>
+      ) : null}
+      {showRows ? (
+      <>
       <BillRow
         icon="hammer-outline"
         label={`${checkout ? "Making Charges" : "Making charges"}${makingPercent ? ` (${formatPercent(makingPercent)})` : ""}`}
@@ -116,11 +140,13 @@ const BillDetailsCard = ({
           <Text style={s.feeValue}>{inr2(onlineFee)}</Text>
         </View>
       )}
+      </>
+      ) : null}
 
       <View style={s.divider} />
-      <View style={[s.totalRow, checkout && s.checkoutTotalRow]}>
-        <Text style={[s.totalLabel, checkout && s.checkoutTotalLabel]}>{checkout ? "Total To Pay" : "Grand total"}</Text>
-        <Text style={[s.totalValue, checkout && s.checkoutTotalValue]}>{inr2(total)}</Text>
+      <View style={[s.totalRow, checkout && s.checkoutTotalRow, collapsible && s.calmTotalRow]}>
+        <Text style={[s.totalLabel, checkout && s.checkoutTotalLabel, collapsible && s.calmTotalLabel]}>{checkout ? "Total To Pay" : "Grand total"}</Text>
+        <Text style={[s.totalValue, checkout && s.checkoutTotalValue, collapsible && s.calmTotalValue]}>{inr2(total)}</Text>
       </View>
 
       {couponSavings > 0 && (
@@ -135,20 +161,15 @@ const BillDetailsCard = ({
 export default BillDetailsCard;
 
 const s = StyleSheet.create({
+  // Plain row like the others, with a small "2%" tag (no box).
   feeRow: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    marginTop: pgTheme.space.xs,
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-    borderRadius: pgTheme.radius.sm,
-    borderWidth: 1,
-    borderColor: pgTheme.colors.goldEdge,
-    backgroundColor: pgTheme.colors.warningTint,
+    paddingVertical: 7,
   },
   feeLabelRow: { flexDirection: "row", alignItems: "center", gap: 6, flexShrink: 1 },
-  feeLabel: { fontSize: 13, fontWeight: "600", color: pgTheme.colors.goldInk },
+  feeLabel: { fontSize: pgTheme.type.body.fontSize, color: C.label },
   feeBadge: { borderRadius: 5, paddingHorizontal: 5, paddingVertical: 1, backgroundColor: "rgba(234,210,154,0.7)" },
   feeBadgeText: { fontSize: 11, fontWeight: "700", color: pgTheme.colors.warning },
   feeValue: { fontSize: 13, fontWeight: "700", color: pgTheme.colors.goldInk, fontVariant: ["tabular-nums"] },
@@ -161,6 +182,14 @@ const s = StyleSheet.create({
     borderColor: pgTheme.colors.divider,
   },
   title: { ...pgTheme.type.cardTitle, marginBottom: 10 },
+  flat: { marginHorizontal: 0, padding: 0, borderWidth: 0, backgroundColor: "transparent" },
+  toggle: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    minHeight: 40,
+  },
+  toggleText: { fontSize: pgTheme.type.body.fontSize, fontWeight: "500", color: pgTheme.colors.textSecondary },
   row: { flexDirection: "row", alignItems: "center", paddingVertical: 7 },
   rowCopy: { flex: 1, minWidth: 0 },
   label: { fontSize: pgTheme.type.body.fontSize, color: C.label },
@@ -171,6 +200,10 @@ const s = StyleSheet.create({
   totalRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", paddingVertical: pgTheme.space.xs },
   checkoutTotalRow: { paddingTop: pgTheme.space.sm, gap: pgTheme.space.sm },
   checkoutTotalLabel: { fontSize: 16 },
+  // Checkout (total also shown in the bottom bar): quieter, same text colour.
+  calmTotalRow: { paddingTop: 2, paddingBottom: 0 },
+  calmTotalLabel: { fontSize: 15, fontWeight: "600" },
+  calmTotalValue: { fontSize: 16, fontWeight: "700", color: pgTheme.colors.text },
   checkoutTotalValue: { fontSize: 20, fontWeight: "700", color: pgTheme.colors.goldInk, fontVariant: ["tabular-nums"] },
   totalLabel: { fontSize: pgTheme.type.price.fontSize, fontWeight: "600", color: C.text },
   totalValue: { fontSize: pgTheme.type.title.fontSize, fontWeight: "600", color: C.text },

@@ -1,7 +1,8 @@
 import React, { memo } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
-import { TEXT, UI, eligibilityModeLabel, formatDateTime } from "./campaignUi";
+import { DRAW_TIME_LABEL, TEXT, UI, eligibilityModeLabel, formatDateTime, formatDrawTime } from "./campaignUi";
+import MiniWheelIcon from "./MiniWheelIcon";
 
 const timeOnly = (iso) => {
   const d = new Date(iso);
@@ -24,6 +25,7 @@ function CampaignFactsCard({
   eligibilityMode,
   winners,
   drawAt,
+  drawType,
   availabilityMessage,
   sponsorName,
   sponsorDetails,
@@ -33,7 +35,10 @@ function CampaignFactsCard({
     opensAt && closesAt
       ? `${formatDateTime(opensAt)} – ${sameDay(opensAt, closesAt) ? timeOnly(closesAt) : formatDateTime(closesAt)}`
       : formatDateTime(opensAt || closesAt);
+  // Draw time first and highlighted: it's what entrants look for.
+  const drawTime = formatDrawTime(drawAt);
   const rows = [
+    drawTime ? { label: DRAW_TIME_LABEL, value: drawTime, sub: drawType, strong: true, icon: "time-outline" } : null,
     { label: "Purchase window", value: period },
     minGrams != null
       ? {
@@ -42,18 +47,26 @@ function CampaignFactsCard({
         }
       : null,
     winners != null ? { label: "Winners", value: String(winners) } : null,
-    drawAt ? { label: "Draw", value: `${formatDateTime(drawAt)} IST` } : null,
   ].filter(Boolean);
 
   return (
     <View style={styles.wrap}>
-      <Text style={styles.heading}>At a glance</Text>
+      <View style={styles.headRow}>
+        <MiniWheelIcon size={26} />
+        <Text style={styles.heading}>At a glance</Text>
+      </View>
 
       <View style={styles.panel}>
         {rows.map((r, i) => (
           <View key={r.label} style={[styles.row, i > 0 && styles.rowBorder]}>
-            <Text style={styles.label}>{r.label}</Text>
-            <Text style={styles.value}>{r.value}</Text>
+            <View style={styles.labelWrap}>
+              {r.icon ? <Ionicons name={r.icon} size={14} color={UI.gold} /> : null}
+              <Text style={[styles.label, r.strong && styles.labelStrong]}>{r.label}</Text>
+            </View>
+            <View style={styles.valueWrap}>
+              <Text style={[styles.value, r.strong && styles.valueStrong]}>{r.value}</Text>
+              {r.sub ? <Text style={styles.valueSub}>{r.sub}</Text> : null}
+            </View>
           </View>
         ))}
       </View>
@@ -80,7 +93,10 @@ function CampaignFactsCard({
 
 const styles = StyleSheet.create({
   wrap: { gap: 10 },
+  headRow: { flexDirection: "row", alignItems: "center", gap: 8 },
   heading: TEXT.title,
+  valueWrap: { flex: 1, minWidth: 0 },
+  valueSub: { marginTop: 2, fontSize: 12, color: UI.muted, textAlign: "right" },
   panel: { borderRadius: 12, paddingHorizontal: 14, backgroundColor: UI.soft },
   row: {
     flexDirection: "row",
@@ -90,9 +106,11 @@ const styles = StyleSheet.create({
     paddingVertical: 11,
   },
   rowBorder: { borderTopWidth: 1, borderTopColor: UI.line },
+  labelWrap: { flexDirection: "row", alignItems: "center", gap: 5, flexShrink: 0 },
   label: { flexShrink: 0, fontSize: 13, color: UI.muted },
+  labelStrong: { color: UI.ink, fontWeight: "600" },
+  valueStrong: { color: UI.green, fontWeight: "700" },
   value: {
-    flex: 1,
     textAlign: "right",
     fontSize: 13,
     fontWeight: "600",

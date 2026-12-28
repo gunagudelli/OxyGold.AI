@@ -15,6 +15,7 @@ import { getProductVariants, getProductImages } from "../api/physicalGoldApi";
 import { resolveImageUrl } from "../utils/resolveImageUrl";
 import { getProductCardCopy } from "../utils/productCardContent";
 
+import DiscountBadge from "./DiscountBadge";
 // ─── Product quick view (Home) ──────────────────────────────────────────────
 // Bottom sheet opened by tapping a product card on Home: image, name, weight
 // options, price, GST note and Buy Now — without leaving Home. "View Full
@@ -115,11 +116,7 @@ const ProductQuickViewSheet = ({
               ) : (
                 <Ionicons name="image-outline" size={40} color={pgTheme.colors.textDisabled} />
               )}
-              {offPct > 0 && (
-                <View style={s.offBadge}>
-                  <Text style={s.offBadgeText}>{offPct}% OFF</Text>
-                </View>
-              )}
+              <DiscountBadge percent={offPct} style={s.offBadge} />
             </View>
 
             {/* Clean name + weight · purity — same text as the product cards */}
@@ -253,16 +250,7 @@ const s = StyleSheet.create({
     overflow: "hidden",
   },
   image: { width: "80%", height: "90%" },
-  offBadge: {
-    position: "absolute",
-    top: 10,
-    left: 10,
-    backgroundColor: pgTheme.colors.offerBg,
-    borderRadius: 6,
-    paddingHorizontal: pgTheme.space.sm,
-    paddingVertical: 3,
-  },
-  offBadgeText: { color: pgTheme.colors.offer, fontSize: pgTheme.type.caption.fontSize, fontWeight: "700" },
+  offBadge: { position: "absolute", top: 10, left: 10 },
   name: { marginTop: 14, fontSize: pgTheme.type.heading.fontSize, fontWeight: "500", color: C.navy },
   purity: { marginTop: 3, fontSize: pgTheme.type.body.fontSize, color: pgTheme.colors.cardMuted },
   priceRow: { flexDirection: "row", alignItems: "baseline", gap: pgTheme.space.sm, marginTop: 10 },

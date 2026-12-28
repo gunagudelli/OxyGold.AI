@@ -6,7 +6,7 @@ import { useSelector } from "react-redux";
 import { selectUserId } from "../../store/authSlice";
 import { canAccessOrderInvoice } from "../../utils/downloadInvoice";
 import { logger } from "../../utils/logger";
-import { colors, layout, radius, space, type } from "../theme";
+import { colors, layout, radius, shadow, space, type } from "../theme";
 import { getUserOrders, cancelOrder, retryOrderPayment, createRating, uploadRatingMedia } from "../api/physicalGoldApi";
 import PgLayout from "../components/PgLayout";
 import { OrdersSkeleton } from "../components/PgSkeleton";
@@ -14,8 +14,8 @@ import PgEmptyState from "../components/PgEmptyState";
 import OrderTracking from "../components/OrderTracking";
 import { isSelfPickup } from "../utils/pickupCentre";
 import {
-  OrderAction, OrderProductImage, StatusPill, orderAmount, orderDateTimeLabel,
-  orderDisplayNumber, orderItems, paymentModeLabel, statusKey, statusLabel,
+  OrderAction, OrderProductImage, OrderStatusLine, orderAmount, orderDateTimeLabel,
+  orderDisplayNumber, orderItems, statusKey, statusLabel,
 } from "../components/OrderPresentation";
 
 const FILTERS = [
@@ -44,7 +44,6 @@ function OrderCard({
     && String(order.paymentMode || "").toUpperCase() !== "COD";
   const canRate = statusUpper === "DELIVERED";
   const placedOn = orderDateTimeLabel(order.createdAt) || orderDateTimeLabel(order.orderDate);
-  const mode = paymentModeLabel(order);
   const items = orderItems(order);
   const item = items[0];
   const total = orderAmount(order.totalAmount);
@@ -60,26 +59,11 @@ function OrderCard({
         activeOpacity={0.78}
         style={styles.summary}
       >
-        {/* Website layout: number + amount, date & time, status tags. */}
-        <View style={styles.cardHeader}>
-          <View style={styles.headCopy}>
-            <Text style={styles.orderNumber} numberOfLines={1}>
-              Order #{orderDisplayNumber(order) ?? "—"}
-            </Text>
-            {placedOn ? <Text style={styles.headerDate}>{placedOn}</Text> : null}
-          </View>
-          {total && <Text accessibilityLabel={`Order total ${total}`} style={styles.totalAmount}>{total}</Text>}
-        </View>
-        <View style={styles.pills}>
-          <StatusPill label="Order" status={order.orderStatus} />
-          <StatusPill label="Payment" status={order.paymentStatus} />
-          {mode ? <StatusPill status={mode} plain /> : null}
-        </View>
-
+        {/* Product + amount first, then one status, then order number & date. */}
         <View style={styles.products}>
           {item && <OrderProductImage item={item} compact />}
           <View style={styles.productInfo}>
-            <Text style={styles.productName} numberOfLines={1}>
+            <Text style={styles.productName} numberOfLines={2}>
               {item ? item.productName || "Order item" : `${order.totalItems ?? ""} item(s)`.trim()}
             </Text>
             <Text style={styles.meta}>
@@ -90,8 +74,15 @@ function OrderCard({
               ].filter(Boolean).join("  ·  ")}
             </Text>
           </View>
-          <Ionicons name="chevron-forward" size={18} color={colors.textSecondary} importantForAccessibility="no" />
+          {total && <Text accessibilityLabel={`Order total ${total}`} style={styles.totalAmount}>{total}</Text>}
         </View>
+
+        <OrderStatusLine order={order} />
+
+        <Text style={styles.orderLine} numberOfLines={1}>
+          <Text style={styles.orderNumber}>#{orderDisplayNumber(order) ?? "—"}</Text>
+          {placedOn ? `  ·  ${placedOn}` : ""}
+        </Text>
       </TouchableOpacity>
 
       <OrderTracking
@@ -450,7 +441,7 @@ const PgOrdersScreen = ({ navigation, route }) => {
 };
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: colors.bg },
+  root: { flex: 1, backgroundColor: colors.page },
   filterBar: { backgroundColor: colors.bg, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.divider },
   filterContent: { paddingHorizontal: space.lg, paddingVertical: 10, gap: 8 },
   filterChip: {
@@ -465,18 +456,15 @@ const styles = StyleSheet.create({
   filterCountSelected: { color: colors.goldSoft },
   list: { paddingHorizontal: space.lg, paddingTop: 14, paddingBottom: space.xl, gap: 12 },
   card: {
-    backgroundColor: colors.bg, borderRadius: 12, borderWidth: 1, borderColor: colors.border,
+    backgroundColor: colors.bg, borderRadius: 12, ...shadow.card,
     paddingHorizontal: 14, paddingTop: 12, paddingBottom: 12,
   },
   summary: { gap: 10, paddingBottom: 12 },
-  cardHeader: { flexDirection: "row", alignItems: "flex-start", justifyContent: "space-between", gap: space.sm },
-  headCopy: { flex: 1, minWidth: 0 },
-  orderNumber: { fontSize: 14, fontWeight: "600", color: colors.text, fontVariant: ["tabular-nums"] },
-  headerDate: { marginTop: 2, fontSize: 12, color: colors.textMuted },
-  pills: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
+  orderLine: { fontSize: 12, color: colors.textMuted, fontVariant: ["tabular-nums"] },
+  orderNumber: { fontWeight: "600", color: colors.textSecondary },
   meta: { fontSize: 13, color: colors.textSecondary },
-  products: { flexDirection: "row", alignItems: "center", gap: 12 },
-  productInfo: { flex: 1, gap: 3 },
+  products: { flexDirection: "row", alignItems: "flex-start", gap: 12 },
+  productInfo: { flex: 1, gap: 3, minWidth: 0 },
   productName: { fontSize: 14, fontWeight: "600", lineHeight: 19, color: colors.text },
   totalAmount: { fontSize: 15, fontWeight: "700", color: colors.text, fontVariant: ["tabular-nums"] },
   modalOverlay: { flex: 1, backgroundColor: colors.overlay, justifyContent: "flex-end" },

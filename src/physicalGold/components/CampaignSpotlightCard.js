@@ -28,19 +28,19 @@ const ratioCache = new Map();
 const landscapeRatio = (r) => Math.min(2.2, Math.max(1.6, r));
 const isPortrait = (r) => Number.isFinite(r) && r < 1.1;
 
-// Banner shown whole ("contain"). With `backdrop`, any empty edge is filled by a
-// soft blurred copy of the same (cached) image, so the box never looks empty.
-function BannerImage({ uri, style, onRatio, onFail, backdrop = false }) {
+// Banner shown whole ("contain"), or with `fill` (carousel) covering the box
+// edge to edge, trimming a little. With `backdrop`, any empty
+// edge is a soft cream (the card's ivory), so the banner looks framed.
+const BACKDROP = { ...StyleSheet.absoluteFillObject, backgroundColor: pgTheme.colors.ivory };
+function BannerImage({ uri, style, onRatio, onFail, backdrop = false, fill = false }) {
   if (ExpoImage) {
     return (
       <>
-        {backdrop ? (
-          <ExpoImage source={{ uri }} style={style} contentFit="cover" cachePolicy="memory-disk" blurRadius={24} recyclingKey={`${uri}#bg`} />
-        ) : null}
+        {backdrop ? <View style={BACKDROP} /> : null}
         <ExpoImage
           source={{ uri }}
           style={style}
-          contentFit="contain"
+          contentFit={fill ? "cover" : "contain"}
           cachePolicy="memory-disk"
           transition={200}
           recyclingKey={uri}
@@ -53,11 +53,11 @@ function BannerImage({ uri, style, onRatio, onFail, backdrop = false }) {
   }
   return (
     <>
-      {backdrop ? <RNImage source={{ uri }} style={style} resizeMode="cover" blurRadius={24} fadeDuration={0} /> : null}
+      {backdrop ? <View style={BACKDROP} /> : null}
       <RNImage
         source={{ uri }}
         style={style}
-        resizeMode="contain"
+        resizeMode={fill ? "cover" : "contain"}
         fadeDuration={150}
         onLoad={(e) => onRatio?.(e?.nativeEvent?.source?.width / e?.nativeEvent?.source?.height)}
         onError={onFail}
@@ -81,9 +81,9 @@ function BannerFallback({ compact }) {
 // "Live now" label: small steady mint dot + text (no blinking).
   function LiveBadge() {
     return (
-      <View style={styles.liveRow} accessibilityLabel="Live now">
+      <View style={styles.liveRow} accessibilityLabel="Entries open">
         <View style={styles.liveDot} />
-        <Text style={styles.liveText}>LIVE</Text>
+        <Text style={styles.liveText}>ENTRIES OPEN</Text>
       </View>
     );
   }
@@ -303,7 +303,7 @@ function BannerFallback({ compact }) {
     <TouchableOpacity accessibilityRole="button" accessibilityLabel={`Lucky draw: ${title}. ${timeLine}`} onPress={onPress} activeOpacity={0.88} style={[styles.wrap, style]}>
       <View style={[styles.card, styles.fill]}>
         <View style={[styles.hero, { aspectRatio: heroRatio }]}>
-          {showImage ? <BannerImage uri={bannerUrl} style={styles.image} onRatio={onRatio} onFail={onFail} backdrop /> : <BannerFallback />}
+          {showImage ? <BannerImage uri={bannerUrl} style={styles.image} onRatio={onRatio} onFail={onFail} backdrop fill={Boolean(fixedRatio)} /> : <BannerFallback />}
         </View>
         <LinearGradient colors={GOLD_LINE} start={{ x: 0, y: 0.5 }} end={{ x: 1, y: 0.5 }} style={styles.goldLine} />
         <View style={styles.infoRow}>
@@ -363,7 +363,7 @@ function BannerFallback({ compact }) {
             campaign={item}
             onPress={() => onOpen(item)}
             style={[styles.carouselCard, styles.fill]}
-            fixedRatio={2}
+            fixedRatio={16 / 9}
           />
         </View>
       ),

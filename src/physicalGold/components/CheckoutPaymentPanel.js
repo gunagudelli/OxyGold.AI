@@ -4,50 +4,66 @@ import { ActivityIndicator, StyleSheet, Text, TouchableOpacity, View } from "rea
 import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+// Payment method choice: plain radio buttons (no boxes). Online · Wallet (· COD).
+export function PaymentMethodPicker({ codAvailable, paymentMode, setPaymentMode, walletBalance, onlineOnly = false, style }) {
+  const walletLabel = walletBalance != null
+    ? `Wallet (₹${Number(walletBalance || 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })})`
+    : "Wallet";
+  const options = [
+    { id: "CASHFREE", label: "Online" },
+    // Lucky draw (campaign) orders are online only, as on the website.
+    ...(onlineOnly ? [] : [{ id: "WALLET", label: walletLabel }]),
+    ...(codAvailable && !onlineOnly ? [{ id: "COD", label: "COD" }] : []),
+  ];
+  return (
+    <View accessibilityRole="radiogroup" style={[styles.radioRow, style]}>
+      {options.map((opt) => {
+        const selected = paymentMode === opt.id;
+        return (
+          <TouchableOpacity
+            key={opt.id}
+            style={styles.radioOption}
+            accessibilityRole="radio"
+            accessibilityState={{ checked: selected }}
+            accessibilityLabel={opt.label}
+            onPress={() => setPaymentMode(opt.id)}
+            activeOpacity={0.7}
+            hitSlop={{ top: 6, bottom: 6 }}
+          >
+            <View style={[styles.radio, selected && styles.radioOn]}>
+              {selected ? <View style={styles.radioDot} /> : null}
+            </View>
+            <Text style={[styles.radioText, selected && styles.radioTextOn]} numberOfLines={1}>{opt.label}</Text>
+          </TouchableOpacity>
+        );
+      })}
+    </View>
+  );
+}
+
 export default function CheckoutPaymentPanel({
   codAvailable, paymentMode, setPaymentMode, payableAmount, walletBalance, couponCode,
   couponDiscount, checkoutLoading, disabled, onPay, onlineOnly = false, onlineFeeIncluded = false,
+  showMethods = true, // false: the screen shows PaymentMethodPicker itself (above this bar)
 }) {
   const insets = useSafeAreaInsets();
-  const walletLabel = walletBalance != null
-    ? `Wallet (₹${Number(walletBalance || 0).toLocaleString("en-IN", { maximumFractionDigits: 0 })})`
-    : "Wallet";
   return (
     <View style={styles.footer}>
-      <Text style={styles.payHeaderText}>Choose Payment Method</Text>
+      {showMethods ? (
+        <>
+          <Text style={styles.payHeaderText}>Payment method</Text>
+          <PaymentMethodPicker
+            codAvailable={codAvailable}
+            paymentMode={paymentMode}
+            setPaymentMode={setPaymentMode}
+            walletBalance={walletBalance}
+            onlineOnly={onlineOnly}
+            style={styles.panelRadios}
+          />
+        </>
+      ) : null}
 
-      <View accessibilityRole="radiogroup" style={styles.payOptionsRow}>
-        {[
-          { id: "CASHFREE", icon: "card-outline", label: "Online" },
-          // Lucky draw (campaign) orders are online only, as on the website.
-          ...(onlineOnly ? [] : [{ id: "WALLET", icon: "wallet-outline", label: walletLabel }]),
-          ...(codAvailable && !onlineOnly ? [{ id: "COD", icon: "cash-outline", label: "COD" }] : []),
-        ].map((opt) => {
-          const selected = paymentMode === opt.id;
-          return (
-            <TouchableOpacity
-              key={opt.id}
-              style={[styles.payOption, selected && styles.payOptionSelected]}
-              accessibilityRole="radio"
-              accessibilityState={{ checked: selected }}
-              onPress={() => setPaymentMode(opt.id)}
-              activeOpacity={0.8}
-            >
-              <Ionicons name={opt.icon} size={18} color={selected ? pgTheme.colors.primary : pgTheme.colors.textMuted} />
-              <Text style={[styles.payOptionText, selected && styles.payOptionTextSelected]}>
-                {opt.label}
-              </Text>
-              <Ionicons
-                name={selected ? "radio-button-on" : "radio-button-off"}
-                size={16}
-                color={selected ? pgTheme.colors.primary : pgTheme.colors.textMuted}
-              />
-            </TouchableOpacity>
-          );
-        })}
-      </View>
-
-      <View style={[styles.footerBottomBar, { paddingBottom: pgTheme.space.md + insets.bottom }]}>
+      <View style={[styles.footerBottomBar, !showMethods && styles.footerBottomBarOnly, { paddingBottom: pgTheme.space.md + insets.bottom }]}>
         <View style={{ flex: 1 }}>
           <Text style={styles.footerPriceLabel}>Total payable</Text>
           <Text style={styles.footerPriceValue}>
@@ -106,28 +122,23 @@ const styles = StyleSheet.create({
     paddingHorizontal: pgTheme.space.lg,
     paddingTop: pgTheme.space.md,
   },
-  payOptionsRow: {
-    flexDirection: "row",
-    gap: 10,
-    paddingHorizontal: pgTheme.space.lg,
-    paddingVertical: pgTheme.space.sm,
-  },
-  payOption: {
-    flex: 1,
-    flexDirection: "row",
+  panelRadios: { paddingHorizontal: pgTheme.space.lg, paddingVertical: pgTheme.space.sm },
+  radioRow: { flexDirection: "row", flexWrap: "wrap", columnGap: 28, rowGap: 10 },
+  radioOption: { flexDirection: "row", alignItems: "center", gap: 10, minHeight: 36 },
+  radio: {
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    borderWidth: 1.5,
+    borderColor: pgTheme.colors.textDisabled,
     alignItems: "center",
-    gap: pgTheme.space.xs,
-    minHeight: pgTheme.layout.cardActionHeight,
-    paddingHorizontal: pgTheme.space.sm,
-    paddingVertical: pgTheme.space.xs,
-    borderRadius: pgTheme.radius.md,
-    borderWidth: 1,
-    borderColor: pgTheme.colors.border,
-    backgroundColor: pgTheme.colors.bgSubtle,
+    justifyContent: "center",
+    backgroundColor: pgTheme.colors.bg,
   },
-  payOptionSelected: { borderColor: pgTheme.colors.primary, backgroundColor: pgTheme.colors.primaryTint },
-  payOptionText: { flex: 1, fontSize: pgTheme.type.small.fontSize, fontWeight: "500", color: pgTheme.colors.textNeutral },
-  payOptionTextSelected: { color: pgTheme.colors.primary, fontWeight: "600" },
+  radioOn: { borderColor: pgTheme.colors.checkoutCta },
+  radioDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: pgTheme.colors.checkoutCta },
+  radioText: { fontSize: 14, fontWeight: "500", color: pgTheme.colors.textSecondary },
+  radioTextOn: { fontWeight: "600", color: pgTheme.colors.text },
   footerBottomBar: {
     flexDirection: "row",
     alignItems: "center",
@@ -140,11 +151,13 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: pgTheme.colors.divider,
   },
+  footerBottomBarOnly: { marginTop: 0, paddingTop: pgTheme.space.md, borderTopWidth: 0 },
   footerPriceLabel: { fontSize: pgTheme.type.small.fontSize, color: pgTheme.colors.textMuted, marginBottom: 1 },
   footerPriceValue: { fontSize: pgTheme.type.priceLarge.fontSize, fontWeight: "700", fontVariant: ["tabular-nums"], color: pgTheme.colors.text, letterSpacing: -0.3 },
   footerPriceSub: { fontSize: pgTheme.type.caption.fontSize, color: pgTheme.colors.primary, fontWeight: "500", marginTop: 2 },
   checkoutBtn: {
-    minHeight: pgTheme.layout.buttonHeight,
+    minHeight: 44,
+    paddingVertical: 5,
     backgroundColor: pgTheme.colors.checkoutCta,
     borderRadius: pgTheme.radius.md,
     paddingHorizontal: pgTheme.space.md,

@@ -97,10 +97,8 @@ const InfoRow = React.memo(
     return (
     <View style={[styles.infoRow, !last && styles.infoRowDivider]}>
       <View style={styles.infoRowLeft}>
-        <Text style={styles.infoLabel}>
-          {label}
-          {required && <Text style={styles.fieldLabelRequired}> *</Text>}
-        </Text>
+        {/* Required marks only matter while editing. */}
+        <Text style={styles.infoLabel}>{label}</Text>
       </View>
       {editing && editable ? (
         <TextInput
@@ -652,9 +650,9 @@ const PgProfileScreen = ({ navigation, route }) => {
           {[
             SHOW_WALLET && {
               key: "wallet",
-              value: `₹${Number(wallet).toLocaleString("en-IN")}`,
+              value: `₹${Number(wallet).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
               label: "Wallet",
-              a11y: `Wallet balance ₹${Number(wallet).toLocaleString("en-IN")}, add money`,
+              a11y: `Wallet balance ₹${Number(wallet).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}, add money`,
               onPress: () => navigation.navigate("PgWallet", { userId }),
             },
             {
@@ -747,9 +745,7 @@ const PgProfileScreen = ({ navigation, route }) => {
           ) : (
             <View style={[styles.infoRow, styles.infoRowDivider]}>
               <View style={styles.infoRowLeft}>
-                <Text style={styles.infoLabel}>
-                  Gender<Text style={styles.fieldLabelRequired}> *</Text>
-                </Text>
+                <Text style={styles.infoLabel}>Gender</Text>
               </View>
               <Text style={[styles.infoValue, !formData.gender && styles.infoValueEmpty]}>
                 {formData.gender ? (formData.gender === "male" ? "Male" : "Female") : "Not provided"}
@@ -990,13 +986,11 @@ const HERO_INK = pgTheme.colors.goldInk;
 const HERO_LINE = "#E8D3A2";
 
 const styles = StyleSheet.create({
-  scroll: { paddingHorizontal: pgTheme.layout.gutter, paddingTop: pgTheme.space.md, paddingBottom: pgTheme.space.xl, backgroundColor: pgTheme.colors.background },
+  scroll: { paddingHorizontal: pgTheme.layout.gutter, paddingTop: pgTheme.space.md, paddingBottom: pgTheme.space.xl, backgroundColor: pgTheme.colors.page },
 
   raisedSurface: {
     backgroundColor: T.surface,
     borderRadius: pgTheme.radius.lg,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: pgTheme.colors.border,
     shadowColor: pgTheme.colors.shadow,
     shadowOpacity: 0.06,
     shadowRadius: 6,

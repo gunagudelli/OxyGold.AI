@@ -26,10 +26,10 @@ const Chip = memo(function Chip({ p }) {
       <View style={[styles.avatar, winner && styles.avatarWinner]}>
         {winner ? <Ionicons name="trophy" size={11} color={UI.gold} /> : <Text style={styles.avatarText}>{initials(p.maskedName)}</Text>}
       </View>
-      <View>
-        <Text style={styles.name} numberOfLines={1}>{p.maskedName}</Text>
-        <Text style={styles.code}>#{p.publicParticipantId}</Text>
-      </View>
+      <Text style={styles.name} numberOfLines={1}>
+        {p.maskedName}
+        <Text style={styles.code}>  #{p.publicParticipantId}</Text>
+      </Text>
     </View>
   );
 });
@@ -111,29 +111,28 @@ const styles = StyleSheet.create({
   card: { ...CARD, paddingVertical: 12, gap: 10 },
   head: { flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 14 },
   title: { flex: 1, fontSize: 14, fontWeight: "600", color: UI.ink },
-  count: { fontSize: 12, fontWeight: "600", color: UI.gold },
+  count: { fontSize: 12, fontWeight: "500", color: UI.muted },
   box: { overflow: "hidden" },
   track: { flexDirection: "row", alignSelf: "flex-start" },
   row: { flexDirection: "row", paddingLeft: 8 },
+  // Light single-line chips: initial · masked name · #number, no outlines.
   chip: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 8,
-    paddingVertical: 6,
-    paddingLeft: 6,
+    gap: 7,
+    paddingVertical: 5,
+    paddingLeft: 5,
     paddingRight: 12,
     borderRadius: 999,
-    borderWidth: 1,
-    borderColor: UI.creamLine,
     backgroundColor: UI.cream,
     marginRight: 8,
   },
-  chipWinner: { borderColor: UI.goldBright, backgroundColor: UI.goldSoft },
-  avatar: { width: 26, height: 26, borderRadius: 13, alignItems: "center", justifyContent: "center", backgroundColor: UI.goldSoft },
+  chipWinner: { backgroundColor: UI.goldSoft },
+  avatar: { width: 22, height: 22, borderRadius: 11, alignItems: "center", justifyContent: "center", backgroundColor: UI.goldSoft },
   avatarWinner: { backgroundColor: "#FFFFFF" },
-  avatarText: { fontSize: 11, fontWeight: "700", color: UI.gold },
-  name: { fontSize: 12, fontWeight: "600", color: UI.ink, maxWidth: 140 },
-  code: { fontSize: 11, color: UI.muted, marginTop: 1 },
+  avatarText: { fontSize: 10, fontWeight: "700", color: UI.gold },
+  name: { fontSize: 12, fontWeight: "600", color: UI.ink, maxWidth: 200 },
+  code: { fontSize: 11, fontWeight: "500", color: UI.muted },
   fade: { position: "absolute", top: 0, bottom: 0, width: 18 },
   fadeLeft: { left: 0 },
   fadeRight: { right: 0 },

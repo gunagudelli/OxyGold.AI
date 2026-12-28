@@ -22,6 +22,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { selectUserId } from "../../store/authSlice";
 import { setCartCount } from "../../store/cartSlice";
 import SimilarProducts from "../components/SimilarProducts";
+import DiscountBadge from "../components/DiscountBadge";
 import UnderlineTabs from "../components/campaigns/UnderlineTabs";
 import useCartQuantities from "../hooks/useCartQuantities";
 import useVariantPriceBreakup from "../hooks/useVariantPriceBreakup";
@@ -43,7 +44,8 @@ import {
 } from "../api/physicalGoldApi";
 import { performanceMonitor } from "../../utils/performanceMonitor";
 import { withPrice } from "../utils/productPrice";
-import { formatProductName, formatPurity } from "../utils/productCardContent";
+import { lookupProductStatus } from "../utils/productStatus";
+import { formatProductName, formatPurity, isCardOutOfStock } from "../utils/productCardContent";
 import { logger } from '../../utils/logger';
 
 
@@ -77,7 +79,13 @@ const ALL_VIEWS = [
   { key: "bottomViewUrl", label: "Bottom" },
 ];
 
-const fmt = (n) => Number(n || 0).toLocaleString("en-IN");
+// Whole rupees stay plain (₹908); paise always show two digits (₹937.30, not ₹937.3).
+const fmt = (n) => {
+  const v = Number(n || 0);
+  return Number.isInteger(v)
+    ? v.toLocaleString("en-IN")
+    : v.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+};
 
 const TRUST_ICONS = [
   { icon: "shield-checkmark-outline", label: "BIS\nHallmarked" },
@@ -278,6 +286,31 @@ const PgProductDetailsScreen = ({ navigation, route }) => {
       .catch(() => {});
     return () => { alive = false; };
   }, [productId]);
+
+  // Product status (ACTIVE / INACTIVE). The details endpoint doesn't return
+  // it, and the variant can still say ACTIVE with stock while the product is
+  // switched off. Read it from the category product list — the same data the
+  // Similar Products cards use — so a switched-off product can't be bought.
+  const [productStatus, setProductStatus] = useState(null);
+  useEffect(() => {
+    setProductStatus(null);
+  }, [productId]);
+  useEffect(() => {
+    const routeProduct = route.params?.product;
+    const routeStatus = routeProduct?.productStatus || routeProduct?.status;
+    if (isCardOutOfStock(routeStatus)) { setProductStatus(String(routeStatus)); return undefined; }
+    const hints = [
+      routeProduct?.categoryId,
+      routeProduct?.subCategoryId,
+      ...similarProducts.map((p) => p.subCategoryId),
+    ].filter((c) => c != null && c !== "");
+    if (!hints.length) return undefined;
+    let alive = true;
+    lookupProductStatus(productId, hints).then((status) => {
+      if (alive && status) setProductStatus(status);
+    });
+    return () => { alive = false; };
+  }, [productId, route.params, similarProducts]);
 
   // ── Pincode serviceability check ──
   const [pincode, setPincode] = useState("");
@@ -577,7 +610,10 @@ const PgProductDetailsScreen = ({ navigation, route }) => {
   const price = selectedVariant?.price || 0;
   const mrp = selectedVariant?.mrp || price;
   const discount = mrp > price ? Math.round(((mrp - price) / mrp) * 100) : 0;
-  const inStock = (selectedVariant?.stockQuantity ?? 0) > 0;
+  const inStock =
+    (selectedVariant?.stockQuantity ?? 0) > 0 &&
+    !isCardOutOfStock(selectedVariant?.status) &&
+    !isCardOutOfStock(productStatus);
   // Some price-breakdown responses return a total before the backend discount.
   // Preserve the displayed payable amount when the discount has yet to be subtracted.
   const breakupWaiver = Number(priceBreakup?.discountAmount) || 0;
@@ -589,6 +625,9 @@ const PgProductDetailsScreen = ({ navigation, route }) => {
     breakupWaiver > 0 && Math.abs((Number(priceBreakup?.totalAmount) || 0) - breakupGross) < 1
       ? breakupGross - breakupWaiver
       : Number(priceBreakup?.totalAmount) || 0;
+  // The shown price is before GST / making charges; say so when the
+  // breakup total is higher, so ₹908 vs ₹966.14 isn't a surprise.
+  const priceExclTaxes = breakupTotal > price + 0.5;
 
   const currentView = availableViews[selectedViewIdx];
   const metadata = [
@@ -719,12 +758,15 @@ const PgProductDetailsScreen = ({ navigation, route }) => {
                 {mrp > price && (
                   <View style={s.priceStrikeRow}>
                     <Text style={s.priceStrike} numberOfLines={1}>₹{fmt(mrp)}</Text>
-                    <View style={s.discPill}>
-                      <Text style={s.discPillText} numberOfLines={1}>{discount}% OFF</Text>
-                    </View>
+                    <DiscountBadge percent={discount} />
                   </View>
                 )}
               </View>
+              {priceExclTaxes && (
+                <Text style={s.taxNote}>
+                  + GST{Number(priceBreakup?.makingAmount) > 0 ? " & making charges" : ""} · ₹{fmt(breakupTotal)} total
+                </Text>
+              )}
               {!!metadata && <Text style={s.productMetadata}>{metadata}</Text>}
             </View>
 
@@ -892,7 +934,9 @@ const PgProductDetailsScreen = ({ navigation, route }) => {
                     )}
                     {Number(priceBreakup.makingAmount) > 0 && (
                       <SpecRow
-                        label={`Making Charges (${priceBreakup.makingPercentage ?? 0}%)`}
+                        label={Number(priceBreakup.makingPercentage) > 0
+                          ? `Making Charges (${priceBreakup.makingPercentage}%)`
+                          : "Making Charges"}
                         value={`₹${fmt(priceBreakup.makingAmount)}`}
                       />
                     )}
@@ -932,7 +976,10 @@ const PgProductDetailsScreen = ({ navigation, route }) => {
                       {selectedVariant.purity ? (
                         <SpecRow label="Purity" value={selectedVariant.purity} accent />
                       ) : null}
-                      {selectedVariant.size ? <SpecRow label="Size" value={selectedVariant.size} /> : null}
+                      {/* Coins list their weight again as "size" ("5", "5 Gram"): shown once, as Weight. */}
+                      {selectedVariant.size && parseFloat(selectedVariant.size) !== Number(selectedVariant.weight) ? (
+                        <SpecRow label="Size" value={selectedVariant.size} />
+                      ) : null}
                       {selectedVariant.sku ? <SpecRow label="SKU" value={selectedVariant.sku} /> : null}
                       <SpecRow
                         label="Availability"
@@ -1287,7 +1334,7 @@ const PgProductDetailsScreen = ({ navigation, route }) => {
 
 // ─── Styles ───────────────────────────────────────────────────────────────────
 const s = StyleSheet.create({
-  root: { flex: 1, backgroundColor: pgTheme.colors.background },
+  root: { flex: 1, backgroundColor: pgTheme.colors.page },
   scroll: { paddingTop: pgTheme.space.sm, paddingBottom: pgTheme.space.xl },
 
   hero: {
@@ -1295,8 +1342,6 @@ const s = StyleSheet.create({
     aspectRatio: 1.12,
     backgroundColor: pgTheme.colors.bg,
     borderRadius: pgTheme.radius.lg,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: pgTheme.colors.cardBorder,
     alignItems: "center",
     justifyContent: "center",
     shadowColor: pgTheme.colors.shadow,
@@ -1448,6 +1493,7 @@ const s = StyleSheet.create({
     fontVariant: ["tabular-nums"],
     letterSpacing: -0.5,
   },
+  taxNote: { marginTop: 2, fontSize: pgTheme.type.small.fontSize, color: C.navyLight },
   priceStrikeRow: {
     flexDirection: "row",
     flexWrap: "wrap",
@@ -1460,13 +1506,6 @@ const s = StyleSheet.create({
     textDecorationLine: "line-through",
     fontWeight: "500",
   },
-  discPill: {
-    backgroundColor: pgTheme.colors.discountBg,
-    borderRadius: pgTheme.radius.pill,
-    paddingHorizontal: pgTheme.space.sm,
-    paddingVertical: 2,
-  },
-  discPillText: { fontSize: pgTheme.type.caption.fontSize, fontWeight: "600", color: pgTheme.colors.discountInk },
 
   // ── Trust icons strip ──────────────────────────────────────────────────────
   trustGrid: {
@@ -1517,8 +1556,7 @@ const s = StyleSheet.create({
     backgroundColor: C.card,
     borderRadius: pgTheme.radius.lg,
     padding: pgTheme.space.md,
-    borderWidth: 1,
-    borderColor: C.border,
+    ...pgTheme.shadow.card,
     marginBottom: pgTheme.space.sm,
   },
   disclosureCard: { padding: 0, marginBottom: pgTheme.space.md },
@@ -1850,7 +1888,7 @@ const s = StyleSheet.create({
     paddingVertical: 7,
     fontSize: 13,
     color: pgTheme.colors.text,
-    backgroundColor: pgTheme.colors.bgSubtle,
+    backgroundColor: pgTheme.colors.bg,
   },
   pincodeBtn: {
     backgroundColor: pgTheme.colors.primary,

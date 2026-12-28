@@ -3,6 +3,7 @@ import { useFocusEffect, useIsFocused } from "@react-navigation/native";
 import useAppActive from "./useAppActive";
 import { fetchCampaignDetail, fetchCampaigns } from "../api/physicalGoldApi";
 import { campaignCustomerStage } from "../components/campaigns/campaignUi";
+import { sameDataStillValid } from "../utils/stableData";
 
 // Home "Lucky Draw" hub data, grouped the same way as the web storefront hub
 // (CampaignDashboardHero): Active · Live Draw · Winners · Upcoming. Uses the
@@ -24,15 +25,8 @@ const PAGES_TTL_MS = 3 * 60 * 1000;
 const HOT_BACK_MS = 3 * 60 * 60 * 1000;
 const HOT_AHEAD_MS = 60 * 60 * 1000;
 const pagesCache = { key: null, at: 0, pages: null };
-// Same data apart from the server clock → keep the old object (no re-render).
-const VOLATILE = new Set(["serverTime", "generatedAt", "timestamp", "fetchedAt"]);
-const stable = (v) => {
-  try {
-    return JSON.stringify(v, (k, x) => (VOLATILE.has(k) ? undefined : x));
-  } catch {
-    return null;
-  }
-};
+// Same data apart from the server clock / re-signed image links → keep the
+// old object (no re-render, no image reload); see utils/stableData.
 
 export const HUB_TABS = ["active", "live", "winners", "upcoming"]; // web order
 
@@ -102,6 +96,9 @@ function withDetail(campaign, fresh = false, keep = false) {
     return merge(d || hit?.detail);
   });
 }
+
+// A campaign's detail (incl. luckyDrawSchedule) from the same short-lived cache.
+export const loadCampaignDetail = (campaignId) => withDetail({ campaignId });
 
 // One request per tab with the Campaigns screen's own filters. (A single mixed
 // first page fills up with finished campaigns and can miss the active ones.)
@@ -180,7 +177,7 @@ function getHubCampaigns(force, key, freshLive = false) {
       listCache.failedKey = null;
       // Unchanged (apart from clock fields) → reuse the old object so Home doesn't re-render.
       const value =
-        listCache.value && listCache.key === key && stable(listCache.value) === stable(loaded)
+        listCache.value && listCache.key === key && sameDataStillValid(listCache.value, loaded)
           ? listCache.value
           : loaded;
       if (listCache.inflight === inflight) {

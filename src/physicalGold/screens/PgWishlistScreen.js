@@ -28,6 +28,7 @@ import {
   addToCart,
 } from "../api/physicalGoldApi";
 import { resolveImageUrl } from "../utils/resolveImageUrl";
+import { lookupProductStatus } from "../utils/productStatus";
 
 const C = {
   bg: pgTheme.colors.bg,
@@ -96,10 +97,24 @@ const WishlistCard = React.memo(({ raw, onRemove, onAddToCart, onViewDetails, on
     return () => { active = false; };
   }, [productId, variantId]);
 
+  // The wishlist row's status is the variant's; the product itself may be
+  // switched off (INACTIVE) — look that up so it can't be added to the cart.
+  const [productStatus, setProductStatus] = useState(null);
+  React.useEffect(() => {
+    if (!productId) return undefined;
+    let active = true;
+    setProductStatus(null);
+    lookupProductStatus(productId).then((status) => {
+      if (active) setProductStatus(status ? { productId, status } : null);
+    });
+    return () => { active = false; };
+  }, [productId]);
+
   const variant = lookup?.productId === productId && lookup?.variantId === variantId ? lookup.variant : raw.productVariant;
   const rawPrice = variant?.price || item.price;
   const outOfStock = isCardOutOfStock(variant?.status, variant?.stockQuantity)
-    || isCardOutOfStock(raw.product?.status);
+    || isCardOutOfStock(raw.product?.status)
+    || (productStatus?.productId === productId && isCardOutOfStock(productStatus.status));
 
   return (
     <ProductCardFrame
@@ -335,12 +350,12 @@ const PgWishlistScreen = ({ navigation }) => {
 // ─── Styles ───────────────────────────────────────────────────────────────────
 const s = StyleSheet.create({
   emptyFill: { flex: 1 },
-  container: { flex: 1, backgroundColor: pgTheme.colors.background },
+  container: { flex: 1, backgroundColor: pgTheme.colors.page },
   listContent: {
     paddingHorizontal: pgTheme.layout.gutter,
     paddingTop: pgTheme.space.lg,
     paddingBottom: pgTheme.space.xl,
-    backgroundColor: pgTheme.colors.background,
+    backgroundColor: pgTheme.colors.page,
   },
 
   // ── Header ──────────────────────────────────────────────────────────────────

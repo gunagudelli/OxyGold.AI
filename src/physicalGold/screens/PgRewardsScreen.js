@@ -19,7 +19,8 @@ import GuestLoginSheet from "../components/GuestLoginSheet";
 import PrizeClaimSheet from "../components/campaigns/PrizeClaimSheet";
 import { EntryCard, PrizeCard } from "../components/campaigns/RewardCards";
 import { FadeInView, PressableScale } from "../components/campaigns/motion";
-import { BRAND, UI, statusBadge } from "../components/campaigns/campaignUi";
+import { BRAND, UI, entryDrawTime, statusBadge } from "../components/campaigns/campaignUi";
+import { loadCampaignDetail } from "../hooks/useHomeCampaigns";
 import * as pgTheme from "../theme";
 
 const PAGE_SIZE = 20;
@@ -101,6 +102,24 @@ export default function PgRewardsScreen({ navigation, route }) {
   const entries = usePagedList(fetchMyEntries, Boolean(userId));
   const prizes = usePagedList(fetchMyPrizes, Boolean(userId));
   const { load: loadEntries } = entries;
+
+  // Each entry's scheduled draw time comes from its campaign's schedule
+  // (my-entries only carries the draw date). One cached detail read per campaign.
+  const [schedules, setSchedules] = useState({}); // campaignId → luckyDrawSchedule
+  const entryCampaignIds = useMemo(
+    () => [...new Set(entries.items.map((e) => e?.campaignId).filter((id) => id != null).map(String))],
+    [entries.items],
+  );
+  useEffect(() => {
+    let alive = true;
+    entryCampaignIds.forEach((cid) => {
+      loadCampaignDetail(cid).then((d) => {
+        const rows = d?.luckyDrawSchedule;
+        if (alive && Array.isArray(rows)) setSchedules((s) => (s[cid] === rows ? s : { ...s, [cid]: rows }));
+      }).catch(() => {});
+    });
+    return () => { alive = false; };
+  }, [entryCampaignIds]);
   const { load: loadPrizes } = prizes;
 
   const loadedAtRef = useRef(0);
@@ -260,7 +279,14 @@ export default function PgRewardsScreen({ navigation, route }) {
             renderItem={({ item, index }) => (
               <FadeInView delay={Math.min(index, 6) * 60}>
                 {tab === "entries"
-                  ? <EntryCard entry={item} onViewDraw={viewDraw} onViewPrize={() => selectTab("prizes")} />
+                  ? (
+                    <EntryCard
+                      entry={item}
+                      drawAt={entryDrawTime(item, schedules[String(item.campaignId)])}
+                      onViewDraw={viewDraw}
+                      onViewPrize={() => selectTab("prizes")}
+                    />
+                  )
                   : <PrizeCard prize={item} onOpen={setClaimPrizeItem} />}
               </FadeInView>
             )}

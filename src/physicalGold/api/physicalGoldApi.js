@@ -26,6 +26,7 @@ import {
   apiDelete,
   extractData,
   ApiError,
+  getUserId,
 } from "../../services/apiClient";
 import { SESSION_EXPIRED } from "../../constants/authConstants";
 import { PHYSICAL_GOLD_BASE_URL, BASE_URL } from "../../constants/api";
@@ -356,6 +357,8 @@ export const getProductVariants = async (productId) => {
     const variants = data?.variants || [];
 
     let mrpByVariantId = {};
+    // This endpoint has no stock / status; search has the real values.
+    let searchVariantById = {};
     if (data?.name) {
       try {
         const searchRes = await searchAllProducts({
@@ -368,6 +371,7 @@ export const getProductVariants = async (productId) => {
         );
         (match?.variants || []).forEach((v) => {
           if (v?.id != null && v?.mrp) mrpByVariantId[String(v.id)] = v.mrp;
+          if (v?.id != null) searchVariantById[String(v.id)] = v;
         });
       } catch (_) {}
     }
@@ -379,7 +383,8 @@ export const getProductVariants = async (productId) => {
       price: v.price,
       mrp: mrpByVariantId[String(v.variantId)] || 0,
       size: v.size,
-      stockQuantity: v.stockQuantity ?? 1,
+      status: v.status ?? searchVariantById[String(v.variantId)]?.status,
+      stockQuantity: v.stockQuantity ?? searchVariantById[String(v.variantId)]?.stockQuantity ?? 1,
     }));
   } catch (error) {
     logger.error("[PhysicalGoldApi] getProductVariants failed:", error.message);
@@ -1867,18 +1872,73 @@ export const removeRatingVote = async (ratingId) => {
 // CAMPAIGNS, LUCKY DRAW & PRIZES
 // ═════════════════════════════════════════════════════════════════════════
 
+// Campaign mode (TEST / LIVE). Only test users (getUserBasedOnUserId →
+// testUser === true) see TEST campaigns; everyone else — including guests and
+// users whose flag is false, missing or couldn't be read — sees LIVE only.
+// The flag is read once per signed-in user and kept for 10 minutes.
+const TEST_USER_TTL_MS = 10 * 60 * 1000;
+const testUserCache = { userId: null, at: 0, value: false, inflight: null };
+
+export const clearCampaignAudience = () => {
+  testUserCache.userId = null;
+  testUserCache.at = 0;
+  testUserCache.inflight = null;
+};
+
+export const isCampaignTestUser = async () => {
+  const userId = getUserId();
+  if (!userId) return false;
+  const key = String(userId);
+  if (testUserCache.userId === key && Date.now() - testUserCache.at < TEST_USER_TTL_MS) return testUserCache.value;
+  if (testUserCache.userId === key && testUserCache.inflight) return testUserCache.inflight;
+  const inflight = getUserProfile(userId)
+    .then((profile) => {
+      const value = profile?.testUser === true;
+      if (testUserCache.inflight === inflight) {
+        testUserCache.value = value;
+        testUserCache.at = Date.now();
+        testUserCache.inflight = null;
+      }
+      return value;
+    })
+    .catch(() => {
+      // Unavailable → LIVE only for now; try again on the next request.
+      if (testUserCache.inflight === inflight) testUserCache.inflight = null;
+      return false;
+    });
+  testUserCache.userId = key;
+  testUserCache.inflight = inflight;
+  return inflight;
+};
+
+const isTestCampaign = (c) => String(c?.campaignMode ?? "").trim().toUpperCase() === "TEST";
+
 export const fetchCampaigns = async (page = 0, size = 20, filter) => {
   const params = new URLSearchParams({
     page: String(page),
     size: String(size),
   });
   if (filter) params.set("filter", filter);
+  const testUser = await isCampaignTestUser();
+  // Normal users: LIVE campaigns only (test users get both, no parameter).
+  if (!testUser) params.set("campaignMode", "live");
   const response = await apiGet(
     `${PHYSICAL_GOLD_BASE_URL}/campaigns?${params.toString()}`,
   );
-  return (
-    extractData(response) ?? { content: [], totalElements: 0, totalPages: 0 }
-  );
+  const data =
+    extractData(response) ?? { content: [], totalElements: 0, totalPages: 0 };
+  // Safety net while the server filter is optional: never show a TEST
+  // campaign to a normal user, whatever the response contains.
+  if (!testUser && Array.isArray(data?.content) && data.content.some(isTestCampaign)) {
+    const content = data.content.filter((c) => !isTestCampaign(c));
+    const removed = data.content.length - content.length;
+    return {
+      ...data,
+      content,
+      totalElements: Math.max(0, Number(data.totalElements ?? content.length) - removed),
+    };
+  }
+  return data;
 };
 
 export const fetchCampaignDetail = async (campaignId) => {

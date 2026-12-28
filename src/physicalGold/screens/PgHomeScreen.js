@@ -29,6 +29,7 @@ import {
 import LivePricesCard from "../components/LivePricesCard";
 import CampaignSpotlightCard from "../components/CampaignSpotlightCard";
 import LuckyDrawHub from "../components/campaigns/LuckyDrawHub";
+import UnclaimedPrizeBanner, { useUnclaimedPrize } from "../components/campaigns/UnclaimedPrizeBanner";
 import useLiveMetalRates from "../hooks/useLiveMetalRates";
 import useHomeCampaigns from "../hooks/useHomeCampaigns";
 import ProductCard from "../components/ProductCard";
@@ -333,6 +334,7 @@ const PgHomeScreen = ({ navigation, route }) => {
   );
   const openHubEntries = useCallback(() => navigation.navigate("PgRewards", { tab: "entries" }), [navigation]);
   const openHubPrizes = useCallback(() => navigation.navigate("PgRewards", { tab: "prizes" }), [navigation]);
+  const unclaimedPrize = useUnclaimedPrize(userId);
 
   // Pull-to-refresh
   const [refreshing, setRefreshing] = useState(false);
@@ -1351,7 +1353,7 @@ const PgHomeScreen = ({ navigation, route }) => {
       showBack={isCategoryScreen || searchMode || viewMode === "products"}
       onBack={searchMode ? clearSearch : handleBackToCategories}
       onSearchPress={showHome ? () => setHomeSearchOpen(true) : undefined}
-      contentBg={pgTheme.colors.background}
+      contentBg={pgTheme.colors.page}
       headerBg={isHomeRoute ? HOME_HEADER : undefined}
       hideBottomBar={homeSearchOpen}
       hideCart
@@ -1483,6 +1485,11 @@ const PgHomeScreen = ({ navigation, route }) => {
                   ratesUnavailable={ratesUnavailable}
                   onPress={openAllRates}
                 />
+
+                {/* Unclaimed Lucky Draw prize: just above the Lucky Draw section. */}
+                {isHomeRoute && (
+                  <UnclaimedPrizeBanner prize={unclaimedPrize} onPress={openHubPrizes} style={styles.unclaimedPrize} />
+                )}
 
                 {isHomeRoute && (
                   userId && !campaignsLoaded && !hasHubCampaigns ? (
@@ -1700,9 +1707,9 @@ const PgHomeScreen = ({ navigation, route }) => {
 
 // ─── Styles ───────────────────────────────────────────────────────────────────
 const styles = StyleSheet.create({
-  scrollFlex: { flex: 1, backgroundColor: pgTheme.colors.background },
+  scrollFlex: { flex: 1, backgroundColor: pgTheme.colors.page },
   searchScroll: { backgroundColor: pgTheme.colors.bg },
-  scrollContent: { paddingBottom: pgTheme.space.lg, backgroundColor: pgTheme.colors.background },
+  scrollContent: { paddingBottom: pgTheme.space.lg, backgroundColor: pgTheme.colors.page },
   homeScrollContent: { paddingBottom: 20, paddingTop: pgTheme.space.md },
   footerFlush: { paddingBottom: 0 },
 
@@ -1816,6 +1823,7 @@ const styles = StyleSheet.create({
 
   homeSection: { marginTop: pgTheme.space.xl },
   hubSkeleton: { marginTop: pgTheme.space.md, paddingHorizontal: pgTheme.space.lg, gap: 12 },
+  unclaimedPrize: { marginTop: pgTheme.space.md, paddingHorizontal: pgTheme.space.lg },
   hubSkeletonHead: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   hubSkeletonTabs: { marginBottom: 2 },
   // Home categories: round image with the name underneath (Gold · Silver).
@@ -1835,9 +1843,7 @@ const styles = StyleSheet.create({
     paddingLeft: 10,
     paddingRight: 12,
     borderRadius: 12,
-    backgroundColor: pgTheme.colors.ivory,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: pgTheme.colors.ivoryBorder,
+    backgroundColor: pgTheme.colors.bg, // white tile on the grey page
   },
   homeCategoryTileImg: { width: 44, height: 44, borderRadius: 22 },
   homeCategoryTileCopy: { flex: 1, minWidth: 0 },

@@ -15,7 +15,7 @@ export const BRAND = {
 // Each stage/status has its own colour so they are easy to tell apart:
 // live = green, upcoming = blue, awaiting = amber, won = gold, ended = grey, danger = red.
 export const UI = {
-  page: themeColors.bg,
+  page: themeColors.page, // light grey page behind white cards
   card: themeColors.cardInfoBg,
   cream: themeColors.ivory,
   creamLine: themeColors.ivoryBorder,
@@ -55,8 +55,6 @@ export const TEXT = {
 // One card surface for every section: hairline border + a very soft shadow.
 export const CARD = {
   borderRadius: themeRadius.lg,
-  borderWidth: 1,
-  borderColor: themeColors.border,
   backgroundColor: themeColors.bg,
   ...themeShadow.card,
 };
@@ -312,6 +310,35 @@ export function formatDateTime(iso) {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "—";
   return d.toLocaleString("en-IN", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+}
+
+// A draw's scheduled time, written the same way everywhere ("At a glance",
+// My Entries): "28 Dec 2026, 06:30 pm IST". null when there is no time.
+export function formatDrawTime(iso) {
+  const text = formatDateTime(iso);
+  return text === "—" ? null : `${text} IST`;
+}
+
+// One label for a draw's time everywhere, in plain words.
+export const DRAW_TIME_LABEL = "Lucky draw on";
+
+// "Daily draw · Draw 4" — the campaign's draw type and the draw's number
+// (backend campaignType + schedule sequenceNumber); "" when neither is known.
+export function drawTypeLine(campaignType, sequenceNumber) {
+  const type = campaignTypeLabel(campaignType);
+  return [type ? `${type} draw` : null, sequenceNumber != null && sequenceNumber !== "" ? `Draw ${sequenceNumber}` : null]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+// The scheduled time of one entry's draw: the campaign's luckyDrawSchedule row
+// for that drawId, else the entry's own drawDate when it carries a time.
+export function entryDrawTime(entry, schedule) {
+  const row = Array.isArray(schedule)
+    ? schedule.find((r) => r?.drawId != null && String(r.drawId) === String(entry?.drawId))
+    : null;
+  if (row?.scheduledDrawAt) return row.scheduledDrawAt;
+  return /\d{1,2}:\d{2}/.test(String(entry?.drawDate || "")) ? entry.drawDate : null;
 }
 
 // Active first, then upcoming, awaiting results, completed — stable within each group.
