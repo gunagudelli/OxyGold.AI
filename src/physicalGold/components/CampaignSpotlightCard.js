@@ -12,6 +12,7 @@
   import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
   import { resolveImageUrl } from "../utils/resolveImageUrl";
+  import { unsignedUrl } from "../utils/stableData";
   import * as pgTheme from "../theme";
   import { campaignCustomerStage } from "./campaigns/campaignUi";
 
@@ -22,14 +23,35 @@ import { LinearGradient } from "expo-linear-gradient";
     ? require("expo-image").Image
     : null;
 
-  // Natural width/height ratio per banner URL (raw), so portrait banners get the
-// compact layout and a re-render never jumps.
+  // Natural width/height ratio per banner (keyed by its URL without the signing
+// query, which changes on every fetch), so portrait banners get the compact
+// layout and a re-render never jumps. The carousel listens for new ratios.
 const ratioCache = new Map();
-const landscapeRatio = (r) => Math.min(2.2, Math.max(1.6, r));
+const ratioSubs = new Set();
+const ratioKey = (url) => unsignedUrl(url);
+const getRatio = (url) => (url ? ratioCache.get(ratioKey(url)) : undefined);
+const setRatio = (url, r) => {
+  const key = ratioKey(url);
+  if (Math.abs((ratioCache.get(key) ?? 0) - r) < 0.01) return;
+  ratioCache.set(key, r);
+  ratioSubs.forEach((fn) => fn());
+};
+// Box shapes the banner may take (wide web strips included).
+const MIN_BOX = 1.6;
+const MAX_BOX = 4.4;
+const landscapeRatio = (r) => Math.min(MAX_BOX, Math.max(MIN_BOX, r));
 const isPortrait = (r) => Number.isFinite(r) && r < 1.1;
+// A banner fills its box edge to edge only when that trims at most 15% of it;
+// a very different shape is shown whole on cream instead (text never cut off).
+const FILL_MAX_TRIM = 0.15;
+const fillsBox = (r, box) => Number.isFinite(r) && r > 0 && 1 - Math.min(r, box) / Math.max(r, box) <= FILL_MAX_TRIM;
+const bannerUrlOf = (campaign) => {
+  const raw = campaign?.primaryBanner?.url || campaign?.banners?.[0]?.url || campaign?.imageUrl;
+  return raw ? resolveImageUrl(raw) : null;
+};
 
-// Banner shown whole ("contain"), or with `fill` (carousel) covering the box
-// edge to edge, trimming a little. With `backdrop`, any empty
+// Banner shown whole ("contain"), or with `fill` covering the box edge to edge
+// (only for banners close to the box shape, see fillsBox). With `backdrop`, any empty
 // edge is a soft cream (the card's ivory), so the banner looks framed.
 const BACKDROP = { ...StyleSheet.absoluteFillObject, backgroundColor: pgTheme.colors.ivory };
 function BannerImage({ uri, style, onRatio, onFail, backdrop = false, fill = false }) {
@@ -197,21 +219,17 @@ function BannerFallback({ compact }) {
               ? `Buy min ${minGrams}g eligible gold/silver to enter`
               : "Buy eligible gold & silver to enter";
 
-    const rawBanner =
-      campaign?.primaryBanner?.url ||
-      campaign?.banners?.[0]?.url ||
-      campaign?.imageUrl;
-    const bannerUrl = rawBanner ? resolveImageUrl(rawBanner) : null;
-    const [rawRatio, setRawRatio] = useState(() => ratioCache.get(bannerUrl) ?? null);
+    const bannerUrl = bannerUrlOf(campaign);
+    const [rawRatio, setRawRatio] = useState(() => getRatio(bannerUrl) ?? null);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
-    setRawRatio(ratioCache.get(bannerUrl) ?? null);
+    setRawRatio(getRatio(bannerUrl) ?? null);
     setFailed(false);
   }, [bannerUrl]);
   const onRatio = useCallback(
     (r) => {
       if (!Number.isFinite(r) || r <= 0) return;
-      ratioCache.set(bannerUrl, r);
+      setRatio(bannerUrl, r);
       setRawRatio((prev) => (prev != null && Math.abs(prev - r) < 0.01 ? prev : r));
     },
     [bannerUrl],
@@ -303,7 +321,7 @@ function BannerFallback({ compact }) {
     <TouchableOpacity accessibilityRole="button" accessibilityLabel={`Lucky draw: ${title}. ${timeLine}`} onPress={onPress} activeOpacity={0.88} style={[styles.wrap, style]}>
       <View style={[styles.card, styles.fill]}>
         <View style={[styles.hero, { aspectRatio: heroRatio }]}>
-          {showImage ? <BannerImage uri={bannerUrl} style={styles.image} onRatio={onRatio} onFail={onFail} backdrop fill={Boolean(fixedRatio)} /> : <BannerFallback />}
+          {showImage ? <BannerImage uri={bannerUrl} style={styles.image} onRatio={onRatio} onFail={onFail} backdrop fill={fillsBox(rawRatio, heroRatio)} /> : <BannerFallback />}
         </View>
         <LinearGradient colors={GOLD_LINE} start={{ x: 0, y: 0.5 }} end={{ x: 1, y: 0.5 }} style={styles.goldLine} />
         <View style={styles.infoRow}>
@@ -356,6 +374,24 @@ function BannerFallback({ compact }) {
         onPageChangeRef.current?.(index);
       }
     }).current;
+    // One box shape for every card (the row never jumps), taken from the banners
+    // themselves: when they all have about the same shape (within 15%), the box
+    // takes that shape and each one fills it; a mix of very different shapes (or
+    // banners not loaded yet) keeps the standard 2:1 box, each shown whole.
+    const [, setRatioTick] = useState(0);
+    useEffect(() => {
+      const fn = () => setRatioTick((t) => t + 1);
+      ratioSubs.add(fn);
+      return () => ratioSubs.delete(fn);
+    }, []);
+    const shapes = campaigns.map(bannerUrlOf).filter(Boolean).map(getRatio);
+    let boxRatio = 2;
+    if (shapes.length && shapes.every((r) => Number.isFinite(r) && !isPortrait(r))) {
+      const lo = Math.min(...shapes);
+      const hi = Math.max(...shapes);
+      if (1 - lo / hi <= FILL_MAX_TRIM) boxRatio = landscapeRatio(shapes.reduce((a, b) => a + b, 0) / shapes.length);
+    }
+    const box = Math.round(boxRatio * 100) / 100; // tiny differences never re-render the row
     const renderItem = useCallback(
       ({ item }) => (
         <View style={{ width: pageWidth, paddingHorizontal: gutter, paddingBottom: 8, alignSelf: "stretch" }}>
@@ -363,11 +399,11 @@ function BannerFallback({ compact }) {
             campaign={item}
             onPress={() => onOpen(item)}
             style={[styles.carouselCard, styles.fill]}
-            fixedRatio={16 / 9}
+            fixedRatio={box}
           />
         </View>
       ),
-      [pageWidth, gutter, onOpen],
+      [pageWidth, gutter, onOpen, box],
     );
 
     return (
@@ -378,6 +414,7 @@ function BannerFallback({ compact }) {
           onScrollBeginDrag={() => setDragging(true)}
           onMomentumScrollEnd={() => setDragging(false)}
           data={campaigns}
+          extraData={box}
           keyExtractor={(c, i) => String(c.campaignId ?? c.id ?? i)}
           renderItem={renderItem}
           showsHorizontalScrollIndicator={false}
