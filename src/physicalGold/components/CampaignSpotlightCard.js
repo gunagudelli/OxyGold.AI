@@ -10,6 +10,7 @@
   } from "react-native";
   import { requireOptionalNativeModule } from "expo";
   import { Ionicons } from "@expo/vector-icons";
+  import { useIsFocused } from "@react-navigation/native";
 import { LinearGradient } from "expo-linear-gradient";
   import { resolveImageUrl } from "../utils/resolveImageUrl";
   import { unsignedUrl } from "../utils/stableData";
@@ -44,21 +45,42 @@ const isPortrait = (r) => Number.isFinite(r) && r < 1.1;
 // A banner fills its box edge to edge only when that trims at most 15% of it;
 // a very different shape is shown whole on cream instead (text never cut off).
 const FILL_MAX_TRIM = 0.15;
-const fillsBox = (r, box) => Number.isFinite(r) && r > 0 && 1 - Math.min(r, box) / Math.max(r, box) <= FILL_MAX_TRIM;
+// Fill (cover) only when the banner is practically the box's shape (≤3% would be
+// trimmed), so nothing visible is cut off. Every other banner is shown whole and
+// the leftover space is filled with a soft blurred copy of itself (no cream bands).
+const FILL_MAX_CROP = 0.03;
+const fillsBox = (r, box) => Number.isFinite(r) && r > 0 && 1 - Math.min(r, box) / Math.max(r, box) <= FILL_MAX_CROP;
 const bannerUrlOf = (campaign) => {
   const raw = campaign?.primaryBanner?.url || campaign?.banners?.[0]?.url || campaign?.imageUrl;
   return raw ? resolveImageUrl(raw) : null;
 };
 
 // Banner shown whole ("contain"), or with `fill` covering the box edge to edge
-// (only for banners close to the box shape, see fillsBox). With `backdrop`, any empty
-// edge is a soft cream (the card's ivory), so the banner looks framed.
+// (only for banners the box's shape, see fillsBox). With `backdrop`, the space
+// around a contained banner shows a blurred, softened copy of the same banner,
+// so a wide strip or a taller banner never leaves blank bands in the box.
 const BACKDROP = { ...StyleSheet.absoluteFillObject, backgroundColor: pgTheme.colors.ivory };
+const BLUR_VEIL = { ...StyleSheet.absoluteFillObject, backgroundColor: "rgba(255,255,255,0.18)" };
 function BannerImage({ uri, style, onRatio, onFail, backdrop = false, fill = false }) {
   if (ExpoImage) {
     return (
       <>
         {backdrop ? <View style={BACKDROP} /> : null}
+        {backdrop && !fill ? (
+          <>
+            <ExpoImage
+              source={{ uri }}
+              style={StyleSheet.absoluteFillObject}
+              contentFit="cover"
+              blurRadius={18}
+              cachePolicy="memory-disk"
+              transition={200}
+              recyclingKey={`blur-${uri}`}
+              accessible={false}
+            />
+            <View style={BLUR_VEIL} />
+          </>
+        ) : null}
         <ExpoImage
           source={{ uri }}
           style={style}
@@ -76,6 +98,12 @@ function BannerImage({ uri, style, onRatio, onFail, backdrop = false, fill = fal
   return (
     <>
       {backdrop ? <View style={BACKDROP} /> : null}
+      {backdrop && !fill ? (
+        <>
+          <RNImage source={{ uri }} style={StyleSheet.absoluteFillObject} resizeMode="cover" blurRadius={18} accessible={false} />
+          <View style={BLUR_VEIL} />
+        </>
+      ) : null}
       <RNImage
         source={{ uri }}
         style={style}
@@ -124,24 +152,55 @@ function BannerFallback({ compact }) {
     return `${String(h).padStart(2, "0")}h ${String(m).padStart(2, "0")}m ${String(s).padStart(2, "0")}s`;
   }
 
-  // Only this text re-renders while counting: every second under a day, else every 30s.
-  const CountdownText = memo(function CountdownText({ target, prefix, style }) {
+  // Time left as [value, unit] pairs: "1d 04h 12m" over a day, else "04h 12m 09s".
+  function countdownParts(targetIso, now = Date.now()) {
+    if (!targetIso) return null;
+    const diff = Date.parse(targetIso) - now;
+    if (!Number.isFinite(diff) || diff <= 0) return null;
+    const totalSec = Math.floor(diff / 1000);
+    const d = Math.floor(totalSec / 86400);
+    const h = Math.floor((totalSec % 86400) / 3600);
+    const m = Math.floor((totalSec % 3600) / 60);
+    const sec = totalSec % 60;
+    const p2 = (n) => String(n).padStart(2, "0");
+    return d > 0
+      ? [[String(d), "d"], [p2(h), "h"], [p2(m), "m"]]
+      : [[p2(h), "h"], [p2(m), "m"], [p2(sec), "s"]];
+  }
+
+  // Only this row re-renders while counting: every second under a day, else every 30s.
+  // It stops ticking while its screen is in the background and catches up on return.
+  // Small caps label, then each unit in its own dark chip.
+  const CountdownText = memo(function CountdownText({ target, prefix }) {
+    const focused = useIsFocused();
     const [now, setNow] = useState(Date.now);
-    const text = formatCountdown(target, now);
+    const parts = countdownParts(target, now);
     const far = Date.parse(target) - now > 86400000;
     useEffect(() => {
-      if (!text) return undefined;
+      if (focused) setNow(Date.now());
+    }, [focused]);
+    useEffect(() => {
+      if (!parts || !focused) return undefined;
       const id = setTimeout(
         () => setNow(Date.now()),
         far ? 30000 : 1000 - (Date.now() % 1000),
       );
       return () => clearTimeout(id);
-    }, [now, text, far]);
-    if (!text) return null;
+    }, [now, !parts, far, focused]);
+    if (!parts) return null;
     return (
-      <Text style={style} numberOfLines={1}>
-        {prefix} {text}
-      </Text>
+      <View style={styles.countRow} accessibilityLabel={`${prefix} ${formatCountdown(target, now) || ""}`}>
+        <Ionicons name="time-outline" size={13} color={DETAIL} />
+        <Text style={styles.countLabel}>{String(prefix).toUpperCase()}</Text>
+        <View style={styles.chips}>
+          {parts.map(([v, u]) => (
+            <View key={u} style={styles.chip}>
+              <Text style={styles.chipValue}>{v}</Text>
+              <Text style={styles.chipUnit}>{u}</Text>
+            </View>
+          ))}
+        </View>
+      </View>
     );
   });
 
@@ -249,7 +308,7 @@ function BannerFallback({ compact }) {
 
     // Details line: countdown (only this text ticks) or purchase facts. Never cut short.
   const details = hasCountdown ? (
-    <CountdownText target={targetDate} prefix={isUpcoming ? "Opens in" : "Closes in"} style={styles.details} />
+    <CountdownText target={targetDate} prefix={isUpcoming ? "Opens in" : "Closes in"} />
   ) : (
     <Text style={styles.details} numberOfLines={2}>
       {timeLine}
@@ -457,6 +516,11 @@ const LIVE_STATUS = "#17653D";
 const AMBER = "#B45309"; // awaiting results
 const GREY = "#8A7B68"; // completed / inactive (warm grey)
 const IVORY = pgTheme.colors.ivory; // campaign information panel
+// Countdown chips: soft light-maroon tint with the app's maroon digits.
+const CHIP_BG = "#F7E6E3";
+const CHIP_BORDER = "#EBCFCB";
+const CHIP_TEXT = pgTheme.colors.checkoutCta; // #8A2F2B
+const CHIP_UNIT = "#A5605A";
 const EDGE = "#EFE4D0"; // hairline card edge
 const GOLD_ACCENT = "#A8791F";
 const GOLD_LINE = ["#F3E3BC", "#D9B567", "#F3E3BC"];
@@ -497,13 +561,31 @@ const styles = StyleSheet.create({
   // Status / text
   liveRow: { flexDirection: "row", alignItems: "center", gap: 6 },
   liveDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: LIVE_STATUS },
-  liveText: { fontSize: 11, fontWeight: "600", color: LIVE_STATUS, letterSpacing: 0.8 },
+  liveText: { fontSize: 10.5, fontWeight: "500", color: LIVE_STATUS, letterSpacing: 0.6 },
   dot: { width: 7, height: 7, borderRadius: 4, backgroundColor: GREY },
   dotAwaiting: { backgroundColor: AMBER },
-  statusText: { fontSize: 11, fontWeight: "700", color: GREY, letterSpacing: 0.8, textTransform: "uppercase" },
+  statusText: { fontSize: 10.5, fontWeight: "500", color: GREY, letterSpacing: 0.6, textTransform: "uppercase" },
   statusAwaiting: { color: AMBER },
-  title: { fontSize: 16, lineHeight: 21, fontWeight: "700", color: TITLE, letterSpacing: -0.2 },
-  details: { fontSize: 13, lineHeight: 17, fontWeight: "500", color: DETAIL, fontVariant: ["tabular-nums"] },
+  title: { fontSize: 15, lineHeight: 20, fontWeight: "600", color: TITLE, letterSpacing: -0.1 },
+  details: { fontSize: 12.5, lineHeight: 17, fontWeight: "400", color: DETAIL, fontVariant: ["tabular-nums"] },
+  // Countdown: label + soft light-maroon chips with maroon digits.
+  countRow: { flexDirection: "row", alignItems: "center", gap: 5, marginTop: 2 },
+  countLabel: { fontSize: 10, fontWeight: "500", letterSpacing: 0.6, color: DETAIL },
+  chips: { flexDirection: "row", alignItems: "center", gap: 4, marginLeft: 2 },
+  chip: {
+    flexDirection: "row",
+    alignItems: "baseline",
+    minWidth: 30,
+    justifyContent: "center",
+    paddingHorizontal: 5,
+    paddingVertical: 2,
+    borderRadius: 6,
+    backgroundColor: CHIP_BG,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: CHIP_BORDER,
+  },
+  chipValue: { fontSize: 12.5, fontWeight: "600", color: CHIP_TEXT, fontVariant: ["tabular-nums"] },
+  chipUnit: { fontSize: 9, fontWeight: "500", color: CHIP_UNIT, marginLeft: 1 },
   btn: { height: 36, paddingHorizontal: 14, borderRadius: 10, alignItems: "center", justifyContent: "center", backgroundColor: BUTTON_BG },
   btnStart: { alignSelf: "flex-start", marginTop: 8 },
   btnText: { fontSize: 13, fontWeight: "600", color: BUTTON_TEXT },

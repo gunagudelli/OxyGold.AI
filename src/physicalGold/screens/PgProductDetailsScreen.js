@@ -1489,7 +1489,7 @@ const s = StyleSheet.create({
   priceValue: {
     fontSize: pgTheme.type.display.fontSize,
     fontWeight: "700",
-    color: pgTheme.colors.text,
+    color: pgTheme.colors.checkoutCta,
     fontVariant: ["tabular-nums"],
     letterSpacing: -0.5,
   },
@@ -1738,7 +1738,7 @@ const s = StyleSheet.create({
   footerPrice: {
     fontSize: pgTheme.type.priceLarge.fontSize,
     fontWeight: "700",
-    color: C.navy,
+    color: pgTheme.colors.checkoutCta,
     letterSpacing: -0.5,
   },
 

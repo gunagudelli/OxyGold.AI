@@ -25,7 +25,10 @@ export default function ProductCardFrame({
 }) {
   const { width, fontScale } = useWindowDimensions();
   const compactCopy = width < 365 || fontScale > 1.2;
-  const titleLines = compactCopy ? 4 : 3;
+  // Names stay within two lines; card text grows with the phone's font size
+  // only up to MAX_FONT_SCALE, so cards don't balloon on large-text phones.
+  const titleLines = 2;
+  const nameScale = Math.min(fontScale, MAX_FONT_SCALE);
   const { title, metadata } = getProductCardCopy(name, weight, purity);
   // Sold-out is shown by the action control when there is one; otherwise the
   // status takes the top-left badge slot (it matters more than a discount).
@@ -56,13 +59,12 @@ export default function ProductCardFrame({
 
         <View style={homeStyle ? styles.homeDescription : styles.description}>
           <Text
-            numberOfLines={homeStyle ? titleLines : 2}
-            adjustsFontSizeToFit={homeStyle}
-            minimumFontScale={homeStyle ? 0.85 : undefined}
+            numberOfLines={titleLines}
+            maxFontSizeMultiplier={homeStyle ? MAX_FONT_SCALE : undefined}
             style={[
               styles.name,
               homeStyle && styles.homeName,
-              homeStyle && { height: Math.ceil(HOME_NAME_LINE * titleLines * fontScale) },
+              homeStyle && { height: Math.ceil(HOME_NAME_LINE * titleLines * nameScale) + 1 },
             ]}
           >
             {title}
@@ -71,18 +73,19 @@ export default function ProductCardFrame({
             <Text
               numberOfLines={1}
               adjustsFontSizeToFit={homeStyle}
+              maxFontSizeMultiplier={homeStyle ? MAX_FONT_SCALE : undefined}
               style={[price ? styles.price : styles.unpriced, homeStyle && styles.homeSellingPrice]}
             >
               {price || "Price on request"}
             </Text>
             {offer && (
-              <Text numberOfLines={1} adjustsFontSizeToFit={homeStyle} style={styles.mrp}>
+              <Text numberOfLines={1} adjustsFontSizeToFit={homeStyle} maxFontSizeMultiplier={homeStyle ? MAX_FONT_SCALE : undefined} style={styles.mrp}>
                 {offer.original}
               </Text>
             )}
             {homeStyle && compactCopy && !offer && <Text style={styles.mrpSpacer}>{" "}</Text>}
           </View>
-          <Text numberOfLines={1} adjustsFontSizeToFit={homeStyle} style={[styles.meta, homeStyle && styles.homeMeta]}>
+          <Text numberOfLines={1} adjustsFontSizeToFit={homeStyle} maxFontSizeMultiplier={homeStyle ? MAX_FONT_SCALE : undefined} style={[styles.meta, homeStyle && styles.homeMeta]}>
             {metadata || " "}
           </Text>
         </View>
@@ -112,7 +115,8 @@ export default function ProductCardFrame({
 }
 
 const NAME_LINE = 18;
-const HOME_NAME_LINE = 16;
+const HOME_NAME_LINE = 17;
+const MAX_FONT_SCALE = 1.2;
 
 const styles = StyleSheet.create({
   card: { flex: 1 },
@@ -140,18 +144,19 @@ const styles = StyleSheet.create({
     borderColor: colors.cardBorder,
   },
   image: { flex: 1, width: "100%" },
-  // Home: a shorter photo tile on white (product photos are shot on white), no divider.
-  homeTile: { aspectRatio: 1.05, padding: 8, borderRadius: 10, borderWidth: 0, backgroundColor: colors.bg },
+  // Home: a shorter photo tile on white (product photos are shot on white), no
+  // divider; extra padding keeps the product from filling the tile edge to edge.
+  homeTile: { aspectRatio: 1.15, padding: 11, borderRadius: 10, borderWidth: 0, backgroundColor: colors.bg },
   homeDescription: {
-    paddingTop: 10,
+    paddingTop: 8,
     paddingHorizontal: 2,
   },
-  homeName: { fontSize: 13, lineHeight: HOME_NAME_LINE, fontWeight: "600", includeFontPadding: false },
-  homePrices: { marginTop: 2 },
+  homeName: { fontSize: 13.5, lineHeight: HOME_NAME_LINE, fontWeight: "600", includeFontPadding: false },
+  homePrices: { marginTop: 6 },
   homePricesInline: { flexDirection: "row", alignItems: "baseline", gap: 6 },
-  homeSellingPrice: { flexShrink: 1, color: colors.cardPrice },
+  homeSellingPrice: { flexShrink: 1, fontSize: 15, color: colors.checkoutCta }, // maroon price, same as Lucky Draw eligible products
   mrpSpacer: { fontSize: 12 },
-  homeMeta: { height: undefined, marginTop: space.xs },
+  homeMeta: { height: undefined, marginTop: 2 },
   description: {
     backgroundColor: colors.bgSubtle,
     borderRadius: radius.sm,
@@ -164,7 +169,7 @@ const styles = StyleSheet.create({
     fontWeight: "600", color: colors.text,
   },
   priceRow: { flexDirection: "row", alignItems: "baseline", gap: 6, height: 22, marginTop: 4 },
-  price: { fontSize: 15, fontWeight: "700", color: colors.success, fontVariant: ["tabular-nums"] },
+  price: { fontSize: 15, fontWeight: "700", color: colors.checkoutCta, fontVariant: ["tabular-nums"] }, // maroon product price, app-wide
   mrp: { flexShrink: 1, fontSize: 12, fontWeight: "500", color: colors.cardMuted, textDecorationLine: "line-through" },
   unpriced: { fontSize: 13, color: colors.cardMuted },
   meta: { height: 16, fontSize: 12, lineHeight: 16, color: colors.cardMuted },

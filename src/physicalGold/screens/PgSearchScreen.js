@@ -102,6 +102,9 @@ const PgSearchScreen = ({ navigation }) => {
     }, [userId])
   );
 
+  // Latest cart through a ref: the handler keeps one identity across cart changes.
+  const cartVariantIdsRef = useRef(cartVariantIds);
+  cartVariantIdsRef.current = cartVariantIds;
   const handleCardAddToCart = useCallback(
     async (product, variant) => {
       if (!userId) {
@@ -110,7 +113,7 @@ const PgSearchScreen = ({ navigation }) => {
       }
       const variantId = variant?.id;
       const pid = String(product?.id);
-      if (cartVariantIds.has(String(variantId))) {
+      if (cartVariantIdsRef.current.has(String(variantId))) {
         navigation.navigate("PgCart");
         return;
       }
@@ -125,7 +128,7 @@ const PgSearchScreen = ({ navigation }) => {
         setCartLoadingId(null);
       }
     },
-    [userId, cartVariantIds, dispatch, navigation, requireAuth, refreshCart],
+    [userId, dispatch, navigation, requireAuth, refreshCart],
   );
 
   // Stable reference so every ProductCard gets the same function instead of

@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { AppState } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
-// Lucky Draw sound effects (countdown beeps, wheel ticks, rockets, bursts,
+// Lucky Draw sound effects (countdown beeps, wheel ticks, firework bursts,
 // victory chime). Short local sounds made for this app (assets/sounds).
 // - One mute switch for the whole draw, remembered on the phone.
 // - Respects the phone's silent mode (iOS) and mixes with other audio.
@@ -14,15 +14,14 @@ const SOURCES = {
   beep: require("../../../../assets/sounds/beep.wav"),
   beepFinal: require("../../../../assets/sounds/beep_final.wav"),
   tick: require("../../../../assets/sounds/tick.wav"),
-  launch: require("../../../../assets/sounds/launch.wav"),
   boom: require("../../../../assets/sounds/boom.wav"),
   win: require("../../../../assets/sounds/win.wav"),
 };
 // Sounds that can overlap get a few players; a free one is preferred, so a
 // tick never restarts a player that is still sounding or still loading.
-const POOL = { tick: 8, launch: 3, boom: 3 };
+const POOL = { tick: 8, boom: 3 };
 // The tick is a very short, soft click: it needs full volume to be heard.
-const VOLUME = { tick: 1, beep: 0.7, beepFinal: 0.8, launch: 0.7, boom: 0.85, win: 0.9 };
+const VOLUME = { tick: 1, beep: 0.7, beepFinal: 0.8, boom: 0.85, win: 0.9 };
 const MUTE_KEY = "oxygold:luckySoundMuted";
 
 let audio; // expo-audio module, null when unavailable
@@ -89,7 +88,7 @@ function playerFor(name) {
 
 // Creates (and so loads) every draw sound ahead of time. Players are otherwise
 // made on first use, and a sound's first plays are lost while it loads: the
-// wheel ticks, rockets and victory chime would come late or not at all. Call it
+// wheel ticks, bursts and victory chime would come late or not at all. Call it
 // when a draw screen opens; repeat calls cost nothing.
 export function preloadLuckySounds() {
   try {

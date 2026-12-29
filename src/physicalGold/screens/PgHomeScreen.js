@@ -27,6 +27,7 @@ import {
   setCartCount,
 } from "../../store/cartSlice";
 import LivePricesCard from "../components/LivePricesCard";
+import HomeFlowBackground, { useFlowClock } from "../components/HomeFlowBackground";
 import CampaignSpotlightCard from "../components/CampaignSpotlightCard";
 import LuckyDrawHub from "../components/campaigns/LuckyDrawHub";
 import UnclaimedPrizeBanner, { useUnclaimedPrize } from "../components/campaigns/UnclaimedPrizeBanner";
@@ -48,6 +49,7 @@ import { showCartActionError } from "../utils/cartErrors";
 import useCartQuantities from "../hooks/useCartQuantities";
 import { resolveImageUrl } from "../utils/resolveImageUrl";
 import { withPrice } from "../utils/productPrice";
+import { unsignedUrl } from "../utils/stableData";
 import {
   getMainCategories,
   getSubCategories,
@@ -70,6 +72,18 @@ const CELL_GAP = 12; // gap between product cards
 const SHOW_BRAND_BANNER = false;
 const SHOW_METAL_FILTER = false;
 const HOME_HEADER = pgTheme.colors.chromeSoft;
+
+// "Campaign Coming Soon" banner for the Lucky Draw spot (no campaigns). The
+// height is set from the width so the whole artwork shows (1200×675).
+const ComingSoonBanner = memo(function ComingSoonBanner() {
+  const { width } = useWindowDimensions();
+  const w = width - pgTheme.space.lg * 2;
+  return (
+    <View style={styles.comingSoonCard} accessible accessibilityRole="image" accessibilityLabel="Lucky Draw campaign coming soon">
+      <Image source={COMING_SOON_BANNER} style={{ width: w, height: Math.round((w * 675) / 1200) }} resizeMode="cover" />
+    </View>
+  );
+});
 
 const BrandBanner = memo(({ onPress }) => {
   const { width } = useWindowDimensions();
@@ -146,6 +160,18 @@ const ShimmerBox = memo(({ width, height, borderRadius = 8, style }) => (
 ));
 
 // ─── Lazy Image — shows shimmer until loaded, then fades in ───────────────────
+// Category images: expo-image (memory + disk cache, keyed by the link without
+// its signature, so a re-signed link shows the cached picture at once instead
+// of downloading and fading in again). React Native's Image only when an older
+// dev client lacks expo-image.
+const ExpoImage = (() => {
+  try {
+    return require("expo-image").Image;
+  } catch (_error) {
+    return null;
+  }
+})();
+
 const LazyImage = memo(
   ({ uri, style, resizeMode = "cover", fallbackText = "G" }) => {
     const [loaded, setLoaded] = useState(false);
@@ -172,6 +198,23 @@ const LazyImage = memo(
       return (
         <View style={[style, styles.categoryImgFallback]}>
           <Ionicons name="diamond-outline" size={26} color={pgTheme.colors.brandGold} />
+        </View>
+      );
+    }
+
+    if (ExpoImage) {
+      const cacheKey = unsignedUrl(uri);
+      return (
+        <View style={[style, { overflow: "hidden", backgroundColor: C.shimmer }]}>
+          <ExpoImage
+            source={cacheKey && cacheKey !== uri ? { uri, cacheKey } : uri}
+            style={style}
+            contentFit={resizeMode === "contain" ? "contain" : "cover"}
+            cachePolicy="memory-disk"
+            recyclingKey={cacheKey}
+            transition={150}
+            onError={onError}
+          />
         </View>
       );
     }
@@ -240,10 +283,17 @@ const SectionHeader = memo(({ title, eyebrow, count, onViewAll, onBack, showBack
 const PgHomeScreen = ({ navigation, route }) => {
   const isHomeRoute = route?.name === "PgHome";
   const isFocused = useIsFocused();
+  const [flowTopH, setFlowTopH] = useState(0); // pinned Deliver to bar height
+  const [flowHeroH, setFlowHeroH] = useState(0); // Live prices + Lucky Draw block height
   const productColumns = useGridColumns(); // 2 phones · 3 small tablets · 4 large tablets
   const productCell = { width: `${100 / productColumns}%` };
   // Separate little cards with a small, even gap (CELL_GAP) between them.
-  const joinedCell = () => ({ width: `${100 / productColumns}%`, paddingHorizontal: CELL_GAP / 2, paddingBottom: 18 });
+  // One grid-cell style per column count (not a new object for every card on every render).
+  const joinedCellStyle = useMemo(
+    () => ({ width: `${100 / productColumns}%`, paddingHorizontal: CELL_GAP / 2, paddingBottom: 18 }),
+    [productColumns],
+  );
+  const joinedCell = () => joinedCellStyle;
   const { bottom } = useSafeAreaInsets();
   // Opened as the separate "PgCategory" screen (a category's products) when a
   // category is passed in — own screen, so the header back arrow, Android
@@ -472,6 +522,11 @@ const PgHomeScreen = ({ navigation, route }) => {
     setShowGuestSheet(true);
   }, []);
 
+  // Latest cart variants through a ref, so the card handlers below keep one
+  // identity and a cart change doesn't re-render every product card.
+  const cartVariantIdsRef = useRef(cartVariantIds);
+  cartVariantIdsRef.current = cartVariantIds;
+
   // ── Add to Cart from a product card — always adds that card's resolved
   // default variant; if already in cart, jumps straight to Cart instead. ──
   const handleCardAddToCart = useCallback(
@@ -482,7 +537,7 @@ const PgHomeScreen = ({ navigation, route }) => {
       }
       const variantId = variant?.id;
       const pid = String(product?.id);
-      if (cartVariantIds.has(String(variantId))) {
+      if (cartVariantIdsRef.current.has(String(variantId))) {
         navigation.navigate("PgCart");
         return;
       }
@@ -498,7 +553,7 @@ const PgHomeScreen = ({ navigation, route }) => {
         setCartLoadingId(null);
       }
     },
-    [userId, cartVariantIds, dispatch, navigation, requireAuth, refreshCart, showCartToast],
+    [userId, dispatch, navigation, requireAuth, refreshCart, showCartToast],
   );
 
   // ── Buy Now from a product card — adds the card's resolved default
@@ -515,7 +570,7 @@ const PgHomeScreen = ({ navigation, route }) => {
       }
       setBuyNowLoadingId(String(product.id));
       try {
-        if (!cartVariantIds.has(String(variantId))) {
+        if (!cartVariantIdsRef.current.has(String(variantId))) {
           await addToCart(userId, product.id, variantId, 1);
           refreshCart();
         }
@@ -536,7 +591,7 @@ const PgHomeScreen = ({ navigation, route }) => {
         setBuyNowLoadingId(null);
       }
     },
-    [userId, cartVariantIds, dispatch, navigation, requireAuth, refreshCart],
+    [userId, dispatch, navigation, requireAuth, refreshCart],
   );
 
   // ── Fetch categories ──────────────────────────────────────────────────────
@@ -954,6 +1009,12 @@ const PgHomeScreen = ({ navigation, route }) => {
   };
 
   // ── Wishlist ───────────────────────────────────────────────────────────────
+  // Latest wishlist state through refs: the toggle keeps one identity, so a
+  // wishlist reload doesn't re-render every product card.
+  const wishlistMapRef = useRef(wishlistMap);
+  wishlistMapRef.current = wishlistMap;
+  const wishlistLoadingRef = useRef(wishlistLoading);
+  wishlistLoadingRef.current = wishlistLoading;
   const handleWishlistToggle = useCallback(
     async (item) => {
       if (!userId) {
@@ -961,11 +1022,11 @@ const PgHomeScreen = ({ navigation, route }) => {
         return;
       }
       const pid = String(item?.id);
-      if (wishlistLoading[pid]) return;
+      if (wishlistLoadingRef.current[pid]) return;
       setWishlistLoading((p) => ({ ...p, [pid]: true }));
       try {
-        if (wishlistMap[pid]) {
-          await removeFromWishlist(wishlistMap[pid]);
+        if (wishlistMapRef.current[pid]) {
+          await removeFromWishlist(wishlistMapRef.current[pid]);
           setWishlistMap((p) => {
             const n = { ...p };
             delete n[pid];
@@ -1003,7 +1064,7 @@ const PgHomeScreen = ({ navigation, route }) => {
         setWishlistLoading((p) => ({ ...p, [pid]: false }));
       }
     },
-    [wishlistMap, wishlistLoading, userId, dispatch, showToast, requireAuth],
+    [userId, dispatch, showToast, requireAuth],
   );
 
   // Resume whatever a guest was doing once they've logged in.
@@ -1079,30 +1140,40 @@ const PgHomeScreen = ({ navigation, route }) => {
   const renderCategoryStrip = (items, onSelect, onHome = false) =>
     onHome && items.length <= 3 ? (
       // Few categories (Gold, Silver): equal tiles across the full width.
-      <View style={styles.homeCategoryGrid}>
-        {items.map((cat) => (
+      // Three tiles are too narrow for image + text + arrow side by side, so
+      // they stack (image above the name) and the full name fits.
+      <View style={[styles.homeCategoryGrid, items.length === 3 && styles.homeCategoryGrid3]}>
+        {items.map((cat) => {
+          const stacked = items.length === 3;
+          return (
           <TouchableOpacity
             accessibilityRole="button"
+            accessibilityLabel={`${cat.name}, shop now`}
             key={cat.id}
-            style={styles.homeCategoryTile}
+            style={[styles.homeCategoryTile, stacked && styles.homeCategoryTileStacked]}
             onPress={() => onSelect(cat)}
             activeOpacity={0.75}
           >
             <LazyImage
               uri={categoryImages[cat.id]}
-              style={styles.homeCategoryTileImg}
+              style={[styles.homeCategoryTileImg, stacked && styles.homeCategoryTileImgStacked]}
               resizeMode="cover"
               fallbackText={cat.name}
             />
-            <View style={styles.homeCategoryTileCopy}>
-              <Text style={styles.homeCategoryTileLabel} numberOfLines={1}>
+            <View style={[styles.homeCategoryTileCopy, stacked && styles.homeCategoryTileCopyStacked]}>
+              <Text
+                style={[styles.homeCategoryTileLabel, stacked && styles.homeCategoryTileLabelStacked]}
+                numberOfLines={stacked ? 2 : 1}
+                maxFontSizeMultiplier={1.2}
+              >
                 {cat.name}
               </Text>
-              <Text style={styles.homeCategoryTileSub} numberOfLines={1}>Shop now</Text>
+              <Text style={styles.homeCategoryTileSub} numberOfLines={1} maxFontSizeMultiplier={1.2}>Shop now</Text>
             </View>
-            <Ionicons name="chevron-forward" size={16} color={pgTheme.colors.goldAccent} />
+            {stacked ? null : <Ionicons name="chevron-forward" size={16} color={pgTheme.colors.goldAccent} />}
           </TouchableOpacity>
-        ))}
+          );
+        })}
       </View>
     ) : (
     <ScrollView
@@ -1313,6 +1384,11 @@ const PgHomeScreen = ({ navigation, route }) => {
 
   const searchMode = homeSearchOpen || isSearchActive;
   const showHome = !isCategoryScreen && !searchMode && viewMode === "categories";
+  // Flowing cream/champagne backdrop behind Deliver to · Live prices · Lucky Draw
+  // (Home root only). One clock drives both windows so they read as one surface.
+  const flowOn = showHome && isHomeRoute;
+  const flowClock = useFlowClock(flowOn && isFocused);
+  const flowField = flowTopH + FLOW_TOP_PAD + flowHeroH + FLOW_FADE;
   const addressType = deliveryAddress?.type || "Home";
   const pinCode = deliveryAddress?.pincode || deliveryAddress?.pinCode;
   // Short locality for the one-line header: area → city → landmark → last
@@ -1364,9 +1440,11 @@ const PgHomeScreen = ({ navigation, route }) => {
           styles.combinedTopBar,
           showHome && styles.homeTopBar,
           // Separate the pinned controls from content as it scrolls underneath.
+          flowOn && styles.homeTopBarFlow,
           (topBarRaised || searchMode || viewMode !== "categories") &&
             (showHome ? styles.homeTopBarScrolled : styles.combinedTopBarRaised),
         ]}
+        onLayout={(e) => { const h = Math.round(e.nativeEvent.layout.height); if (h !== flowTopH) setFlowTopH(h); }}
       >
         {!homeSearchOpen && (
           <TouchableOpacity
@@ -1379,15 +1457,15 @@ const PgHomeScreen = ({ navigation, route }) => {
           >
             {showHome ? (
               <View style={styles.homeLocationIcon}>
-                <Ionicons name="location" size={16} color={pgTheme.colors.goldInk} />
+                <Ionicons name="location" size={16} color={DELIVER_ICON} />
               </View>
             ) : (
               <Ionicons name="location" size={14} color={pgTheme.colors.metallicGold} />
             )}
             {showHome ? (
               <View style={styles.locationTextWrap}>
-                <Text style={styles.locationLabel}>Deliver to</Text>
-                <Text style={styles.locationValue} numberOfLines={1}>
+                <Text style={[styles.locationLabel, styles.homeLocationLabel]}>Deliver to</Text>
+                <Text style={[styles.locationValue, styles.homeLocationValue]} numberOfLines={1}>
                   {deliveryAddress
                     ? `${addressType}${shortAddress || pinCode ? " · " : ""}${[shortAddress, pinCode].filter(Boolean).join(", ")}`
                     : addressLoading
@@ -1409,7 +1487,7 @@ const PgHomeScreen = ({ navigation, route }) => {
                 </Text>
               </Text>
             )}
-            <Ionicons name="chevron-down" size={14} color={pgTheme.colors.textMuted} />
+            <Ionicons name="chevron-down" size={14} color={showHome ? DELIVER_TEXT : pgTheme.colors.textMuted} />
           </TouchableOpacity>
         )}
 
@@ -1477,6 +1555,17 @@ const PgHomeScreen = ({ navigation, route }) => {
             {/* ── CATEGORIES VIEW ── */}
             {viewMode === "categories" && (
               <View>
+                {flowOn && flowHeroH > 0 && (
+                  <HomeFlowBackground
+                    clock={flowClock}
+                    offsetY={flowTopH}
+                    height={FLOW_TOP_PAD + flowHeroH + FLOW_FADE}
+                    fieldHeight={flowField}
+                    fadeBottom
+                    style={styles.flowHero}
+                  />
+                )}
+                <View onLayout={(e) => { const h = Math.round(e.nativeEvent.layout.height); if (h !== flowHeroH) setFlowHeroH(h); }}>
                 <LivePricesCard
                   goldRate={goldRate}
                   gold22kRate={gold22kRate}
@@ -1516,8 +1605,9 @@ const PgHomeScreen = ({ navigation, route }) => {
                       onOpenPrizes={openHubPrizes}
                     />
                   ) : userId ? (
-                    // Signed in with no campaigns (or the list failed): no section, like the website.
-                    null
+                    // Signed in with no campaigns: a "Campaign Coming Soon" banner in the
+                    // Lucky Draw spot (display only, nothing to open).
+                    <ComingSoonBanner />
                   ) : (
                     // Signed out: the general Lucky Draw card (sign in first).
                     <CampaignSpotlightCard
@@ -1539,6 +1629,7 @@ const PgHomeScreen = ({ navigation, route }) => {
                     onPress={() => scrollViewRef.current?.scrollTo({ y: productsOffset.current, animated: true })}
                   />
                 )}
+                </View>
 
                 {isHomeRoute && shopCategories.length > 0 && (
                   <View style={styles.homeSection}>
@@ -1706,6 +1797,21 @@ const PgHomeScreen = ({ navigation, route }) => {
 };
 
 // ─── Styles ───────────────────────────────────────────────────────────────────
+// "Deliver to" bar on Home: light cream, orange pin.
+// Shown in the Lucky Draw spot when there are no campaigns (1200×675).
+const COMING_SOON_BANNER = require("../../../assets/campaign-coming-soon.jpg");
+
+// Flow backdrop window: covers the scroll padding above Live prices and fades out
+// over the gap before Categories.
+const FLOW_TOP_PAD = pgTheme.space.md; // = homeScrollContent paddingTop
+const FLOW_FADE = 24; // = homeSection marginTop (gap before Categories)
+
+const DELIVER_BG = "#F3E4C4"; // soft champagne gold (header logo / Home backdrop family)
+const DELIVER_BORDER = "#E3CC9E";
+const DELIVER_ICON = "#A8741A"; // deep gold pin
+const DELIVER_TEXT = "#3E2A1C"; // dark brown, like the header
+const DELIVER_MUTED = "#7A5C3E";
+
 const styles = StyleSheet.create({
   scrollFlex: { flex: 1, backgroundColor: pgTheme.colors.page },
   searchScroll: { backgroundColor: pgTheme.colors.bg },
@@ -1721,9 +1827,12 @@ const styles = StyleSheet.create({
     borderBottomColor: pgTheme.colors.divider,
     zIndex: 2,
   },
-  homeTopBar: { backgroundColor: pgTheme.colors.ivory, borderBottomColor: pgTheme.colors.ivoryBorder, paddingTop: 0, paddingBottom: 0 },
+  homeTopBar: { backgroundColor: DELIVER_BG, borderBottomColor: DELIVER_BORDER, paddingTop: 0, paddingBottom: 0 },
+  // Deliver to keeps its own champagne-gold bar above the flowing backdrop.
+  homeTopBarFlow: { backgroundColor: DELIVER_BG, borderBottomColor: DELIVER_BORDER },
+  flowHero: { top: -FLOW_TOP_PAD },
   homeTopBarScrolled: {
-    borderBottomColor: pgTheme.colors.ivoryBorder,
+    borderBottomColor: DELIVER_BORDER,
     shadowColor: pgTheme.colors.shadow,
     shadowOpacity: 0.08,
     shadowRadius: 4,
@@ -1747,11 +1856,15 @@ const styles = StyleSheet.create({
     width: 30,
     height: 30,
     borderRadius: 15,
-    backgroundColor: pgTheme.colors.pillBg,
+    backgroundColor: "#FFFFFF",
+    borderWidth: 1,
+    borderColor: DELIVER_BORDER,
     alignItems: "center",
     justifyContent: "center",
   },
   locationTextWrap: { flex: 1, minWidth: 0 },
+  homeLocationLabel: { color: DELIVER_MUTED },
+  homeLocationValue: { color: DELIVER_TEXT },
   locationLine: { flex: 1, fontSize: pgTheme.type.body.fontSize },
   locationLabel: {
     fontSize: pgTheme.type.small.fontSize,
@@ -1822,6 +1935,14 @@ const styles = StyleSheet.create({
   },
 
   homeSection: { marginTop: pgTheme.space.xl },
+  comingSoonCard: {
+    marginHorizontal: pgTheme.space.lg,
+    marginTop: pgTheme.space.md,
+    borderRadius: 16,
+    overflow: "hidden",
+    backgroundColor: pgTheme.colors.bg,
+    ...pgTheme.shadow.card,
+  },
   hubSkeleton: { marginTop: pgTheme.space.md, paddingHorizontal: pgTheme.space.lg, gap: 12 },
   unclaimedPrize: { marginTop: pgTheme.space.md, paddingHorizontal: pgTheme.space.lg },
   hubSkeletonHead: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
@@ -1847,6 +1968,11 @@ const styles = StyleSheet.create({
   },
   homeCategoryTileImg: { width: 44, height: 44, borderRadius: 22 },
   homeCategoryTileCopy: { flex: 1, minWidth: 0 },
+  homeCategoryGrid3: { gap: 10, alignItems: "stretch" },
+  homeCategoryTileStacked: { flexDirection: "column", gap: 5, paddingVertical: 10, paddingHorizontal: 8 },
+  homeCategoryTileImgStacked: { width: 36, height: 36, borderRadius: 18 },
+  homeCategoryTileCopyStacked: { flex: 0, alignSelf: "stretch", alignItems: "center" },
+  homeCategoryTileLabelStacked: { fontSize: 13, textAlign: "center" },
   homeCategoryTileLabel: { fontSize: 14, fontWeight: "700", color: "#30271D", letterSpacing: -0.1 },
   homeCategoryTileSub: { marginTop: 1, fontSize: 12, fontWeight: "600", color: pgTheme.colors.goldInk },
   homeCategoryImage: {

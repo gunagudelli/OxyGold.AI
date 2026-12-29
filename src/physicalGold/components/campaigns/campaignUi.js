@@ -15,12 +15,12 @@ export const BRAND = {
 // Each stage/status has its own colour so they are easy to tell apart:
 // live = green, upcoming = blue, awaiting = amber, won = gold, ended = grey, danger = red.
 export const UI = {
-  page: themeColors.page, // light grey page behind white cards
+  page: themeColors.page, // warm cream page behind white cards
   card: themeColors.cardInfoBg,
   cream: themeColors.ivory,
   creamLine: themeColors.ivoryBorder,
-  line: themeColors.border,
-  soft: themeColors.imageTile,
+  line: "#ECE3D3", // warm hairline (cream family, not grey)
+  soft: "#F7F0E4", // warm cream panels / photo tiles (was neutral grey-white)
   ink: themeColors.text, // level 1: titles, names, prices, key values
   body: themeColors.textSecondary, // level 2: body text, descriptions, labels
   muted: themeColors.textMuted, // level 3: captions, dates, entry numbers
@@ -40,7 +40,7 @@ export const UI = {
   won: themeColors.goldInk,
   wonSoft: themeColors.champagne,
   ended: themeColors.textMuted,
-  endedSoft: themeColors.bgSubtle,
+  endedSoft: "#F3ECE1",
   danger: themeColors.danger,
 };
 
@@ -430,11 +430,13 @@ export function cleanTerms(raw) {
   return String(raw || "").replace(/\*\*/g, "").replace(/__/g, "").trim();
 }
 
-// Winner name to show: the full name only when the backend publishes one AND
-// explicitly allows it for this winner/campaign (not sent today: results carry
-// maskedWinnerName only). Otherwise the official masked name. The app never
-// unmasks names itself.
+// Winner name to show once a result is revealed: the full name the backend
+// publishes with the result (winnerName), else the official masked name. The
+// app never unmasks names itself — it only shows what the results API sends.
+// (The spinning wheel's slices stay masked; the full name appears on reveal.)
 export function winnerDisplayName(winner) {
+  const fullName = String(winner?.winnerName || "").trim();
+  if (fullName) return { name: fullName, isPublic: true };
   const publicName = String(winner?.publicDisplayName || "").trim();
   if (publicName && winner?.publicNameDisclosure === true) return { name: publicName, isPublic: true };
   return { name: winner?.maskedWinnerName || "Official Winner", isPublic: false };

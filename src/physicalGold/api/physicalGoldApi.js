@@ -384,7 +384,10 @@ export const getProductVariants = async (productId) => {
       mrp: mrpByVariantId[String(v.variantId)] || 0,
       size: v.size,
       status: v.status ?? searchVariantById[String(v.variantId)]?.status,
-      stockQuantity: v.stockQuantity ?? searchVariantById[String(v.variantId)]?.stockQuantity ?? 1,
+      stockQuantity:
+        v.stockQuantity ??
+        searchVariantById[String(v.variantId)]?.stockQuantity ??
+        1,
     }));
   } catch (error) {
     logger.error("[PhysicalGoldApi] getProductVariants failed:", error.message);
@@ -860,7 +863,8 @@ export const createOrder = async (orderData) => {
     throw new Error("User ID is required");
   }
   // Self-pickup orders carry no address (website checkout); delivery needs one.
-  const selfPickup = String(orderData?.collectionType || "").toUpperCase() === "SELF_PICKUP";
+  const selfPickup =
+    String(orderData?.collectionType || "").toUpperCase() === "SELF_PICKUP";
   if (!selfPickup && !orderData?.addressId) {
     throw new Error("Address ID is required");
   }
@@ -1531,7 +1535,7 @@ export const searchAllProducts = async (searchParams) => {
 export const getOxygoldRates = async () => {
   try {
     const response = await apiGet(
-      `${BASE_URL}/product-service/all-different-gold-rates`,
+      "https://meta.oxyloans.com/api/product-service/all-different-gold-rates",
     );
     const list = extractData(response);
     const rows = Array.isArray(list) ? list : [];
@@ -1556,7 +1560,7 @@ export const getOxygoldRates = async () => {
 export const getAllGoldRates = async () => {
   try {
     const response = await apiGet(
-      `${BASE_URL}/product-service/all-different-gold-rates`,
+      "https://meta.oxyloans.com/api/product-service/all-different-gold-rates",
     );
     const list = extractData(response);
     return Array.isArray(list) ? list : [];
@@ -1753,6 +1757,76 @@ export const uploadWalletDocument = async (userId, file) => {
   return uploadMultipart(url, file, "wallet-utr-proof.jpg");
 };
 
+// ── Bank transfer screenshot auto-fill ──
+// Sends the payment screenshot to the server, which reads it, and returns what it
+// found as { transactionAmount, transactionDate (YYYY-MM-DD), utrNumber } — any of
+// them may be missing. The server's field names are matched loosely (utr / rrn /
+// reference, amount, date …) so small naming differences still work.
+const MONTH_INDEX = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
+const pad2 = (n) => String(n).padStart(2, "0");
+const validYmd = (y, m, d) => {
+  const dt = new Date(y, m - 1, d);
+  return dt.getFullYear() === y && dt.getMonth() === m - 1 && dt.getDate() === d ? `${y}-${pad2(m)}-${pad2(d)}` : "";
+};
+const toYmd = (raw) => {
+  if (raw == null || raw === "") return "";
+  if (typeof raw === "number") {
+    const dt = new Date(raw);
+    return Number.isNaN(dt.getTime()) ? "" : validYmd(dt.getFullYear(), dt.getMonth() + 1, dt.getDate());
+  }
+  const s = String(raw).trim();
+  let m = s.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/); // 2026-12-29, 2026-12-29T…
+  if (m) return validYmd(+m[1], +m[2], +m[3]);
+  m = s.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{2,4})/); // 29-12-2026, 29/12/26 (Indian day-first)
+  if (m) return validYmd(m[3].length === 2 ? 2000 + +m[3] : +m[3], +m[2], +m[1]);
+  m = s.match(/(\d{1,2})(?:st|nd|rd|th)?[\s-]+([A-Za-z]{3})[A-Za-z]*,?[\s-]+(\d{4})/); // 29 Dec 2026
+  if (m && MONTH_INDEX[m[2].toLowerCase()]) return validYmd(+m[3], MONTH_INDEX[m[2].toLowerCase()], +m[1]);
+  m = s.match(/([A-Za-z]{3})[A-Za-z]*\s+(\d{1,2}),?\s+(\d{4})/); // Dec 29, 2026
+  if (m && MONTH_INDEX[m[1].toLowerCase()]) return validYmd(+m[3], MONTH_INDEX[m[1].toLowerCase()], +m[2]);
+  return "";
+};
+const toAmount = (raw) => {
+  if (raw == null || raw === "") return "";
+  const n = Number(String(raw).replace(/[₹,\s]|rs\.?|inr/gi, ""));
+  return Number.isFinite(n) && n > 0 ? String(Math.round(n * 100) / 100) : "";
+};
+// Flattens nested objects to [lowercased key, value] pairs (first hit wins later).
+const flattenFields = (obj, out = [], depth = 0) => {
+  if (!obj || typeof obj !== "object" || depth > 3) return out;
+  const items = Array.isArray(obj) ? obj.slice(0, 1) : Object.entries(obj);
+  items.forEach((item) => {
+    if (Array.isArray(obj)) { flattenFields(item, out, depth + 1); return; }
+    const [k, v] = item;
+    if (v && typeof v === "object") flattenFields(v, out, depth + 1);
+    else out.push([String(k).toLowerCase().replace(/[^a-z]/g, ""), v]);
+  });
+  return out;
+};
+// First matching key whose value parses (e.g. skips a "time" field holding only 10:30).
+const pickField = (pairs, test, parse = (v) => String(v).trim()) => {
+  for (const [k, v] of pairs) {
+    if (!test(k) || v == null) continue;
+    const parsed = parse(v);
+    if (parsed) return parsed;
+  }
+  return "";
+};
+
+export const readBankTransferImage = async (file) => {
+  const url = `${PHYSICAL_GOLD_BASE_URL}/wallet/readBankTransferImage`;
+  const res = await uploadMultipart(url, file, "bank-transfer.jpg");
+  const pairs = flattenFields(res?.data ?? res);
+  return {
+    transactionAmount: pickField(pairs, (k) => /amount|amt/.test(k), toAmount),
+    transactionDate: pickField(pairs, (k) => /date|time/.test(k) && !/update|create/.test(k), toYmd),
+    utrNumber: pickField(
+      pairs,
+      (k) => /utr|rrn|upiref|referenceno|referencenumber|refno|refnumber|transactionid|txnid|transactionref/.test(k),
+      (v) => String(v).replace(/\s+/g, "").toUpperCase(),
+    ),
+  };
+};
+
 export const saveWalletUtrDetails = async (payload) => {
   validateUserId(payload?.userId);
   const response = ensureSession(
@@ -1889,8 +1963,13 @@ export const isCampaignTestUser = async () => {
   const userId = getUserId();
   if (!userId) return false;
   const key = String(userId);
-  if (testUserCache.userId === key && Date.now() - testUserCache.at < TEST_USER_TTL_MS) return testUserCache.value;
-  if (testUserCache.userId === key && testUserCache.inflight) return testUserCache.inflight;
+  if (
+    testUserCache.userId === key &&
+    Date.now() - testUserCache.at < TEST_USER_TTL_MS
+  )
+    return testUserCache.value;
+  if (testUserCache.userId === key && testUserCache.inflight)
+    return testUserCache.inflight;
   const inflight = getUserProfile(userId)
     .then((profile) => {
       const value = profile?.testUser === true;
@@ -1911,7 +1990,10 @@ export const isCampaignTestUser = async () => {
   return inflight;
 };
 
-const isTestCampaign = (c) => String(c?.campaignMode ?? "").trim().toUpperCase() === "TEST";
+const isTestCampaign = (c) =>
+  String(c?.campaignMode ?? "")
+    .trim()
+    .toUpperCase() === "TEST";
 
 export const fetchCampaigns = async (page = 0, size = 20, filter) => {
   const params = new URLSearchParams({
@@ -1925,17 +2007,27 @@ export const fetchCampaigns = async (page = 0, size = 20, filter) => {
   const response = await apiGet(
     `${PHYSICAL_GOLD_BASE_URL}/campaigns?${params.toString()}`,
   );
-  const data =
-    extractData(response) ?? { content: [], totalElements: 0, totalPages: 0 };
+  const data = extractData(response) ?? {
+    content: [],
+    totalElements: 0,
+    totalPages: 0,
+  };
   // Safety net while the server filter is optional: never show a TEST
   // campaign to a normal user, whatever the response contains.
-  if (!testUser && Array.isArray(data?.content) && data.content.some(isTestCampaign)) {
+  if (
+    !testUser &&
+    Array.isArray(data?.content) &&
+    data.content.some(isTestCampaign)
+  ) {
     const content = data.content.filter((c) => !isTestCampaign(c));
     const removed = data.content.length - content.length;
     return {
       ...data,
       content,
-      totalElements: Math.max(0, Number(data.totalElements ?? content.length) - removed),
+      totalElements: Math.max(
+        0,
+        Number(data.totalElements ?? content.length) - removed,
+      ),
     };
   }
   return data;

@@ -14,6 +14,7 @@ import {
   Linking,
   Pressable,
   Keyboard,
+  Platform,
 } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
 import * as ImagePicker from "expo-image-picker";
@@ -24,6 +25,7 @@ import {
   getWalletBalance,
   getWalletTransactions,
   uploadWalletDocument,
+  readBankTransferImage,
   saveWalletUtrDetails,
   fetchWalletUtrDetails,
 } from "../api/physicalGoldApi";
@@ -41,6 +43,8 @@ const BANK_DETAILS = [
 
 // Company UPI QR (ICICI eazypay, same account holder as the bank details).
 const UPI_QR = require("../../../assets/wallet-upi-qr.png");
+// "Pay with UPI app" button: hidden for now (scan the QR instead).
+const SHOW_UPI_APP_BUTTON = false;
 const UPI_ID = "MSOXYIDEASPARTNERSLLP.eazypay@icici";
 const UPI_PAYEE = "M/S.OXYIDEAS PARTNERS LLP";
 const UPI_URI =
@@ -141,37 +145,62 @@ const PgWalletScreen = ({ navigation }) => {
   const [historyOpen, setHistoryOpen] = useState(false);
   // Keyboard: hide the bottom tab bar while typing (it rides up on the keyboard
   // and eats the form's space) and scroll the focused field into view.
+  // The app is edge-to-edge on Android, so the window no longer shrinks for the
+  // keyboard: the scroll content gets the keyboard's height as bottom space,
+  // otherwise the lower fields and the Submit button can't scroll above it.
+  // (iOS handles this itself through automaticallyAdjustKeyboardInsets.)
   const [kbOpen, setKbOpen] = useState(false);
+  const [kbHeight, setKbHeight] = useState(0);
   const scrollRef = useRef(null);
   const contentRef = useRef(null);
+  const focusedRef = useRef(null);
+  const scrollToField = useCallback((ref) => {
+    const field = ref?.current;
+    const content = contentRef.current;
+    if (!field || !content || !field.measureLayout) return;
+    field.measureLayout(
+      content,
+      (x, y) => scrollRef.current?.scrollTo({ y: Math.max(0, y - 110), animated: true }),
+      () => {},
+    );
+  }, []);
   useEffect(() => {
-    const show = Keyboard.addListener("keyboardDidShow", () => setKbOpen(true));
-    const hide = Keyboard.addListener("keyboardDidHide", () => setKbOpen(false));
+    const show = Keyboard.addListener("keyboardDidShow", (e) => {
+      setKbOpen(true);
+      if (Platform.OS === "android") setKbHeight(e?.endCoordinates?.height || 0);
+      // Wait a frame for the extra space to lay out, then bring the field up.
+      setTimeout(() => scrollToField(focusedRef.current), 80);
+    });
+    const hide = Keyboard.addListener("keyboardDidHide", () => {
+      setKbOpen(false);
+      setKbHeight(0);
+    });
     return () => {
       show.remove();
       hide.remove();
     };
-  }, []);
+  }, [scrollToField]);
   const focusField = useCallback((ref) => {
-    setTimeout(() => {
-      const field = ref?.current;
-      const content = contentRef.current;
-      if (!field || !content || !field.measureLayout) return;
-      field.measureLayout(
-        content,
-        (x, y) => scrollRef.current?.scrollTo({ y: Math.max(0, y - 110), animated: true }),
-        () => {},
-      );
-    }, 250);
-  }, []);
-  const [payTab, setPayTab] = useState("upi"); // "upi" | "bank"
+    focusedRef.current = ref;
+    // Moving between fields with the keyboard already up fires no keyboard
+    // event, so scroll here too.
+    setTimeout(() => scrollToField(ref), 250);
+  }, [scrollToField]);
+  const [payTab, setPayTab] = useState("bank"); // "bank" | "upi" — bank transfer first
   const [upiNote, setUpiNote] = useState("");
   const [dateOpen, setDateOpen] = useState(false);
   const [form, setForm] = useState(EMPTY_FORM);
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState("");
   const [formSuccess, setFormSuccess] = useState("");
+  // Screenshot auto-fill: "reading" | "filled" | "partial" | "failed" | "" (idle).
+  const [scan, setScan] = useState("");
+  const scanIdRef = useRef(0);
 
+  const pendingCount = useMemo(
+    () => history.filter((e) => toneOf(statusOf(e)) === "wait").length,
+    [history],
+  );
   const historySummary = useMemo(() => {
     if (loading) return "Loading…";
     if (historyError) return "Couldn't load. Tap to retry.";
@@ -237,13 +266,48 @@ const PgWalletScreen = ({ navigation }) => {
     const res = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ["images"], quality: 0.85 });
     if (!res.canceled && res.assets?.[0]) {
       const asset = res.assets[0];
-      setField("file", {
+      const file = {
         uri: asset.uri,
         name: asset.fileName || "wallet-utr-proof.jpg",
         type: asset.mimeType || "image/jpeg",
-      });
+      };
+      setField("file", file);
       setFormError("");
+      setFormSuccess("");
+      autoFillFrom(file);
     }
+  };
+
+  // Reads amount, date and UTR from the screenshot and fills only the fields the
+  // customer has left empty. It never blocks the form: if reading fails, they
+  // just type the details as before. A newer screenshot cancels an older read.
+  const autoFillFrom = async (file) => {
+    const id = ++scanIdRef.current;
+    setScan("reading");
+    try {
+      const found = await readBankTransferImage(file);
+      if (id !== scanIdRef.current) return;
+      const today = toYmd(new Date());
+      const date = found.transactionDate && found.transactionDate <= today ? found.transactionDate : "";
+      const values = { transactionAmount: found.transactionAmount, transactionDate: date, utrNumber: found.utrNumber };
+      const got = Object.values(values).filter(Boolean).length;
+      setForm((prev) => {
+        const next = { ...prev };
+        Object.entries(values).forEach(([k, v]) => {
+          if (v && !String(prev[k] || "").trim()) next[k] = v;
+        });
+        return next;
+      });
+      setScan(got === 3 ? "filled" : got > 0 ? "partial" : "failed");
+    } catch {
+      if (id === scanIdRef.current) setScan("failed");
+    }
+  };
+
+  const removeFile = () => {
+    scanIdRef.current += 1;
+    setScan("");
+    setField("file", null);
   };
 
   // Same checks, order and payload as the website's "Submit for verification".
@@ -284,8 +348,13 @@ const PgWalletScreen = ({ navigation }) => {
         ...(form.comments.trim() ? { comments: form.comments.trim() } : {}),
       });
       setForm(EMPTY_FORM);
-      setFormSuccess("UTR details submitted successfully. Track its status in Bank transfer history.");
+      setScan("");
+      setFormSuccess("Submitted for verification. Track its status in Bank transfer history.");
+      Keyboard.dismiss();
+      // Show the new entry straight away: refresh, then open the history
+      // sheet, where it appears as Pending until it is verified.
       loadWallet();
+      setHistoryOpen(true);
     } catch (err) {
       setFormError(err?.message || "Unable to submit UTR details.");
     } finally {
@@ -298,7 +367,7 @@ const PgWalletScreen = ({ navigation }) => {
       <ScrollView
         ref={scrollRef}
         style={styles.root}
-        contentContainerStyle={styles.scroll}
+        contentContainerStyle={[styles.scroll, kbHeight > 0 && { paddingBottom: kbHeight + pgTheme.space.lg }]}
         keyboardShouldPersistTaps="handled"
         automaticallyAdjustKeyboardInsets
         showsVerticalScrollIndicator={false}
@@ -321,6 +390,21 @@ const PgWalletScreen = ({ navigation }) => {
                 {formatINR(balance)}
               </Text>
             )}
+            {/* Bank transfer history: a small link here instead of its own card. */}
+            <TouchableOpacity
+              style={styles.historyLink}
+              onPress={() => setHistoryOpen(true)}
+              activeOpacity={0.75}
+              hitSlop={8}
+              accessibilityRole="button"
+              accessibilityLabel={`Bank transfer history. ${historySummary}`}
+            >
+              <Ionicons name="receipt-outline" size={13} color={CHAMPAGNE} />
+              <Text style={styles.historyLinkText} numberOfLines={1}>
+                Transfer history{pendingCount ? ` · ${pendingCount} pending` : ""}
+              </Text>
+              <Ionicons name="chevron-forward" size={12} color={CHAMPAGNE} />
+            </TouchableOpacity>
           </View>
           <TouchableOpacity
             style={styles.howBtn}
@@ -331,37 +415,15 @@ const PgWalletScreen = ({ navigation }) => {
             <Ionicons name="help-circle-outline" size={15} color={CHAMPAGNE} />
             <Text style={styles.howBtnText}>How it works</Text>
           </TouchableOpacity>
-          <View style={styles.walletIcon}>
-            <Ionicons name="wallet-outline" size={18} color={CHAMPAGNE} />
-          </View>
         </LinearGradient>
-
-        {/* Bank transfer history: its own sheet, opened from here */}
-        <TouchableOpacity
-          style={styles.historyBtn}
-          onPress={() => setHistoryOpen(true)}
-          activeOpacity={0.8}
-          accessibilityRole="button"
-          accessibilityLabel="Bank transfer history"
-        >
-          <View style={styles.historyIcon}>
-            <Ionicons name="receipt-outline" size={17} color={pgTheme.colors.goldInk} />
-          </View>
-          <View style={styles.historyBtnCopy}>
-            <Text style={styles.historyBtnTitle}>Bank transfer history</Text>
-            <Text style={styles.historyBtnSub} numberOfLines={1}>{historySummary}</Text>
-          </View>
-          <Ionicons name="chevron-forward" size={18} color={pgTheme.colors.textMuted} />
-        </TouchableOpacity>
 
         {/* Pay to OxyGold: UPI QR or bank transfer */}
         <View style={styles.card}>
-          <Text accessibilityRole="header" style={styles.cardTitle}>Pay to OxyGold</Text>
-          <Text style={styles.cardSub}>Pay by UPI QR or bank transfer, then submit your UTR below.</Text>
+          <Text accessibilityRole="header" style={styles.cardTitle}>PAY TO OXYGOLD</Text>
           <View style={styles.segment} accessibilityRole="tablist">
             {[
-              { key: "upi", label: "UPI QR", icon: "qr-code-outline" },
               { key: "bank", label: "Bank transfer", icon: "business-outline" },
+              { key: "upi", label: "UPI QR", icon: "qr-code-outline" },
             ].map((t) => {
               const on = payTab === t.key;
               return (
@@ -389,6 +451,7 @@ const PgWalletScreen = ({ navigation }) => {
               <Text style={styles.upiId} selectable>
                 UPI ID: {UPI_ID}
               </Text>
+              {SHOW_UPI_APP_BUTTON ? (
               <TouchableOpacity
                 style={styles.upiBtn}
                 activeOpacity={0.85}
@@ -401,43 +464,99 @@ const PgWalletScreen = ({ navigation }) => {
                 <Ionicons name="phone-portrait-outline" size={16} color={pgTheme.colors.goldInk} />
                 <Text style={styles.upiBtnText}>Pay with UPI app</Text>
               </TouchableOpacity>
+              ) : null}
               <Text style={[styles.copyHint, styles.upiHint]}>
-                {upiNote || "Scan with any UPI app (GPay, PhonePe, Paytm, BHIM), enter the amount and pay. Keep the UTR / UPI reference number."}
+                {upiNote || "Scan with any UPI app and keep the UTR number."}
               </Text>
             </View>
           ) : (
             <>
+              {/* Account details as a simple list: label left, value right. */}
               <View style={styles.bankGrid}>
-                {BANK_DETAILS.map((row) => (
-                  <View key={row.label} style={styles.bankCell}>
+                {BANK_DETAILS.map((row, i) => (
+                  <View key={row.label} style={[styles.bankCell, i > 0 && styles.bankCellDivider]}>
                     <Text style={styles.bankLabel}>{row.label}</Text>
-                    <Text style={styles.bankValue} selectable>
+                    <Text style={styles.bankValue} selectable numberOfLines={2}>
                       {row.value}
                     </Text>
                   </View>
                 ))}
               </View>
-              <Text style={styles.copyHint}>NEFT, RTGS or IMPS. Long-press a detail to copy it.</Text>
+              <Text style={styles.copyHint}>NEFT · RTGS · IMPS  ·  Long-press to copy</Text>
             </>
           )}
         </View>
 
         {/* Add money */}
         <View style={[styles.card, styles.formCard]}>
-          <Text accessibilityRole="header" style={styles.cardTitle}>Add money by bank transfer</Text>
-          <Text style={styles.cardSub}>Upload your payment proof and submit the UTR number for verification.</Text>
+          <Text accessibilityRole="header" style={styles.cardTitle}>ADD MONEY BY BANK TRANSFER</Text>
+          <Text style={styles.cardSub}>After paying, submit the details for verification.</Text>
 
+          <Text style={styles.inputLabel}>Payment screenshot</Text>
+          {form.file ? (
+            <View style={styles.fileRow}>
+              <Image source={{ uri: form.file.uri }} style={styles.fileThumb} />
+              <Text style={styles.fileName} numberOfLines={1}>
+                {form.file.name}
+              </Text>
+              <TouchableOpacity onPress={pickDocument} hitSlop={8}>
+                <Text style={styles.fileAction}>Change</Text>
+              </TouchableOpacity>
+              <TouchableOpacity onPress={removeFile} hitSlop={8} accessibilityLabel="Remove document">
+                <Ionicons name="close-circle" size={20} color={pgTheme.colors.textMuted} />
+              </TouchableOpacity>
+            </View>
+          ) : (
+            <TouchableOpacity style={styles.fileRow} onPress={pickDocument} activeOpacity={0.8}>
+              <View style={styles.fileChip}>
+                <Text style={styles.fileChipText}>Choose file</Text>
+              </View>
+              <Text style={styles.placeholderText}>Upload to auto-fill the details</Text>
+            </TouchableOpacity>
+          )}
+          {scan ? (
+            <View style={styles.scanRow} accessibilityLiveRegion="polite">
+              {scan === "reading" ? (
+                <ActivityIndicator size="small" color={pgTheme.colors.goldInk} />
+              ) : (
+                <Ionicons
+                  name={scan === "failed" ? "information-circle-outline" : "checkmark-circle"}
+                  size={15}
+                  color={scan === "failed" ? pgTheme.colors.textMuted : pgTheme.colors.success}
+                />
+              )}
+              <Text style={[styles.scanText, scan !== "reading" && scan !== "failed" && { color: pgTheme.colors.success }]}>
+                {scan === "reading"
+                  ? "Reading details from screenshot…"
+                  : scan === "filled"
+                    ? "Details filled from screenshot. Please check them."
+                    : scan === "partial"
+                      ? "Some details filled. Please enter the rest."
+                      : "Couldn't read the details. Please enter them below."}
+              </Text>
+            </View>
+          ) : null}
+
+          {/* Amount and date share one row to keep the form short. */}
+          <View style={styles.pairRow}>
+          <View style={styles.pairCol}>
           <Text style={styles.inputLabel}>Transaction amount</Text>
-          <Field
-            onFocusField={focusField}
-            style={styles.input}
-            value={form.transactionAmount}
-            onChangeText={(v) => setField("transactionAmount", v.replace(/[^0-9.]/g, ""))}
-            keyboardType="decimal-pad"
-            placeholder="Enter amount"
-            placeholderTextColor={pgTheme.colors.textDisabled}
-          />
+          <View style={[styles.input, styles.amountWrap]}>
+            <Text style={styles.amountPrefix}>₹</Text>
+            <Field
+              onFocusField={focusField}
+              style={styles.amountInput}
+              value={form.transactionAmount}
+              onChangeText={(v) => setField("transactionAmount", v.replace(/[^0-9.]/g, ""))}
+              keyboardType="decimal-pad"
+              placeholder="0.00"
+              placeholderTextColor={pgTheme.colors.textDisabled}
+              accessibilityLabel="Transaction amount in rupees"
+            />
+          </View>
+          </View>
 
+          <View style={styles.pairCol}>
           <Text style={styles.inputLabel}>Transaction date</Text>
           <TouchableOpacity style={[styles.input, styles.dateInput]} onPress={() => setDateOpen(true)} activeOpacity={0.8}>
             <Text style={form.transactionDate ? styles.inputText : styles.placeholderText}>
@@ -445,6 +564,8 @@ const PgWalletScreen = ({ navigation }) => {
             </Text>
             <Ionicons name="calendar-outline" size={18} color={pgTheme.colors.textMuted} />
           </TouchableOpacity>
+          </View>
+          </View>
 
           <Text style={styles.inputLabel}>UTR number</Text>
           <Field
@@ -458,30 +579,6 @@ const PgWalletScreen = ({ navigation }) => {
             placeholderTextColor={pgTheme.colors.textDisabled}
           />
 
-          <Text style={styles.inputLabel}>Payment document</Text>
-          {form.file ? (
-            <View style={styles.fileRow}>
-              <Image source={{ uri: form.file.uri }} style={styles.fileThumb} />
-              <Text style={styles.fileName} numberOfLines={1}>
-                {form.file.name}
-              </Text>
-              <TouchableOpacity onPress={pickDocument} hitSlop={8}>
-                <Text style={styles.fileAction}>Change</Text>
-              </TouchableOpacity>
-              <TouchableOpacity onPress={() => setField("file", null)} hitSlop={8} accessibilityLabel="Remove document">
-                <Ionicons name="close-circle" size={20} color={pgTheme.colors.textMuted} />
-              </TouchableOpacity>
-            </View>
-          ) : (
-            <TouchableOpacity style={styles.fileRow} onPress={pickDocument} activeOpacity={0.8}>
-              <View style={styles.fileChip}>
-                <Text style={styles.fileChipText}>Choose file</Text>
-              </View>
-              <Text style={styles.placeholderText}>Receipt or screenshot</Text>
-            </TouchableOpacity>
-          )}
-
-
           {formError || formSuccess ? (
             <View style={[styles.notice, formError ? styles.noticeBad : styles.noticeOk]} accessibilityLiveRegion="polite">
               <Ionicons
@@ -492,6 +589,11 @@ const PgWalletScreen = ({ navigation }) => {
               <Text style={[styles.noticeText, { color: formError ? pgTheme.colors.danger : pgTheme.colors.success }]}>
                 {formError || formSuccess}
               </Text>
+              {formSuccess && !formError ? (
+                <TouchableOpacity onPress={() => setHistoryOpen(true)} hitSlop={8} accessibilityRole="button">
+                  <Text style={[styles.retry, { color: pgTheme.colors.success }]}>View</Text>
+                </TouchableOpacity>
+              ) : null}
             </View>
           ) : null}
 
@@ -751,21 +853,21 @@ function DatePickerModal({ visible, value, onClose, onPick }) {
 
 const c = pgTheme.colors;
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: c.bgSubtle },
-  scroll: { padding: pgTheme.space.lg, paddingBottom: pgTheme.space.xxl },
-  stack: { gap: pgTheme.space.md },
+  root: { flex: 1, backgroundColor: c.page },
+  scroll: { paddingHorizontal: pgTheme.space.lg, paddingTop: pgTheme.space.md, paddingBottom: pgTheme.space.xl },
+  stack: { gap: 10 },
 
   balanceCard: {
     flexDirection: "row",
     alignItems: "center",
     gap: 10,
-    borderRadius: 12,
+    borderRadius: 14,
     paddingHorizontal: 16,
-    paddingVertical: 13,
+    paddingVertical: 14,
   },
   balanceText: { flex: 1, minWidth: 0 },
   balanceLabel: { fontSize: 11, fontWeight: "600", color: CHAMPAGNE, letterSpacing: 1.4, opacity: 0.9 },
-  balanceValue: { marginTop: 2, fontSize: 22, fontWeight: "700", color: "#FFFFFF", letterSpacing: -0.3 },
+  balanceValue: { marginTop: 2, fontSize: 24, fontWeight: "700", color: "#FFFFFF", letterSpacing: -0.3, fontVariant: ["tabular-nums"] },
   balanceLoader: { alignSelf: "flex-start", marginTop: 8 },
   howBtn: {
     flexDirection: "row",
@@ -779,36 +881,8 @@ const styles = StyleSheet.create({
     paddingVertical: 7,
   },
   howBtnText: { fontSize: 12, fontWeight: "600", color: CHAMPAGNE },
-  walletIcon: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: "rgba(255,255,255,0.12)",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  historyBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-    backgroundColor: c.bg,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: c.border,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-  },
-  historyIcon: {
-    width: 34,
-    height: 34,
-    borderRadius: 10,
-    backgroundColor: c.pillBg,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  historyBtnCopy: { flex: 1, minWidth: 0 },
-  historyBtnTitle: { fontSize: 14, fontWeight: "600", color: c.text },
-  historyBtnSub: { marginTop: 2, fontSize: 12, color: c.textMuted },
+  historyLink: { flexDirection: "row", alignItems: "center", alignSelf: "flex-start", gap: 4, marginTop: 6 },
+  historyLinkText: { fontSize: 12, fontWeight: "600", color: CHAMPAGNE },
   sheetOverlay: { flex: 1, justifyContent: "flex-end", backgroundColor: c.overlay },
   sheetBackdrop: { ...StyleSheet.absoluteFillObject },
   sheet: {
@@ -833,26 +907,36 @@ const styles = StyleSheet.create({
   sheetTitle: { flex: 1, fontSize: 16, fontWeight: "600", color: c.text },
   sheetBody: { padding: 16 },
 
-  card: { backgroundColor: c.bg, borderRadius: 12, borderWidth: 1, borderColor: c.border, padding: 16 },
+  // Borderless white cards with the soft shadow used across the app.
+  card: { backgroundColor: c.bg, borderRadius: 12, padding: 14, ...pgTheme.shadow.card },
   formCard: {},
-  cardTitle: { ...pgTheme.type.cardTitle },
-  cardSub: { marginTop: 4, fontSize: 13, lineHeight: 18, color: c.textMuted },
-  segment: { flexDirection: "row", gap: 6, marginTop: 12, padding: 3, borderRadius: 10, backgroundColor: c.bgSubtle },
+  // Card headings in capitals, slightly tracked.
+  cardTitle: { fontSize: 12.5, fontWeight: "700", letterSpacing: 1, color: c.textSecondary },
+  cardSub: { marginTop: 3, fontSize: 12.5, lineHeight: 17, color: c.textMuted },
+  // Underline tabs (like Active / Winners on Home), not boxed buttons.
+  segment: {
+    flexDirection: "row",
+    marginTop: 8,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: c.border,
+  },
   segmentBtn: {
     flex: 1,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
     gap: 6,
-    paddingVertical: 8,
-    borderRadius: 8,
+    paddingVertical: 9,
+    borderBottomWidth: 2,
+    borderBottomColor: "transparent",
+    marginBottom: -StyleSheet.hairlineWidth,
   },
-  segmentOn: { backgroundColor: c.bg, borderWidth: StyleSheet.hairlineWidth, borderColor: c.primaryBorder },
+  segmentOn: { borderBottomColor: c.goldInk },
   segmentText: { fontSize: 13, fontWeight: "600", color: c.textMuted },
   segmentTextOn: { color: c.goldInk, fontWeight: "600" },
-  upiWrap: { alignItems: "center", marginTop: 14 },
-  qrFrame: { padding: 8, borderRadius: 12, borderWidth: 1, borderColor: c.border, backgroundColor: c.bg },
-  qr: { width: 210, height: 210 },
+  upiWrap: { alignItems: "center", marginTop: 12 },
+  qrFrame: { padding: 6, borderRadius: 12, borderWidth: 1, borderColor: c.border, backgroundColor: c.bg },
+  qr: { width: 176, height: 176 },
   upiPayee: { marginTop: 10, fontSize: 14, fontWeight: "600", color: c.text, textAlign: "center" },
   upiId: { marginTop: 3, fontSize: 12, color: c.textSecondary, textAlign: "center" },
   upiBtn: {
@@ -869,25 +953,40 @@ const styles = StyleSheet.create({
   },
   upiHint: { textAlign: "center", lineHeight: 16 },
   upiBtnText: { fontSize: 13, fontWeight: "600", color: c.goldInk },
-  bankGrid: { flexDirection: "row", flexWrap: "wrap", marginTop: 12, rowGap: 12 },
-  bankCell: { width: "50%", paddingRight: 8 },
-  bankLabel: { fontSize: 12, color: c.textMuted },
-  bankValue: { marginTop: 3, fontSize: 13, fontWeight: "600", color: c.text },
+  // Account details sit on a warm ivory panel so they stand out from the card.
+  bankGrid: {
+    marginTop: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 0,
+    borderRadius: 10,
+    backgroundColor: c.ivory,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: c.ivoryBorder,
+  },
+  bankCell: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12, paddingVertical: 9 },
+  bankCellDivider: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: c.ivoryBorder },
+  bankLabel: { fontSize: 13, color: c.textMuted },
+  bankValue: { flexShrink: 1, fontSize: 13, fontWeight: "600", color: c.text, textAlign: "right", fontVariant: ["tabular-nums"] },
   copyHint: { marginTop: 12, fontSize: 12, color: c.textMuted },
 
-  inputLabel: { marginTop: 14, marginBottom: 6, fontSize: 12, fontWeight: "600", color: c.textSecondary },
+  inputLabel: { marginTop: 10, marginBottom: 5, fontSize: 12, fontWeight: "600", color: c.textSecondary },
   input: {
     borderWidth: 1,
     borderColor: c.border,
     backgroundColor: c.bg,
     borderRadius: 10,
-    minHeight: pgTheme.layout.buttonHeight,
+    minHeight: 44,
     paddingHorizontal: 12,
-    paddingVertical: 10,
+    paddingVertical: 8,
     fontSize: 14,
     color: c.text,
   },
+  pairRow: { flexDirection: "row", gap: 10 },
+  pairCol: { flex: 1, minWidth: 0 },
   dateInput: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  amountWrap: { flexDirection: "row", alignItems: "center", gap: 6, paddingVertical: 0 },
+  amountPrefix: { fontSize: 16, fontWeight: "600", color: c.textSecondary },
+  amountInput: { flex: 1, minHeight: 42, fontSize: 16, fontWeight: "500", color: c.text, paddingVertical: 0 },
   inputText: { fontSize: 14, color: c.text },
   placeholderText: { fontSize: 14, color: c.textDisabled, flexShrink: 1 },
   fileRow: {
@@ -898,7 +997,7 @@ const styles = StyleSheet.create({
     borderColor: c.border,
     backgroundColor: c.bg,
     borderRadius: 10,
-    minHeight: pgTheme.layout.buttonHeight,
+    minHeight: 44,
     paddingHorizontal: 10,
     paddingVertical: 8,
   },
@@ -907,6 +1006,8 @@ const styles = StyleSheet.create({
   fileThumb: { width: 36, height: 36, borderRadius: 6, backgroundColor: c.bgSubtle },
   fileName: { flex: 1, fontSize: 13, color: c.text },
   fileAction: { fontSize: 12, fontWeight: "600", color: c.goldInk },
+  scanRow: { flexDirection: "row", alignItems: "center", gap: 6, marginTop: 7 },
+  scanText: { flex: 1, fontSize: 12, lineHeight: 16, color: c.textMuted },
 
   notice: {
     flexDirection: "row",
@@ -924,7 +1025,7 @@ const styles = StyleSheet.create({
   retry: { fontSize: 12, fontWeight: "600", color: c.danger, textDecorationLine: "underline" },
 
   submitBtn: {
-    marginTop: 16,
+    marginTop: 14,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
@@ -985,7 +1086,7 @@ const styles = StyleSheet.create({
   historyComment: { flexShrink: 1, fontSize: 12, color: c.textSecondary },
   slipLink: { fontSize: 12, fontWeight: "600", color: c.goldInk },
 
-  txCard: { backgroundColor: c.bg, borderWidth: 1, borderColor: c.border, borderRadius: 12, paddingHorizontal: 14 },
+  txCard: { backgroundColor: c.bg, borderRadius: 12, paddingHorizontal: 14, ...pgTheme.shadow.card },
   txRow: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 12 },
   txDivider: { borderBottomWidth: 1, borderBottomColor: c.divider },
   txIcon: { width: 34, height: 34, borderRadius: 10, alignItems: "center", justifyContent: "center" },

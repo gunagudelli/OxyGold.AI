@@ -3,11 +3,13 @@ import { ActivityIndicator, StyleSheet, Text, TouchableOpacity, View } from "rea
 import { Ionicons } from "@expo/vector-icons";
 import ProductImage from "../ProductImage";
 import { UI } from "./campaignUi";
+import { colors as pgColors } from "../../theme";
 import { PressableScale } from "./motion";
 
-// One eligible product row: photo, name, specs, stock, price and the Buy & Enter action.
+// One eligible product row: photo, name, specs, stock, price and the Buy action (buying enters the draw).
 // Buy rules match the website: purchase open, purchasable, campaign-eligible and in stock.
-function EligibleProductCard({ item, imageUri, isOpen, busy, anyBusy, onOpen, onBuy, divider = false }) {
+// hideAction: no Buy button (entries closed, e.g. the Awaiting tab).
+function EligibleProductCard({ item, imageUri, isOpen, busy, anyBusy, onOpen, onBuy, divider = false, hideAction = false }) {
   const stockKnown = item.stockQuantity != null;
   const inStock = stockKnown ? Number(item.stockQuantity) > 0 : Boolean(item.purchasable);
   const available = Boolean(item.purchasable) && item.campaignEligible !== false && inStock;
@@ -19,7 +21,7 @@ function EligibleProductCard({ item, imageUri, isOpen, busy, anyBusy, onOpen, on
     item.weightGrams != null ? `${item.weightGrams}g` : null,
   ].filter(Boolean);
   const stockText = !inStock ? "Out of stock" : stockKnown ? `${item.stockQuantity} in stock` : "In stock";
-  const buttonLabel = !inStock ? "Sold Out" : !available ? "Unavailable" : !isOpen ? "Closed" : "Buy & Enter";
+  const buttonLabel = !inStock ? "Sold Out" : !available ? "Unavailable" : !isOpen ? "Closed" : "Buy";
 
   return (
     <TouchableOpacity style={[styles.card, divider && styles.divider]} activeOpacity={0.85} onPress={() => onOpen(item)}>
@@ -34,17 +36,20 @@ function EligibleProductCard({ item, imageUri, isOpen, busy, anyBusy, onOpen, on
 
       <View style={styles.info}>
         <Text style={styles.name} numberOfLines={2}>{item.productName || item.name}</Text>
-        {specs.length > 0 && <Text style={styles.specs} numberOfLines={1}>{specs.join("  ·  ")}</Text>}
+        <View style={styles.metaRow}>
+          {specs.length > 0 && <Text style={styles.specs} numberOfLines={1}>{specs.join(" · ")}</Text>}
+          <View style={styles.stockRow}>
+            <View style={[styles.stockDot, { backgroundColor: inStock ? UI.live : UI.danger }]} />
+            <Text style={styles.stock} numberOfLines={1}>{stockText}</Text>
+          </View>
+        </View>
         <View style={styles.footer}>
           <View style={{ flexShrink: 1 }}>
             {Number.isFinite(priceNum) && priceNum > 0 ? (
               <Text style={styles.price}>₹{priceNum.toLocaleString("en-IN", Number.isInteger(priceNum) ? { maximumFractionDigits: 0 } : { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</Text>
             ) : null}
-            <View style={styles.stockRow}>
-              <View style={[styles.stockDot, { backgroundColor: inStock ? UI.live : UI.danger }]} />
-              <Text style={styles.stock}>{stockText}</Text>
-            </View>
           </View>
+          {hideAction ? null : (
           <PressableScale
             style={[styles.btn, !canBuy && styles.btnDisabled]}
             disabled={!canBuy || anyBusy}
@@ -58,11 +63,12 @@ function EligibleProductCard({ item, imageUri, isOpen, busy, anyBusy, onOpen, on
               <ActivityIndicator size="small" color="#FFFFFF" />
             ) : (
               <>
-                {canBuy && <Ionicons name="bag-add-outline" size={13} color="#FFFFFF" />}
+                {canBuy && <Ionicons name="bag-add-outline" size={12} color="#FFFFFF" />}
                 <Text style={[styles.btnText, !canBuy && styles.btnTextDisabled]}>{buttonLabel}</Text>
               </>
             )}
           </PressableScale>
+          )}
         </View>
       </View>
     </TouchableOpacity>
@@ -70,49 +76,50 @@ function EligibleProductCard({ item, imageUri, isOpen, busy, anyBusy, onOpen, on
 }
 
 const styles = StyleSheet.create({
-  card: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 12 },
+  card: { flexDirection: "row", alignItems: "center", gap: 11, paddingVertical: 9 },
   divider: { borderTopWidth: 1, borderTopColor: UI.line },
   thumb: {
-    width: 76,
-    height: 76,
-    borderRadius: 12,
+    width: 60,
+    height: 60,
+    borderRadius: 10,
     backgroundColor: UI.soft,
     alignItems: "center",
     justifyContent: "center",
   },
-  thumbImg: { width: 66, height: 66 },
+  thumbImg: { width: 52, height: 52 },
   eligible: {
     position: "absolute",
-    top: 4,
-    right: 4,
-    width: 16,
-    height: 16,
-    borderRadius: 8,
+    top: 3,
+    right: 3,
+    width: 14,
+    height: 14,
+    borderRadius: 7,
     backgroundColor: UI.live,
     alignItems: "center",
     justifyContent: "center",
   },
-  info: { flex: 1, minWidth: 0, gap: 4 },
-  name: { fontSize: 14, fontWeight: "600", color: UI.ink, lineHeight: 19 },
-  specs: { fontSize: 12, color: UI.muted },
-  footer: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10, marginTop: 4 },
-  price: { fontSize: 16, fontWeight: "700", color: UI.ink },
-  stockRow: { flexDirection: "row", alignItems: "center", gap: 4, marginTop: 1 },
+  info: { flex: 1, minWidth: 0, gap: 2 },
+  name: { fontSize: 13.5, fontWeight: "600", color: UI.ink, lineHeight: 18 },
+  metaRow: { flexDirection: "row", alignItems: "center", gap: 8 },
+  specs: { flexShrink: 1, fontSize: 11.5, color: UI.muted },
+  footer: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10, marginTop: 3 },
+  price: { fontSize: 15, fontWeight: "700", color: pgColors.checkoutCta, fontVariant: ["tabular-nums"] }, // same maroon as Home product prices
+  stockRow: { flexDirection: "row", alignItems: "center", gap: 4 },
   stockDot: { width: 6, height: 6, borderRadius: 3 },
   stock: { fontSize: 11, color: UI.muted },
   btn: {
-    minWidth: 112,
-    height: 36,
-    paddingHorizontal: 14,
-    borderRadius: 10,
+    minWidth: 84,
+    height: 32,
+    paddingHorizontal: 12,
+    borderRadius: 9,
     flexDirection: "row",
-    gap: 6,
+    gap: 5,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: UI.green,
+    backgroundColor: UI.buy, // maroon, same as Buy Now across the app
   },
   btnDisabled: { backgroundColor: UI.soft },
-  btnText: { fontSize: 13, fontWeight: "600", color: "#FFFFFF" },
+  btnText: { fontSize: 12.5, fontWeight: "600", color: "#FFFFFF" },
   btnTextDisabled: { color: UI.muted },
 });
 

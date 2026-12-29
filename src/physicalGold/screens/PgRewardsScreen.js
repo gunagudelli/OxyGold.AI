@@ -106,6 +106,7 @@ export default function PgRewardsScreen({ navigation, route }) {
   // Each entry's scheduled draw time comes from its campaign's schedule
   // (my-entries only carries the draw date). One cached detail read per campaign.
   const [schedules, setSchedules] = useState({}); // campaignId → luckyDrawSchedule
+  const [stages, setStages] = useState({}); // campaignId → customerStage (same cached detail read)
   const entryCampaignIds = useMemo(
     () => [...new Set(entries.items.map((e) => e?.campaignId).filter((id) => id != null).map(String))],
     [entries.items],
@@ -116,6 +117,8 @@ export default function PgRewardsScreen({ navigation, route }) {
       loadCampaignDetail(cid).then((d) => {
         const rows = d?.luckyDrawSchedule;
         if (alive && Array.isArray(rows)) setSchedules((s) => (s[cid] === rows ? s : { ...s, [cid]: rows }));
+        const stage = d?.customerStage;
+        if (alive && stage) setStages((s) => (s[cid] === stage ? s : { ...s, [cid]: stage }));
       }).catch(() => {});
     });
     return () => { alive = false; };
@@ -283,6 +286,7 @@ export default function PgRewardsScreen({ navigation, route }) {
                     <EntryCard
                       entry={item}
                       drawAt={entryDrawTime(item, schedules[String(item.campaignId)])}
+                      campaignActive={stages[String(item.campaignId)] === "ACTIVE"}
                       onViewDraw={viewDraw}
                       onViewPrize={() => selectTab("prizes")}
                     />

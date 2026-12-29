@@ -70,12 +70,13 @@ function CampaignListCard({ campaign: c, now, onOpen }) {
       accessibilityRole="button"
       accessibilityLabel={`${name}, ${pres.label}. ${ACTION[stage]}`}
     >
-      <View style={styles.top}>
-        <View style={styles.thumb}>
-          {banner
-            ? <ProductImage uri={banner} style={styles.thumbImg} />
-            : <Ionicons name="gift-outline" size={22} color={UI.gold} />}
-        </View>
+      {/* Banner full width on top (whole artwork, never cropped), text below. */}
+      <View style={styles.banner}>
+        {banner
+          ? <ProductImage uri={banner} style={styles.bannerImg} />
+          : <Ionicons name="gift-outline" size={30} color={UI.gold} />}
+      </View>
+      <View style={styles.body}>
         <View style={styles.info}>
           <View style={styles.statusRow}>
             <View style={[styles.dot, { backgroundColor: tc.fg }]} />
@@ -85,14 +86,14 @@ function CampaignListCard({ campaign: c, now, onOpen }) {
           <Text style={styles.name} numberOfLines={2}>{name}</Text>
           {desc ? <Text style={styles.desc} numberOfLines={1}>{desc}</Text> : null}
         </View>
-      </View>
 
-      <View style={styles.foot}>
-        <Ionicons name={STAGE_ICON[stage]} size={13} color={active ? UI.live : UI.muted} />
-        <Text style={[styles.when, active && styles.whenActive]} numberOfLines={1}>{stageLine(stage, c, now)}</Text>
-        <View style={[styles.action, active && styles.actionPrimary]}>
-          <Text style={[styles.actionText, active && styles.actionTextPrimary]}>{ACTION[stage]}</Text>
-          <Ionicons name="chevron-forward" size={13} color={active ? "#FFFFFF" : UI.brown} />
+        <View style={styles.foot}>
+          <Ionicons name={STAGE_ICON[stage]} size={13} color={active ? UI.live : UI.muted} />
+          <Text style={[styles.when, active && styles.whenActive]} numberOfLines={1}>{stageLine(stage, c, now)}</Text>
+          <View style={[styles.action, active && styles.actionPrimary]}>
+            <Text style={[styles.actionText, active && styles.actionTextPrimary]}>{ACTION[stage]}</Text>
+            <Ionicons name="chevron-forward" size={13} color={active ? "#FFFFFF" : UI.brown} />
+          </View>
         </View>
       </View>
     </PressableScale>
@@ -101,30 +102,28 @@ function CampaignListCard({ campaign: c, now, onOpen }) {
 
 const styles = StyleSheet.create({
   card: {
-    padding: 12,
-    gap: 10,
-    borderRadius: 12,
+    borderRadius: 14,
     borderWidth: 1,
     borderColor: UI.line,
     backgroundColor: "#FFFFFF",
-  },
-  top: { flexDirection: "row", gap: 12, alignItems: "center" },
-  thumb: {
-    width: 96,
-    height: 54,
-    borderRadius: 8,
     overflow: "hidden",
+  },
+  // Campaign banners are 2:1 (e.g. 1600×800); "contain" keeps any other shape whole.
+  banner: {
+    width: "100%",
+    aspectRatio: 2,
     backgroundColor: UI.soft,
     alignItems: "center",
     justifyContent: "center",
   },
-  thumbImg: { width: 96, height: 54 },
-  info: { flex: 1, minWidth: 0, gap: 2 },
+  bannerImg: { ...StyleSheet.absoluteFillObject, width: "100%", height: "100%" },
+  body: { padding: 12, gap: 10 },
+  info: { minWidth: 0, gap: 2 },
   statusRow: { flexDirection: "row", alignItems: "center", gap: 5 },
   dot: { width: 6, height: 6, borderRadius: 3 },
   status: { fontSize: 11, fontWeight: "600", flexShrink: 0 },
   type: { fontSize: 11, color: UI.muted, flexShrink: 1 },
-  name: { fontSize: 14, fontWeight: "600", lineHeight: 19, color: UI.ink },
+  name: { fontSize: 15, fontWeight: "600", lineHeight: 20, color: UI.ink },
   desc: { fontSize: 12, color: UI.muted },
   foot: {
     flexDirection: "row",

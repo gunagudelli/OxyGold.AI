@@ -14,6 +14,7 @@ import {
   toneColors,
 } from "./campaignUi";
 import { PressableScale, ProgressFill } from "./motion";
+import { colors as pgColors } from "../../theme";
 
 const grams = (v) => {
   const n = Number(v);
@@ -163,7 +164,8 @@ Minimum qualifying purchase: ${total}g` : ""}
 }
 
 const styles = StyleSheet.create({
-  card: { ...CARD, gap: 12, padding: 16 },
+  // "Your entry": soft green card (same green as the Lucky Draw section on Checkout).
+  card: { ...CARD, gap: 12, padding: 16, backgroundColor: pgColors.luckyGreenBg, borderWidth: 1, borderColor: pgColors.luckyGreenBorder },
   head: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 2 },
   // Same heading and status style as every other section on the page.
   titleBlock: TEXT.title,

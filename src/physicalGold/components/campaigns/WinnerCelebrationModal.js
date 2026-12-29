@@ -9,16 +9,20 @@ import { getUserProfile } from "../../api/physicalGoldApi";
 import { usePrizePhoto } from "./prizePhoto";
 import { selectUserId } from "../../../store/authSlice";
 import GrandPrizeRibbon from "./GrandPrizeRibbon";
-import { Confetti, Fireworks, fireworksDuration, useReduceMotion } from "./luckyFx";
+import { Confetti, useReduceMotion } from "./luckyFx";
+import { GoldBursts, GoldDust, LightRays, Shockwave, StageGlow, goldBurstsDuration } from "./winnerFx";
 import SoundToggle from "./SoundToggle";
 import { playLuckySound, preloadLuckySounds, stopLuckySounds } from "./luckySound";
 import useAppActive from "../../hooks/useAppActive";
 
 // Winner announcement after the wheel stops (and from the results list).
-// Announcement: full-screen rocket fireworks on a dark stage first, then the
-// card rises in: 3D golden trophy, the winner's name, rank · entry in gold,
-// and the actual prize photo (GRAND PRIZE ribbon for rank 1). Dark emerald
-// with champagne-gold accents. It cannot be closed (and does not auto-close)
+// Announcement: golden firework bursts on a dark stage with a warm light pool
+// first, then the card rises in (gold-framed) with a golden shockwave, turning
+// light rays, more golden bursts around it, floating gold sparkles and gold
+// confetti; the winner's name scales in with a sweep of light. The card itself
+// is unchanged: 3D golden trophy, the winner's name, rank · entry in gold, and
+// the actual prize photo (GRAND PRIZE ribbon for rank 1). Dark emerald with
+// champagne-gold accents. Burst sounds only — no rocket-launch sound. It cannot be closed (and does not auto-close)
 // until the celebration has played. All data is the published result (`info`
 // from winnerInfo() in LiveDrawModal); nothing is computed here.
 
@@ -26,11 +30,76 @@ const EMERALD = ["#0B3B29", "#072A1D", "#041A12"];
 const CHAMPAGNE = "#F1DDA4";
 const CHAMPAGNE_SOFT = "rgba(241, 221, 164, 0.62)";
 const IVORY = "#FFF8E7";
-const CONFETTI = ["#F3DFA2", "#E2B84F", "#C9962B", "#FFE9A8", "#D4AF37", "#E8EAED"];
-const OPENING_BURSTS = 6; // rockets before the card
-const REVEAL_MS = fireworksDuration(OPENING_BURSTS) - 700; // card rises as the last rockets burst
-const ENCORE_BURSTS = 4; // a second, lighter show behind the card
-const SETTLE_MS = fireworksDuration(ENCORE_BURSTS) + 600; // celebration done → close / auto-close allowed
+const CONFETTI = ["#F3DFA2", "#E2B84F", "#C9962B", "#FFE9A8", "#D4AF37", "#FFF6DA"];
+const OPENING_BURSTS = 7; // golden bursts before the card
+const OPENING_SPACING = 360;
+const REVEAL_MS = goldBurstsDuration(OPENING_BURSTS, OPENING_SPACING) - 900; // card rises as the last bursts open
+const ENCORE_BURSTS = 8; // golden bursts around the card once the name is shown
+const ENCORE_SPACING = 480;
+const SETTLE_MS = goldBurstsDuration(ENCORE_BURSTS, ENCORE_SPACING) + 300; // celebration done → close / auto-close allowed
+const FRAME = ["#FFF1C1", "#D9A637", "#8A6418", "#E8C15A", "#FFF1C1"]; // gold frame around the card
+
+// The winner's name: scales in just after the card, with a golden glow and a
+// soft sweep of light across it (twice). Text stays fully readable.
+function NameReveal({ start, reduced, children }) {
+  const v = useRef(new Animated.Value(reduced ? 1 : 0)).current;
+  const sweep = useRef(new Animated.Value(0)).current;
+  const [w, setW] = useState(0);
+  useEffect(() => {
+    if (reduced || !start) return undefined;
+    const a = Animated.parallel([
+      Animated.sequence([
+        Animated.delay(320),
+        Animated.spring(v, { toValue: 1, friction: 6, tension: 70, useNativeDriver: true }),
+      ]),
+      Animated.sequence([
+        Animated.delay(700),
+        Animated.timing(sweep, { toValue: 1, duration: 1100, easing: Easing.inOut(Easing.quad), useNativeDriver: true }),
+        Animated.timing(sweep, { toValue: 0, duration: 0, useNativeDriver: true }),
+        Animated.delay(1400),
+        Animated.timing(sweep, { toValue: 1, duration: 1100, easing: Easing.inOut(Easing.quad), useNativeDriver: true }),
+      ]),
+    ]);
+    a.start();
+    return () => a.stop();
+  }, [reduced, start, v, sweep]);
+  const band = Math.max(60, w * 0.35);
+  return (
+    <Animated.View
+      onLayout={(e) => setW(e.nativeEvent.layout.width)}
+      style={{
+        alignSelf: "stretch",
+        opacity: v.interpolate({ inputRange: [0, 0.3, 1], outputRange: [0, 1, 1] }),
+        transform: [{ scale: v.interpolate({ inputRange: [0, 1], outputRange: [0.6, 1] }) }],
+      }}
+    >
+      {children}
+      {!reduced && w > 0 ? (
+        <View pointerEvents="none" style={styles.sweepClip}>
+          <Animated.View
+            style={{
+              position: "absolute",
+              top: 0,
+              bottom: 0,
+              width: band,
+              transform: [
+                { translateX: sweep.interpolate({ inputRange: [0, 1], outputRange: [-band * 1.5, w + band * 0.5] }) },
+                { skewX: "-20deg" },
+              ],
+            }}
+          >
+            <LinearGradient
+              colors={["rgba(255,241,193,0)", "rgba(255,241,193,0.32)", "rgba(255,241,193,0)"]}
+              start={{ x: 0, y: 0.5 }}
+              end={{ x: 1, y: 0.5 }}
+              style={StyleSheet.absoluteFill}
+            />
+          </Animated.View>
+        </View>
+      ) : null}
+    </Animated.View>
+  );
+}
 
 // When the signed-in customer is the winner, show their own full name from
 // their profile (their own data, on their own phone). Other winners keep the
@@ -339,13 +408,18 @@ export default function WinnerCelebrationModal({
 
   return (
     <Modal visible={visible} transparent animationType="fade" statusBarTranslucent onRequestClose={settled ? onClose : () => {}}>
-      <View style={[styles.stage, show && !revealed && styles.stageDark]}>
-        {show ? <Fireworks bursts={OPENING_BURSTS} sound big={1.7} /> : null}
-        {show && revealed ? <Fireworks bursts={ENCORE_BURSTS} sound big={1.3} /> : null}
-        {show && revealed ? <Confetti colors={CONFETTI} count={26} waves={2} scale={0.85} /> : null}
+      <View style={styles.stage}>
+        <StageGlow width={width} height={height} centerY={height / 2} strength={revealed ? 1 : 0.6} />
+        {revealed && celebrate ? <LightRays size={Math.max(width, height) * 1.25} centerY={height / 2} /> : null}
+        {show && celebrate ? <GoldDust count={revealed ? 34 : 18} /> : null}
+        {show ? <GoldBursts bursts={OPENING_BURSTS} spacing={OPENING_SPACING} sound scale={1.5} /> : null}
+        {show && revealed ? <Shockwave centerY={height / 2} size={Math.min(width * 0.6, 240)} start /> : null}
+        {show && revealed ? <GoldBursts bursts={ENCORE_BURSTS} spacing={ENCORE_SPACING} startDelay={150} sound zone="frame" scale={1.1} /> : null}
+        {show && revealed ? <Confetti colors={CONFETTI} count={30} waves={2} scale={0.8} delay={250} /> : null}
 
         {revealed ? (
-          <Animated.View style={{ width: cardWidth, opacity: pop, transform: [{ translateY }, { scale }] }}>
+          <Animated.View style={[styles.cardGlow, { width: cardWidth, opacity: pop, transform: [{ translateY }, { scale }] }]}>
+            <LinearGradient colors={FRAME} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.frame}>
             <LinearGradient colors={EMERALD} start={{ x: 0.2, y: 0 }} end={{ x: 0.8, y: 1 }} style={[styles.card, compact && styles.cardCompact]}>
               {celebrate ? (
                 <SoundToggle color={CHAMPAGNE} background="rgba(241,221,164,0.10)" size={30} style={styles.sound} />
@@ -359,9 +433,11 @@ export default function WinnerCelebrationModal({
               <TrophyEntrance reduced={!show} size={trophySize} start={revealed} />
 
               <Text style={styles.kicker}>{isCurrentUserWinner ? "YOU WON" : "LUCKY DRAW WINNER"}</Text>
-              <Text accessibilityRole="header" style={[styles.name, compact && styles.nameCompact]} numberOfLines={2} adjustsFontSizeToFit minimumFontScale={0.75}>
-                {name}
-              </Text>
+              <NameReveal start={revealed} reduced={!show}>
+                <Text accessibilityRole="header" style={[styles.name, compact && styles.nameCompact]} numberOfLines={2} adjustsFontSizeToFit minimumFontScale={0.75}>
+                  {name}
+                </Text>
+              </NameReveal>
               <Text style={styles.rankLine}>
                 <Text style={styles.rank}>Rank #{info.rank}</Text>
                 <Text style={styles.dot}>{"   ·   "}</Text>
@@ -410,6 +486,7 @@ export default function WinnerCelebrationModal({
               ) : null}
               {autoClosing ? <Text style={styles.autoClose}>Closes in {left}s</Text> : null}
             </LinearGradient>
+            </LinearGradient>
           </Animated.View>
         ) : null}
       </View>
@@ -418,13 +495,22 @@ export default function WinnerCelebrationModal({
 }
 
 const styles = StyleSheet.create({
-  stage: { flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: "rgba(2, 12, 8, 0.78)" },
-  stageDark: { backgroundColor: "rgba(1, 8, 5, 0.9)" },
+  stage: { flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: "#030806" },
+  // Gold frame + warm glow around the card.
+  cardGlow: {
+    borderRadius: 26,
+    backgroundColor: "#0B3B29", // needed for the Android glow (elevation)
+    shadowColor: "#F2CF6B",
+    shadowOpacity: 0.55,
+    shadowRadius: 24,
+    shadowOffset: { width: 0, height: 0 },
+    elevation: 18,
+  },
+  frame: { borderRadius: 26, padding: 1.6 },
+  sweepClip: { ...StyleSheet.absoluteFillObject, overflow: "hidden" },
   card: {
     alignItems: "center",
-    borderRadius: 24,
-    borderWidth: 1,
-    borderColor: "rgba(241, 221, 164, 0.42)",
+    borderRadius: 24.5,
     paddingTop: 14,
     paddingBottom: 18,
     paddingHorizontal: 22,
@@ -458,6 +544,9 @@ const styles = StyleSheet.create({
     color: IVORY,
     textAlign: "center",
     letterSpacing: 0.4,
+    textShadowColor: "rgba(242, 207, 107, 0.55)",
+    textShadowRadius: 14,
+    textShadowOffset: { width: 0, height: 0 },
   },
   nameCompact: { fontSize: 24, lineHeight: 30 },
   rankLine: { marginTop: 6, fontSize: 13.5, fontWeight: "600", color: CHAMPAGNE_SOFT, textAlign: "center" },

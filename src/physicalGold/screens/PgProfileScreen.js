@@ -1,5 +1,5 @@
 import * as pgTheme from "../theme";
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
 import {
   View,
   Text,
@@ -167,13 +167,16 @@ const PgProfileScreen = ({ navigation, route }) => {
     fetchProfileData();
   }, [userId]);
 
+  // Full-screen loader only on the first load for this account; reloading
+  // after Save refreshes the details in place.
+  const loadedForRef = useRef(null);
   const fetchProfileData = async () => {
     if (!userId) {
       setLoading(false);
       return;
     }
     try {
-      setLoading(true);
+      if (loadedForRef.current !== userId) setLoading(true);
 
 
       const data = await apiGet(`${PHYSICAL_GOLD_BASE_URL}/auth/getUserBasedOnUserId`, {
@@ -209,17 +212,18 @@ const PgProfileScreen = ({ navigation, route }) => {
       setFormData(formFields);
       setPanVerified(Boolean(profileData.panVerified));
 
-      // Required: first name, last name, gender, WhatsApp number and email
-      // (mobile is the login number). PAN is optional. WhatsApp is read from
+      // Required: first name, last name, gender, WhatsApp number, email and
+      // PAN (mobile is the login number). WhatsApp is read from
       // what the server has saved, not the pre-filled form value.
       const hasFirstName = !!formFields.firstName;
       const hasLastName = !!formFields.lastName;
       const hasEmail = !!formFields.email;
       const hasGender = !!formFields.gender;
       const hasWhatsapp = !!(profileData.whatsappNumber || profileData.whatsAppNumber);
+      const hasPan = !!formFields.panNumber;
 
       // Show message if any required field is missing
-      if (!hasFirstName || !hasLastName || !hasEmail || !hasGender || !hasWhatsapp) {
+      if (!hasFirstName || !hasLastName || !hasEmail || !hasGender || !hasWhatsapp || !hasPan) {
         setTimeout(() => {
           if (!navigation.isFocused()) return;
           Alert.alert(
@@ -300,6 +304,7 @@ const PgProfileScreen = ({ navigation, route }) => {
       }
       // For other errors, silently handle and show empty profile
     } finally {
+      loadedForRef.current = userId;
       setLoading(false);
     }
   };
@@ -381,11 +386,15 @@ const PgProfileScreen = ({ navigation, route }) => {
       Alert.alert("Gender Required", "Please select your gender");
       return;
     }
-    // PAN is optional and saved as-is (no verification) — only its format is
-    // checked when one is entered.
+    // PAN is required; its format is checked here (verifying it stays a
+    // separate, optional step).
     const panRegex = /^[A-Z]{5}[0-9]{4}[A-Z]{1}$/;
     const panNumber = (formData.panNumber || "").trim().toUpperCase();
-    if (panNumber && !panRegex.test(panNumber)) {
+    if (!panNumber) {
+      Alert.alert("PAN Number Required", "Please enter your PAN number");
+      return;
+    }
+    if (!panRegex.test(panNumber)) {
       Alert.alert("Invalid PAN", "Enter a valid PAN number, e.g. ABCDE1234F");
       return;
     }
@@ -665,7 +674,9 @@ const PgProfileScreen = ({ navigation, route }) => {
             {
               key: "addresses",
               value: String(addressesCount),
-              label: addressesCount === 1 ? "Address" : "Addresses",
+              // No saved address yet: invite to add one instead of showing "0".
+              addCta: addressesCount === 0,
+              label: addressesCount === 1 || addressesCount === 0 ? "Address" : "Addresses",
               a11y: addressesCount > 0 ? `Saved addresses, ${addressesCount}` : "Add a delivery address",
               onPress: () => navigation.navigate("PgAddress", { userId }),
             },
@@ -677,7 +688,14 @@ const PgProfileScreen = ({ navigation, route }) => {
               onPress={stat.onPress}
               activeOpacity={0.7}
             >
-              <Text style={styles.statValue} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}>{stat.value}</Text>
+              {stat.addCta ? (
+                <View style={styles.statAddRow}>
+                  <Ionicons name="add-circle-outline" size={18} color={pgTheme.colors.goldDeep} />
+                  <Text style={styles.statAddText}>Add</Text>
+                </View>
+              ) : (
+                <Text style={styles.statValue} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}>{stat.value}</Text>
+              )}
               <View style={styles.statLabelRow}>
                 <Text style={styles.statLabel} numberOfLines={1}>{stat.label}</Text>
                 <Ionicons name="chevron-forward" size={12} color={T.faint} />
@@ -778,7 +796,8 @@ const PgProfileScreen = ({ navigation, route }) => {
             autoCorrect={false}
           />
           <InfoRow
-            label="PAN Number (Optional)"
+            label="PAN Number"
+            required
             last
             editing={editing}
             value={formData.panNumber}
@@ -1096,6 +1115,8 @@ const styles = StyleSheet.create({
   statDivider: { borderLeftWidth: StyleSheet.hairlineWidth, borderLeftColor: pgTheme.colors.divider },
   statValue: { fontSize: 18, fontWeight: "700", color: T.ink, fontVariant: ["tabular-nums"], letterSpacing: -0.2 },
   statLabelRow: { flexDirection: "row", alignItems: "center", gap: 2 },
+  statAddRow: { flexDirection: "row", alignItems: "center", gap: 4, minHeight: 24 },
+  statAddText: { fontSize: 16, fontWeight: "600", color: pgTheme.colors.goldDeep },
   statLabel: { fontSize: pgTheme.type.small.fontSize, fontWeight: "500", color: T.subtle },
 
   // ── Section — no extra card, lives inside the shared panel ──

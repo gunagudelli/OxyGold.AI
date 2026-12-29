@@ -80,7 +80,7 @@ export const Confetti = memo(function Confetti({ count = 36, waves = 2, colors =
 
 // Rocket fireworks: rockets launch from both bottom corners, climb with a
 // glowing trail and burst (flash + two rings of sparks) in gold, silver,
-// emerald, blue or mixed colours, with launch and burst sounds in step.
+// emerald, blue or mixed colours, with the burst sound in step (no launch sound).
 // Plays once (about 3.5s), native driver only; nothing is drawn with Reduce
 // motion on, and it stops when the app goes to the background.
 const FW_PALETTES = [
@@ -107,7 +107,7 @@ const Firework = memo(function Firework({ x0, y0, x, peakY, delay, palette, radi
     ]);
     a.start();
     const timers = sound
-      ? [setTimeout(() => playLuckySound("launch"), delay), setTimeout(() => playLuckySound("boom"), delay + RISE_MS)]
+      ? [setTimeout(() => playLuckySound("boom"), delay + RISE_MS)] // no rocket-launch whistle (felt childish); burst only
       : [];
     return () => {
       a.stop();

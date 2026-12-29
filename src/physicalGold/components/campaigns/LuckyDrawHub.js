@@ -6,7 +6,7 @@ import { fetchLuckyDrawResults, fetchMyParticipation, fetchMyPrizes, fetchPublic
 import * as pgTheme from "../../theme";
 import CampaignSpotlightCard, { CampaignSpotlightCarousel } from "../CampaignSpotlightCard";
 import { HUB_TABS } from "../../hooks/useHomeCampaigns";
-import { WATCH_BACK_MS, WATCH_LEAD_MS, isDrawFinal, publishedWinners, recentlyPublished, sameId, watchDelay, watchSignature } from "./campaignUi";
+import { WATCH_BACK_MS, WATCH_LEAD_MS, isDrawFinal, publishedWinners, recentlyPublished, sameId, watchDelay, watchSignature, winnerDisplayName } from "./campaignUi";
 import LiveDrawModal from "./LiveDrawModal";
 import { useReduceMotion } from "./luckyFx";
 import { claimCelebration, claimLiveReveal, joinedDraw, markCelebrated } from "./campaignEntry";
@@ -51,13 +51,13 @@ const WinnerStrip = memo(function WinnerStrip({ winners, active, onPress }) {
       style={styles.strip}
       onPress={onPress}
       accessibilityRole="button"
-      accessibilityLabel={`Winner rank ${flip.rank}: ${flip.maskedWinnerName}`}
+      accessibilityLabel={`Winner rank ${flip.rank}: ${winnerDisplayName(flip).name}`}
     >
       <View style={styles.rankBadge}>
         <Text style={styles.rankText}>#{flip.rank}</Text>
       </View>
       <Text style={styles.stripText} numberOfLines={1}>
-        <Text style={styles.stripStrong}>{flip.maskedWinnerName}</Text>
+        <Text style={styles.stripStrong}>{winnerDisplayName(flip).name}</Text>
         {flip.rewardProductName ? ` won ${flip.rewardProductName}` : " won"}
       </Text>
       <Ionicons name="chevron-forward" size={15} color={MUTED} />
@@ -462,7 +462,7 @@ function LuckyDrawHub({ groups, counts, active, autoOpen = active, userId, onOpe
 
       <Animated.View style={[styles.body, { opacity: fade }]}>
       {list.length > 1 ? (
-        <CampaignSpotlightCarousel key={tab} campaigns={list} onOpen={openCard} onPageChange={setPage} paused={modal.open} style={styles.carousel} />
+        <CampaignSpotlightCarousel key={tab} campaigns={list} onOpen={openCard} onPageChange={setPage} paused={modal.open || !active} style={styles.carousel} />
       ) : (
         <CampaignSpotlightCard campaign={current} onPress={openCurrent} style={styles.single} />
       )}

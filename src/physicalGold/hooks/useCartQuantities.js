@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { Alert } from "react-native";
 import { useDispatch } from "react-redux";
 import { setCartCount } from "../../store/cartSlice";
@@ -48,11 +48,15 @@ export default function useCartQuantities(userId) {
 
   const clearCart = useCallback(() => setCartQtyMap({}), []);
 
+  // Latest cart read through a ref, so changeCartQty keeps one identity (cards
+  // passed it don't all re-render whenever the cart changes).
+  const cartQtyMapRef = useRef(cartQtyMap);
+  cartQtyMapRef.current = cartQtyMap;
   const changeCartQty = useCallback(
     async (productId, variantId, delta) => {
       if (!userId || !variantId) return;
       const vid = String(variantId);
-      const entry = cartQtyMap[vid];
+      const entry = cartQtyMapRef.current[vid];
       setCartBusyVariant(vid);
       try {
         if (delta > 0) {
@@ -85,7 +89,7 @@ export default function useCartQuantities(userId) {
         setCartBusyVariant(null);
       }
     },
-    [userId, cartQtyMap, refreshCart],
+    [userId, refreshCart],
   );
 
   const cartVariantIds = useMemo(() => new Set(Object.keys(cartQtyMap)), [cartQtyMap]);

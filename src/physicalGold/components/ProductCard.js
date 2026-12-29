@@ -19,6 +19,9 @@ import CardAddControl from "./CardAddControl";
 // after a filter change or on another screen — shows its photo immediately
 // instead of flashing a placeholder first.
 const imageUriCache = new Map();
+// Default variant id per product (fetched ones), so the memo check below knows
+// which cart entry belongs to a card.
+const variantIdCache = new Map();
 
 function ProductCard({
   product,
@@ -84,6 +87,7 @@ function ProductCard({
             data?.listVariantResponse ||
             data?.variants ||
             (Array.isArray(data) ? data : []);
+          if (variants[0]?.id != null) variantIdCache.set(String(productId), String(variants[0].id));
           if (active) setVariantResult({ productId, variant: variants[0] });
         })
         .catch(() => {});
@@ -180,4 +184,28 @@ function ProductCard({
   );
 }
 
-export default memo(ProductCard);
+// Every card gets the whole cart (cartQtyMap / cartVariantIds / qtyBusyVariant),
+// so a change to one item would re-render every card. Re-render only when
+// something that affects THIS card changed: its own cart entry, its busy state,
+// or any other prop. (Unknown variant yet → compare the cart props as before.)
+const CART_PROPS = new Set(["cartQtyMap", "cartVariantIds", "qtyBusyVariant"]);
+function sameCard(prev, next) {
+  for (const key in next) {
+    if (!CART_PROPS.has(key) && prev[key] !== next[key]) return false;
+  }
+  for (const key in prev) {
+    if (!(key in next)) return false;
+  }
+  const embedded = next.product?.variants?.[0]?.id;
+  const vid = embedded != null ? String(embedded) : variantIdCache.get(String(next.product?.id));
+  if (vid == null) {
+    return prev.cartQtyMap === next.cartQtyMap
+      && prev.cartVariantIds === next.cartVariantIds
+      && prev.qtyBusyVariant === next.qtyBusyVariant;
+  }
+  return Boolean(prev.cartVariantIds?.has(vid)) === Boolean(next.cartVariantIds?.has(vid))
+    && (prev.cartQtyMap?.[vid]?.qty || 1) === (next.cartQtyMap?.[vid]?.qty || 1)
+    && (prev.qtyBusyVariant === vid) === (next.qtyBusyVariant === vid);
+}
+
+export default memo(ProductCard, sameCard);

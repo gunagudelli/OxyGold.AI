@@ -416,7 +416,7 @@ export default function PgInvoiceDetailsScreen(props) {
 const styles = StyleSheet.create({
   // Soft warm cream page (not the neutral grey), so the white cards sit in the
   // app's cream / gold palette.
-  root: { flex: 1, backgroundColor: "#F8F2E7" },
+  root: { flex: 1, backgroundColor: colors.page },
   scroll: { padding: space.lg, paddingBottom: space.xl },
   document: { ...premiumSurface, padding: space.lg },
   headerRow: { flexDirection: "row", alignItems: "flex-start", gap: space.sm, marginBottom: space.sm },

@@ -37,7 +37,7 @@ export const colors = {
   // Surfaces
   bg: "#FFFFFF",
   background: "#FFFFFF",
-  page: "#F6F6F4", // light neutral grey page behind white cards (Home, Checkout)
+  page: "#FBF7F0", // light warm cream page behind white cards, app-wide (matches Order Details)
   bgSubtle: "#F7F6F3",
   footerBg: "#FFFFFF",
   divider: "#EDEBE6",
@@ -50,6 +50,10 @@ export const colors = {
   successDark: "#15803D",
   successTint: "#ECF6EE",
   successBorder: "#C5DFC9",
+  // Lucky draw panels (Checkout lucky draw, "Your entry"): a clearly green tint
+  // that still reads as green on the cream page.
+  luckyGreenBg: "#DDF0E2",
+  luckyGreenBorder: "#9FCFAE",
   onDarkSuccess: "#A8E4B1",
   danger: "#AF3028",
   wishlist: "#A33D32",

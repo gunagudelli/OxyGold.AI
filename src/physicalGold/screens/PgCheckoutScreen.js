@@ -54,6 +54,7 @@ import { ProgressFill } from "../components/campaigns/motion";
 import { resolveImageUrl } from "../utils/resolveImageUrl";
 import CouponsSheet from "../components/CouponsSheet";
 import BillDetailsCard from "../components/BillDetailsCard";
+import PaymentFeeNotice from "../components/PaymentFeeNotice";
 import { PICKUP_CENTRE } from "../utils/pickupCentre";
 import { ONLINE_FEE_PERCENT, onlinePaymentFee } from "../utils/onlinePaymentFee";
 import { makingChargesPercent } from "../utils/makingCharges";
@@ -78,7 +79,6 @@ async function loadAllEligible(campaignId) {
 // ─── Design Tokens (mirrors PgCartScreen exactly) ────────────────────────────
 // Same delivery notice as the website checkout (fixed text there too).
 const DELIVERY_ETA = "10–14 days";
-const DELIVERY_PARTNER = "Sequel";
 
 const C = {
   bg: pgTheme.colors.bg,
@@ -170,6 +170,10 @@ const PgCheckoutScreen = ({ navigation, route }) => {
   const { cartTotal: routeCartTotal, cartItems: routeCartItems, cartHandling: routeCartHandling, campaignId: routeCampaignId } = route?.params || {};
 
   const [loading, setLoading] = useState(true);
+  // Full-screen loader only on the first load; returning to Checkout (e.g. from
+  // Manage address) refreshes in place. Place Order waits for that refresh.
+  const loadedOnceRef = useRef(false);
+  const [refreshingData, setRefreshingData] = useState(false);
   const [checkoutLoading, setCheckoutLoading] = useState(false);
   // Synchronous guard: two quick taps on "Place Order" can open two confirm
   // dialogs before checkoutLoading re-renders the button as disabled, and
@@ -424,7 +428,8 @@ const PgCheckoutScreen = ({ navigation, route }) => {
       setLoading(false);
       return;
     }
-    setLoading(true);
+    if (loadedOnceRef.current) setRefreshingData(true);
+    else setLoading(true);
     try {
       const [profileRes, addrRes, cartRes, walletRes, utrRes] = await Promise.allSettled([
         getUserProfile(userId),
@@ -534,7 +539,11 @@ const PgCheckoutScreen = ({ navigation, route }) => {
     } catch (err) {
       logger.error("[Checkout] loadCheckoutData error:", err.message);
     } finally {
-      if (isActive()) setLoading(false);
+      if (isActive()) {
+        loadedOnceRef.current = true;
+        setLoading(false);
+      }
+      setRefreshingData(false);
     }
   };
 
@@ -836,19 +845,17 @@ const PgCheckoutScreen = ({ navigation, route }) => {
     const qualified = drawProgress?.eligibilityStatus === "QUALIFIED";
     const meetsMin = p && p.remaining === 0;
     return (
-      <View style={[styles.campaignCard, blocked && styles.campaignCardBlocked]}>
+      // Plain section on the page (no boxed card): icon + draw name, one line of
+      // status and the progress bar.
+      <View style={styles.campaignCard}>
         <View style={styles.campaignHead}>
-          <View style={[styles.campaignIcon, blocked && styles.campaignIconBlocked]}>
-            <Ionicons name={blocked ? "alert" : "ticket"} size={16} color={blocked ? C.warn : "#FFFFFF"} />
-          </View>
-          <View style={{ flex: 1 }}>
-            <Text style={styles.campaignEyebrow}>LUCKY DRAW CHECKOUT</Text>
-            <Text style={styles.campaignName} numberOfLines={2}>
-              {campaignDetail?.campaignName || campaignDetail?.name || "Campaign order"}
-            </Text>
-          </View>
+          <Ionicons name={blocked ? "alert-circle" : "ticket-outline"} size={16} color={blocked ? C.warn : C.navy} />
+          <Text style={styles.campaignName} numberOfLines={1}>
+            <Text style={styles.campaignEyebrow}>Lucky draw · </Text>
+            {campaignDetail?.campaignName || campaignDetail?.name || "Campaign order"}
+          </Text>
         </View>
-        <Text style={styles.campaignText}>{message}</Text>
+        <Text style={[styles.campaignText, blocked && { color: C.warn }]}>{message}</Text>
 
         {p && !blocked ? (
           <View style={{ gap: 6 }}>
@@ -868,23 +875,12 @@ const PgCheckoutScreen = ({ navigation, route }) => {
         ) : null}
 
         {campaignAnalysis?.ineligibleItems?.length ? (
-          <View style={styles.campaignIneligible}>
-            <Text style={styles.campaignIneligibleTitle}>
-              Delivered with this order · not counted for the draw
-            </Text>
-            {campaignAnalysis.ineligibleItems.map((item, i) => (
-              <View key={String(item?.cartId ?? item?.productVariantId ?? i)} style={styles.campaignIneligibleRow}>
-                <Text style={styles.campaignIneligibleName} numberOfLines={1}>{getCheckoutItemName(item)}</Text>
-              </View>
-            ))}
-          </View>
+          <Text style={styles.campaignIneligibleName}>
+            Not counted for the draw (delivered with this order):{" "}
+            {campaignAnalysis.ineligibleItems.map((item) => getCheckoutItemName(item)).join(", ")}
+          </Text>
         ) : null}
 
-        <View style={styles.campaignFooter}>
-          <TouchableOpacity accessibilityRole="button" onPress={exitCampaignCheckout} hitSlop={8}>
-            <Text style={styles.campaignExit}>Continue as Standard Order</Text>
-          </TouchableOpacity>
-        </View>
       </View>
     );
   }
@@ -1082,13 +1078,17 @@ const PgCheckoutScreen = ({ navigation, route }) => {
             <View
               style={styles.deliveryStrip}
               accessible
-              accessibilityLabel={`Delivery in ${DELIVERY_ETA} by our partner ${DELIVERY_PARTNER}, fully insured from pickup to your door`}
+              accessibilityLabel={`Your order, in safe hands. Delivered with care by our trusted delivery partner. Our trusted partner: Sequel. Delivery in ${DELIVERY_ETA}`}
             >
               <Ionicons name="shield-checkmark-outline" size={18} color={pgTheme.colors.success} />
               <View style={styles.deliveryStripRule} />
               <View style={styles.infoCopy}>
-                <Text style={styles.deliveryStripStrong}>{DELIVERY_ETA} · {DELIVERY_PARTNER}</Text>
-                <Text style={styles.deliveryStripText}>Fully insured from pickup to your door</Text>
+                <Text style={styles.deliveryStripStrong}>Your order, in safe hands</Text>
+                <Text style={styles.deliveryStripText}>Delivered with care by our trusted delivery partner</Text>
+                <Text style={styles.deliveryStripPartner}>
+                  Our trusted partner: <Text style={styles.deliveryStripPartnerName}>Sequel</Text>
+                </Text>
+                <Text style={styles.deliveryStripEta}>Delivery in {DELIVERY_ETA}</Text>
               </View>
             </View>
           </View>
@@ -1238,6 +1238,12 @@ const PgCheckoutScreen = ({ navigation, route }) => {
               setPaymentMode={setPaymentMode}
               walletBalance={walletBalance}
             />
+            {/* Online selected: the same "Save 2% with OxyGold Wallet" tip as the Cart. */}
+            <PaymentFeeNotice
+              paymentMode={effectiveMode}
+              onLoadWallet={() => navigation.navigate("PgWallet")}
+              style={styles.feeNotice}
+            />
           </View>
         </ScrollView>
 
@@ -1252,7 +1258,7 @@ const PgCheckoutScreen = ({ navigation, route }) => {
           couponDiscount={couponDiscount}
           showMethods={false}
           checkoutLoading={checkoutLoading}
-          disabled={checkoutLoading || (!pickup && !selectedAddressId) || !profileComplete || Object.values(cartUpdating).some(Boolean)}
+          disabled={checkoutLoading || refreshingData || (!pickup && !selectedAddressId) || !profileComplete || Object.values(cartUpdating).some(Boolean)}
           onPay={handlePay}
         />
       </View>
@@ -1330,33 +1336,37 @@ const PgCheckoutScreen = ({ navigation, route }) => {
 
 // ─── Styles ───────────────────────────────────────────────────────────────────
 const styles = StyleSheet.create({
+  // Fee tip inside the white Payment method card: soft green tint, no second shadow.
+  feeNotice: {
+    marginTop: pgTheme.space.md,
+    backgroundColor: pgTheme.colors.successTint,
+    borderWidth: 1,
+    borderColor: pgTheme.colors.successBorder,
+    shadowOpacity: 0,
+    elevation: 0,
+  },
+  // Soft green card (lucky draw = reward), set apart from the white sections;
+  // dark text keeps it readable.
   campaignCard: {
     marginHorizontal: pgTheme.layout.gutter,
     marginBottom: pgTheme.space.md,
-    padding: 14,
-    gap: 10,
-    borderRadius: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    gap: 6,
+    backgroundColor: pgTheme.colors.luckyGreenBg,
     borderWidth: 1,
-    borderColor: pgTheme.colors.ivoryBorder,
-    backgroundColor: pgTheme.colors.ivory,
+    borderColor: pgTheme.colors.luckyGreenBorder,
+    borderRadius: pgTheme.radius.lg,
   },
-  campaignCardBlocked: { borderColor: C.warn, backgroundColor: C.warnBg },
-  campaignHead: { flexDirection: "row", alignItems: "center", gap: 10 },
-  campaignIcon: { width: 32, height: 32, borderRadius: 16, backgroundColor: pgTheme.colors.brandGold, alignItems: "center", justifyContent: "center" },
-  campaignIconBlocked: { backgroundColor: pgTheme.colors.bg },
-  campaignEyebrow: { fontSize: 11, fontWeight: "600", letterSpacing: 0.8, color: pgTheme.colors.goldInk },
-  campaignName: { fontSize: 14, fontWeight: "600", color: C.navy },
+  campaignHead: { flexDirection: "row", alignItems: "center", gap: 6 },
+  campaignEyebrow: { fontWeight: "700", color: C.navy },
+  campaignName: { flex: 1, fontSize: 14, fontWeight: "500", color: C.navy },
   campaignText: { fontSize: 12, lineHeight: 17, color: C.navyMid },
   campaignProgressRow: { flexDirection: "row", justifyContent: "space-between", gap: 8 },
   campaignProgressLabel: { flex: 1, fontSize: 11, fontWeight: "600", color: pgTheme.colors.goldInk },
   campaignProgressValue: { fontSize: 11, fontWeight: "600", color: C.navyMid },
-  campaignTrack: { height: 6, borderRadius: 3, backgroundColor: pgTheme.colors.pillBg, overflow: "hidden" },
-  campaignIneligible: { gap: 6, paddingTop: 10, borderTopWidth: 1, borderTopColor: pgTheme.colors.ivoryBorder },
-  campaignIneligibleTitle: { fontSize: 11, fontWeight: "600", color: C.navyMid },
-  campaignIneligibleRow: { flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 2 },
-  campaignIneligibleName: { flex: 1, fontSize: 12, color: C.navyLight },
-  campaignFooter: { flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: 6, paddingTop: 10, borderTopWidth: 1, borderTopColor: pgTheme.colors.ivoryBorder },
-  campaignExit: { fontSize: 12, fontWeight: "600", color: pgTheme.colors.goldInk, textDecorationLine: "underline" },
+  campaignTrack: { height: 5, borderRadius: 3, backgroundColor: pgTheme.colors.pillBg, overflow: "hidden" },
+  campaignIneligibleName: { fontSize: 12, lineHeight: 17, color: C.navyLight },
   root: { flex: 1, backgroundColor: PAGE_BG },
   scrollContent: { paddingTop: pgTheme.space.lg, paddingBottom: pgTheme.space.lg },
 
@@ -1443,7 +1453,7 @@ const styles = StyleSheet.create({
   checkoutPriceCol: { flexShrink: 1, alignItems: "flex-end" },
   checkoutOfferRow: { flexDirection: "row", flexWrap: "wrap", justifyContent: "flex-end", alignItems: "center", gap: 5, marginTop: 2 },
   checkoutOfferStrike: { fontSize: pgTheme.type.caption.fontSize, fontWeight: "500", color: pgTheme.colors.textMuted, textDecorationLine: "line-through" },
-  checkoutProductPrice: { textAlign: "right", fontSize: pgTheme.type.title.fontSize, fontWeight: "700", fontVariant: ["tabular-nums"], color: C.navy },
+  checkoutProductPrice: { textAlign: "right", fontSize: pgTheme.type.title.fontSize, fontWeight: "700", fontVariant: ["tabular-nums"], color: pgTheme.colors.checkoutCta },
 
   emptyAddressBox: {
     flexDirection: "row",
@@ -1528,7 +1538,10 @@ const styles = StyleSheet.create({
   deliveryStripRule: { width: StyleSheet.hairlineWidth, alignSelf: "stretch", backgroundColor: pgTheme.colors.border },
   infoCopy: { flex: 1, minWidth: 0, gap: 1 },
   deliveryStripStrong: { fontSize: 13, fontWeight: "600", color: pgTheme.colors.checkoutCta },
-  deliveryStripText: { fontSize: 12, color: pgTheme.colors.textMuted },
+  deliveryStripText: { fontSize: 12, lineHeight: 16, color: pgTheme.colors.textMuted },
+  deliveryStripPartner: { marginTop: 3, fontSize: 12, color: pgTheme.colors.text },
+  deliveryStripPartnerName: { fontWeight: "700", color: pgTheme.colors.checkoutCta },
+  deliveryStripEta: { marginTop: 2, fontSize: 11.5, fontWeight: "600", color: pgTheme.colors.success },
   locMissing: { flexDirection: "row", alignItems: "center", gap: 4, marginTop: 4, alignSelf: "flex-start" },
   locMissingText: { fontSize: 12, color: pgTheme.colors.warning },
   locMissingLink: { fontWeight: "600", color: pgTheme.colors.goldInk, textDecorationLine: "underline" },

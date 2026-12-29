@@ -118,7 +118,9 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
+  // Home cards: slightly shorter buttons (38dp; hitSlop keeps the target 46dp).
   homeButton: {
+    height: 38,
     borderRadius: 10,
     borderWidth: 1,
     paddingHorizontal: 2,
@@ -158,7 +160,7 @@ const styles = StyleSheet.create({
   },
   stepBtn: { width: 44, height: H, alignItems: "center", justifyContent: "center" },
   stepBtnCompact: { width: 30 },
-  homeStepBtn: { flex: 1, width: "auto" },
+  homeStepBtn: { flex: 1, width: "auto", height: 36 },
   qtyBox: { flex: 1, alignItems: "center" },
   homeQtyBox: { minWidth: 15 },
   qty: { fontSize: 14, fontWeight: "600", color: colors.addToCart },

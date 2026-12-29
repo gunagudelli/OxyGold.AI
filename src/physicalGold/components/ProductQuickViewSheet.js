@@ -254,7 +254,7 @@ const s = StyleSheet.create({
   name: { marginTop: 14, fontSize: pgTheme.type.heading.fontSize, fontWeight: "500", color: C.navy },
   purity: { marginTop: 3, fontSize: pgTheme.type.body.fontSize, color: pgTheme.colors.cardMuted },
   priceRow: { flexDirection: "row", alignItems: "baseline", gap: pgTheme.space.sm, marginTop: 10 },
-  price: { fontSize: pgTheme.type.priceLarge.fontSize, fontWeight: "700", color: C.navy },
+  price: { fontSize: pgTheme.type.priceLarge.fontSize, fontWeight: "700", color: pgTheme.colors.checkoutCta },
   mrp: { fontSize: pgTheme.type.label.fontSize, color: C.grey, textDecorationLine: "line-through" },
   sectionLabel: { marginTop: pgTheme.space.lg, marginBottom: pgTheme.space.sm, fontSize: pgTheme.type.body.fontSize, fontWeight: "600", color: C.navy },
   chips: { flexDirection: "row", flexWrap: "wrap", gap: pgTheme.space.sm },

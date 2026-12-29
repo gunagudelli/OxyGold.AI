@@ -78,11 +78,17 @@ function EntryThumb({ banner }) {
 // Tapping the row opens the draw; the copy icon shares the entry code (system
 // sheet offers "Copy" — unchanged). Prize details live in My Prizes.
 // drawAt: the draw's scheduled time from the campaign schedule (see entryDrawTime).
-export const EntryCard = memo(function EntryCard({ entry: e, drawAt, onViewDraw, onViewPrize }) {
+// campaignActive: the entry's campaign is still ACTIVE (daily draws continue), so
+// an entry "awaiting results" is really waiting for its upcoming draw — shown as
+// "Waiting for draw" so it isn't confused with the Awaiting tab. Display only.
+export const EntryCard = memo(function EntryCard({ entry: e, drawAt, campaignActive = false, onViewDraw, onViewPrize }) {
   const drawTime = formatDrawTime(drawAt);
   const won = e.winningRank != null;
   const status = e.participationResult || e.drawStatus;
-  const badge = status ? statusBadge(status) : null;
+  const rawBadge = status ? statusBadge(status) : null;
+  const badge = rawBadge && campaignActive && !won && rawBadge.label === "Awaiting results"
+    ? { ...rawBadge, label: "Waiting for draw" }
+    : rawBadge;
   const tone = won ? toneColors("won") : badge ? toneColors(badge.tone) : { fg: UI.muted, bg: UI.soft };
   const prizeName = e.publishedReward ? rewardName(e.publishedReward) : null;
   const share = useCallback(() => {

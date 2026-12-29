@@ -4,11 +4,13 @@ import {
   Alert,
   BackHandler,
   FlatList,
+  Image,
   RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
   TouchableOpacity,
+  useWindowDimensions,
   View,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
@@ -26,6 +28,7 @@ import {
   fetchLuckyDrawResults,
   fetchPublicParticipants,
   fetchMyPrizes,
+  fetchMyEntries,
   addToCart,
   getCart,
 } from "../api/physicalGoldApi";
@@ -72,6 +75,7 @@ import {
   selectedDrawStage,
   serverOffsetFrom,
   sortCampaignsForDisplay,
+  statusBadge,
   toneColors,
   BRAND,
 } from "../components/campaigns/campaignUi";
@@ -113,6 +117,19 @@ const TAB_ITEMS = CAMPAIGN_FILTERS.map((f) => ({
   key: f.value,
   label: f.value === "awaiting_results" ? "Awaiting" : f.label,
 }));
+
+// Empty Active tab: the same "Campaign Coming Soon" artwork as Home (1200×675),
+// shown whole at the list width.
+const COMING_SOON_BANNER = require("../../../assets/campaign-coming-soon.jpg");
+function ComingSoonBanner() {
+  const { width } = useWindowDimensions();
+  const w = width - pgTheme.space.lg * 2;
+  return (
+    <View style={styles.comingSoonCard} accessible accessibilityRole="image" accessibilityLabel="Lucky Draw campaign coming soon">
+      <Image source={COMING_SOON_BANNER} style={{ width: w, height: Math.round((w * 675) / 1200) }} resizeMode="cover" />
+    </View>
+  );
+}
 
 export default function PgCampaignsScreen({ navigation, route }) {
   const userId = useSelector(selectUserId);
@@ -307,6 +324,32 @@ export default function PgCampaignsScreen({ navigation, route }) {
     const id = setInterval(() => setListTick(Date.now()), 30000);
     return () => clearInterval(id);
   }, [isFocused, selectedCampaignId]);
+
+  // Empty Awaiting tab: if the customer has entries waiting for an upcoming draw
+  // of a campaign that is still active, point them to Active → that campaign.
+  // Read once each time the empty Awaiting tab is shown (existing my-entries read).
+  const [waitingCampaigns, setWaitingCampaigns] = useState([]);
+  const awaitingEmpty = filter === "awaiting_results" && selectedCampaignId == null && !loading && !listError && campaigns.length === 0;
+  useEffect(() => {
+    if (!awaitingEmpty || !userId || !isFocused) {
+      setWaitingCampaigns([]);
+      return undefined;
+    }
+    let alive = true;
+    fetchMyEntries(0, 50)
+      .then((res) => {
+        const rows = Array.isArray(res?.content) ? res.content : [];
+        const names = [];
+        rows.forEach((e) => {
+          const waiting = e?.winningRank == null && statusBadge(e?.participationResult || e?.drawStatus).tone === "awaiting";
+          const name = e?.campaignName;
+          if (waiting && name && !names.includes(name)) names.push(name);
+        });
+        if (alive) setWaitingCampaigns(names);
+      })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, [awaitingEmpty, userId, isFocused]);
 
   const changeFilter = useCallback((value) => {
     // Tapping the highlighted tab on a campaign's details returns to that tab's list.
@@ -947,10 +990,11 @@ export default function PgCampaignsScreen({ navigation, route }) {
     );
   };
 
-  const renderProducts = () => (
+  // readOnly: the list without Buy & Enter (Awaiting tab — entries are closed).
+  const renderProducts = ({ readOnly = false } = {}) => (
     <View style={styles.section}>
       <SectionHeader
-        eyebrow="Buy any to enter"
+        eyebrow={readOnly ? "Entries closed for this draw" : "Buy any to enter"}
         title="Eligible products"
         right={(
           <Text style={styles.sectionCount}>
@@ -978,6 +1022,7 @@ export default function PgCampaignsScreen({ navigation, route }) {
                 onOpen={handleOpenProduct}
                 onBuy={handleJoinWithProduct}
                 divider={i > 0}
+                hideAction={readOnly}
               />
             );
           })}
@@ -1153,7 +1198,15 @@ export default function PgCampaignsScreen({ navigation, route }) {
             ["draws", renderDrawSelector()],
             ["facts", facts],
             ...(showDrawView
-              ? [["stage", renderDrawStage()], ["strip", strip], ["results", renderDrawResults()], ["prizes", prizeList], ["progress", userId ? renderParticipation() : null]]
+              ? [
+                ["stage", renderDrawStage()],
+                ["strip", strip],
+                ["results", renderDrawResults()],
+                // Awaiting: eligible products stay visible (read-only); Completed keeps them under "Good to know".
+                ...(stage === "AWAITING_RESULTS" ? [["products", renderProducts({ readOnly: true })]] : []),
+                ["prizes", prizeList],
+                ["progress", userId ? renderParticipation() : null],
+              ]
               : [["strip", strip], ["products", renderProducts()], ["progress", renderParticipation()], ["prizes", prizeList]]),
             // My purchases only after a successful response: a failed request hides the section.
             ["purchases", userId && !purchasesError && !purchasesLoading ? <MyPurchasesPanel purchases={purchases} loading={false} error={false} onRetry={retryPurchases} selectedDrawId={selectedDrawId} schedule={schedule} /> : null],
@@ -1176,7 +1229,7 @@ export default function PgCampaignsScreen({ navigation, route }) {
         <View style={styles.collapsibles}>
           <Text style={styles.groupLabel}>Good to know</Text>
           <View style={styles.groupBox}><View style={styles.groupInner}>
-          {showDrawView && (
+          {stage === "COMPLETED" && (
             <CollapsibleSection icon="bag-handle-outline" title="Eligible products" summary={`${eligibleTotal || eligibleProducts.length} items in this campaign`}>
               {renderProducts()}
             </CollapsibleSection>
@@ -1274,6 +1327,24 @@ export default function PgCampaignsScreen({ navigation, route }) {
         </View>
       );
     }
+    if (campaigns.length === 0 && filter === "active") {
+      return (
+        <ScrollView
+          contentContainerStyle={styles.comingSoonWrap}
+          showsVerticalScrollIndicator={false}
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={UI.brown} colors={[UI.brown]} />}
+        >
+          <ComingSoonBanner />
+          <Text style={styles.stateTitle}>New lucky draw coming soon</Text>
+          <Text style={styles.emptyDesc}>
+            There's no active campaign right now. See what's next under Upcoming.
+          </Text>
+          <TouchableOpacity style={styles.retryBtn} onPress={() => changeFilter("upcoming")} activeOpacity={0.8} accessibilityRole="button">
+            <Text style={styles.retryText}>View Upcoming</Text>
+          </TouchableOpacity>
+        </ScrollView>
+      );
+    }
     if (campaigns.length === 0) {
       return (
         <View style={styles.emptyBox}>
@@ -1281,9 +1352,21 @@ export default function PgCampaignsScreen({ navigation, route }) {
             <Ionicons name="sparkles-outline" size={26} color={UI.gold} />
           </View>
           <Text style={styles.stateTitle}>No campaigns here right now</Text>
-          <Text style={styles.emptyDesc}>
-            Try another tab or check back soon for upcoming gold & silver lucky draws.
-          </Text>
+          {waitingCampaigns.length > 0 ? (
+            <>
+              <Text style={styles.emptyDesc}>
+                Your {waitingCampaigns.length === 1 ? "entry is" : "entries are"} waiting for an upcoming draw. Find {waitingCampaigns.length === 1 ? "it" : "them"} under{" "}
+                <Text style={styles.emptyStrong}>Active → {waitingCampaigns.join(", ")}</Text>.
+              </Text>
+              <TouchableOpacity style={styles.retryBtn} onPress={() => changeFilter("active")} activeOpacity={0.8} accessibilityRole="button">
+                <Text style={styles.retryText}>Go to Active</Text>
+              </TouchableOpacity>
+            </>
+          ) : (
+            <Text style={styles.emptyDesc}>
+              Try another tab or check back soon for upcoming gold & silver lucky draws.
+            </Text>
+          )}
         </View>
       );
     }
@@ -1391,7 +1474,7 @@ const styles = StyleSheet.create({
   detailWrap: { paddingHorizontal: pgTheme.space.lg, paddingTop: 14, gap: 24 },
   section: { gap: 12 },
   sectionCount: { fontSize: 12, color: UI.muted },
-  productList: { borderWidth: 1, borderColor: UI.line, borderRadius: 12, paddingHorizontal: 12 },
+  productList: { borderWidth: 1, borderColor: UI.line, borderRadius: 12, paddingHorizontal: 12, backgroundColor: "#FFFFFF" },
   inlineEmpty: {
     padding: 14,
     borderRadius: 12,
@@ -1444,6 +1527,20 @@ const styles = StyleSheet.create({
   },
   retryText: { fontSize: 13, fontWeight: "600", color: "#FFFFFF" },
   emptyBox: { alignItems: "center", padding: 40, gap: 8, marginTop: 30 },
+  comingSoonWrap: {
+    alignItems: "center",
+    gap: 8,
+    paddingHorizontal: pgTheme.space.lg,
+    paddingTop: 14,
+    paddingBottom: pgTheme.space.xxl + 8,
+  },
+  comingSoonCard: {
+    marginBottom: 10,
+    borderRadius: 16,
+    overflow: "hidden",
+    backgroundColor: "#FFFFFF",
+    ...pgTheme.shadow.card,
+  },
   emptyIcon: {
     width: 56,
     height: 56,
@@ -1454,4 +1551,5 @@ const styles = StyleSheet.create({
     marginBottom: 4,
   },
   emptyDesc: { fontSize: 13, color: UI.muted, textAlign: "center", lineHeight: 19 },
+  emptyStrong: { fontWeight: "600", color: UI.ink },
 });

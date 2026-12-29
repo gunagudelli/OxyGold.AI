@@ -139,11 +139,11 @@ const CartItemRow = ({ item, busy, imageUrl, onIncrement, onDecrement, onImagePr
         </TouchableOpacity>
 
         <View style={styles.detailsCol}>
-          <Text style={styles.itemName} numberOfLines={3}>{title}</Text>
+          <Text style={styles.itemName} numberOfLines={2}>{title}</Text>
           {details ? <Text style={styles.itemSubtitle}>{details}</Text> : null}
-        </View>
-      </View>
 
+      {/* Qty stepper + line total sit beside the image (no separate row), so
+          the card has no empty white band. */}
       <View style={styles.qtyTotalRow}>
         <PgQtyStepper
           raised
@@ -160,6 +160,8 @@ const CartItemRow = ({ item, busy, imageUrl, onIncrement, onDecrement, onImagePr
               <DiscountBadge percent={((mrpTotal - lineTotal) / mrpTotal) * 100} />
             </View>
           )}
+        </View>
+      </View>
         </View>
       </View>
     </View>
@@ -538,7 +540,6 @@ const styles = StyleSheet.create({
   // ── Item row: Image left + Details right ──
   itemCard: {
     padding: pgTheme.space.md,
-    gap: pgTheme.space.md,
   },
   itemContent: {
     flexDirection: "row",
@@ -556,7 +557,7 @@ const styles = StyleSheet.create({
   },
 
   imageBox: {
-    width: 82,
+    width: 76,
     aspectRatio: 1,
     borderRadius: pgTheme.radius.md,
     borderWidth: StyleSheet.hairlineWidth,
@@ -602,13 +603,11 @@ const styles = StyleSheet.create({
     alignItems: "center",
     columnGap: pgTheme.space.sm,
     rowGap: pgTheme.space.xs,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: C.divider,
-    paddingTop: pgTheme.space.sm,
+    marginTop: pgTheme.space.xs,
   },
 
   lineTotal: { flexBasis: 72, flexGrow: 1, maxWidth: "100%", alignItems: "flex-end" },
-  lineTotalValue: { fontSize: pgTheme.type.title.fontSize, fontWeight: "700", fontVariant: ["tabular-nums"], color: C.navy, textAlign: "right" },
+  lineTotalValue: { fontSize: pgTheme.type.title.fontSize, fontWeight: "700", fontVariant: ["tabular-nums"], color: pgTheme.colors.checkoutCta, textAlign: "right" },
   offerRow: { flexDirection: "row", flexWrap: "wrap", justifyContent: "flex-end", alignItems: "center", gap: 5, marginTop: 2 },
   offerStrike: {
     fontSize: pgTheme.type.caption.fontSize,

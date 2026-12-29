@@ -2,6 +2,7 @@
   "expo": {
     "name": "OXYGOLD.AI",
     "slug": "DigitalGoldApp",
+    "owner": "chinna1423",
     "version": "1.0.10",
     "orientation": "portrait",
     "icon": "./assets/og-logo.png",
@@ -63,7 +64,7 @@
     ],
     "extra": {
       "eas": {
-        "projectId": "c30702a3-cc5d-4bc2-858d-8c6473db42b8"
+        "projectId": "a3104a03-0105-43df-bb25-38f5b4ccc24c"
       }
     }
   }
