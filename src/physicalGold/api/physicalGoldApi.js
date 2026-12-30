@@ -1990,10 +1990,21 @@ export const isCampaignTestUser = async () => {
   return inflight;
 };
 
-const isTestCampaign = (c) =>
-  String(c?.campaignMode ?? "")
-    .trim()
-    .toUpperCase() === "TEST";
+// Checks all common audience/mode fields for `"TEST"` / `"LIVE"` so
+// a TEST campaign is never shown to a live user regardless of field name.
+const campaignAudienceMode = (c) => {
+  if (!c || typeof c !== "object") return "";
+  if (c.isTest === true || c.testCampaign === true || c.isTestCampaign === true) {
+    return "TEST";
+  }
+  for (const raw of [c.campaignMode, c.campaignType, c.mode, c.environment, c.campaignEnvironment]) {
+    const val = String(raw ?? "").trim().toUpperCase();
+    if (val === "TEST" || val === "LIVE") return val;
+  }
+  return "";
+};
+
+const isTestCampaign = (c) => campaignAudienceMode(c) === "TEST";
 
 export const fetchCampaigns = async (page = 0, size = 20, filter) => {
   const params = new URLSearchParams({
@@ -2002,7 +2013,7 @@ export const fetchCampaigns = async (page = 0, size = 20, filter) => {
   });
   if (filter) params.set("filter", filter);
   const testUser = await isCampaignTestUser();
-  // Normal users: LIVE campaigns only (test users get both, no parameter).
+  // Normal users: LIVE campaigns only (test users get both LIVE and TEST).
   if (!testUser) params.set("campaignMode", "live");
   const response = await apiGet(
     `${PHYSICAL_GOLD_BASE_URL}/campaigns?${params.toString()}`,
@@ -2035,10 +2046,15 @@ export const fetchCampaigns = async (page = 0, size = 20, filter) => {
 
 export const fetchCampaignDetail = async (campaignId) => {
   validateId(campaignId, "Campaign ID");
-  const response = await apiGet(
-    `${PHYSICAL_GOLD_BASE_URL}/campaigns/${campaignId}`,
-  );
-  return extractData(response);
+  const [testUser, response] = await Promise.all([
+    isCampaignTestUser(),
+    apiGet(`${PHYSICAL_GOLD_BASE_URL}/campaigns/${campaignId}`),
+  ]);
+  const detail = extractData(response);
+  if (!testUser && isTestCampaign(detail)) {
+    throw new Error("Campaign not found");
+  }
+  return detail;
 };
 
 export const fetchMyParticipation = async (campaignId, luckyDrawId) => {

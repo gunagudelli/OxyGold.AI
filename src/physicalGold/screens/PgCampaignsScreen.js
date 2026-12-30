@@ -143,8 +143,8 @@ export default function PgCampaignsScreen({ navigation, route }) {
   const drawCacheRef = useRef(new Map()); // `${campaignId}:${drawId}` → last loaded draw data
   const initialCampaignId = route?.params?.campaignId ?? null;
 
-  // Same default as the website: open on the Active stage.
-  const [filter, setFilter] = useState(route?.params?.filter || "active");
+  // Default to Upcoming first, then Active, Awaiting Results, Completed.
+  const [filter, setFilter] = useState(route?.params?.filter || "upcoming");
   const [campaigns, setCampaigns] = useState([]);
   const [loading, setLoading] = useState(true);
   const [listError, setListError] = useState(false);
@@ -215,9 +215,15 @@ export default function PgCampaignsScreen({ navigation, route }) {
   // Opened as a list (Home banner with several live draws): show that tab, no campaign selected.
   const routeListAt = route?.params?.listAt ?? null;
   const routeFilter = route?.params?.filter ?? null;
+  const userPickedFilterRef = useRef(Boolean(routeFilter));
+  // When the current tab is empty, holds the first other tab that has campaigns (or null if none).
+  const [fallbackFilter, setFallbackFilter] = useState(null);
   useEffect(() => {
     if (routeListAt == null || route?.params?.campaignId != null) return;
-    if (routeFilter) setFilter(routeFilter);
+    if (routeFilter) {
+      userPickedFilterRef.current = true;
+      setFilter(routeFilter);
+    }
     setSelectedCampaignId(null);
   }, [routeListAt]); // eslint-disable-line react-hooks/exhaustive-deps
   const lastDetailCampaignRef = useRef(null);
@@ -236,13 +242,6 @@ export default function PgCampaignsScreen({ navigation, route }) {
   // The list only lists: a campaign's details load when the customer opens it.
   const loadList = useCallback(async () => {
     const requestId = ++listRequestRef.current;
-    // Campaign endpoints need a login (401 for guests): show the sign-in prompt instead.
-    if (!userId) {
-      setCampaigns([]);
-      setListError(false);
-      setLoading(false);
-      return;
-    }
     setLoading(true);
     setListError(false);
     const startedAt = Date.now();
@@ -255,6 +254,27 @@ export default function PgCampaignsScreen({ navigation, route }) {
       setListLast(res?.last ?? true);
       setListOffset(serverOffsetFrom(list[0]?.serverTime, startedAt));
       setListTick(Date.now());
+      if (list.length > 0) {
+        setFallbackFilter(null);
+      } else {
+        const others = CAMPAIGN_FILTERS.map((f) => f.value).filter((v) => v !== filter);
+        const checks = await Promise.all(
+          others.map((v) =>
+            fetchCampaigns(0, 1, v)
+              .then((r) => (Array.isArray(r?.content) && r.content.length > 0 ? v : null))
+              .catch(() => null),
+          ),
+        );
+        if (requestId !== listRequestRef.current) return;
+        const firstAvailable = checks.find(Boolean) || null;
+        setFallbackFilter(firstAvailable);
+        // On initial open with no explicit filter, jump straight to the next available tab (Active -> Awaiting -> Completed).
+        if (!userPickedFilterRef.current && firstAvailable) {
+          userPickedFilterRef.current = true;
+          setFilter(firstAvailable);
+          return;
+        }
+      }
     } catch {
       if (requestId !== listRequestRef.current) return;
       setCampaigns([]);
@@ -289,10 +309,19 @@ export default function PgCampaignsScreen({ navigation, route }) {
     }
   }, [loadingMoreList, listLast, listPage, filter]);
 
+  // Pending campaign ID when a guest taps a campaign card to view full details.
+  const pendingCampaignRef = useRef(null);
+
   const openCampaign = useCallback((c) => {
+    const cid = c.campaignId ?? c.id;
+    if (!userId) {
+      pendingCampaignRef.current = cid;
+      setGuestSheetVisible(true);
+      return;
+    }
     preferredDrawRef.current = null;
-    setSelectedCampaignId(c.campaignId ?? c.id);
-  }, []);
+    setSelectedCampaignId(cid);
+  }, [userId]);
 
   // Back from details always returns to the campaign list first.
   const handleBack = useCallback(() => {
@@ -352,6 +381,7 @@ export default function PgCampaignsScreen({ navigation, route }) {
   }, [awaitingEmpty, userId, isFocused]);
 
   const changeFilter = useCallback((value) => {
+    userPickedFilterRef.current = true;
     // Tapping the highlighted tab on a campaign's details returns to that tab's list.
     if (value === filter) {
       setSelectedCampaignId(null);
@@ -1275,27 +1305,27 @@ export default function PgCampaignsScreen({ navigation, route }) {
   };
 
   const renderBody = () => {
-    if (!userId) {
-      return (
-        <View style={styles.emptyBox}>
-          <View style={styles.emptyIcon}>
-            <Ionicons name="trophy-outline" size={26} color={UI.gold} />
-          </View>
-          <Text style={styles.stateTitle}>Sign in to view lucky draws</Text>
-          <Text style={styles.emptyDesc}>
-            Log in to see live gold & silver campaigns, buy eligible products and get your entry code.
-          </Text>
-          <TouchableOpacity style={styles.retryBtn} onPress={openSignIn} activeOpacity={0.8} accessibilityRole="button">
-            <Text style={styles.retryText}>Sign in</Text>
-          </TouchableOpacity>
-        </View>
-      );
-    }
     const unclaimedBanner = (
       <UnclaimedPrizeBanner prize={unclaimedPrize} onPress={openMyPrizes} style={styles.unclaimedWrap} />
     );
 
     // ── Details of the chosen campaign ──
+    if (selectedCampaignId != null && !userId) {
+      return (
+        <View style={styles.emptyBox}>
+          <View style={styles.emptyIcon}>
+            <Ionicons name="trophy-outline" size={26} color={UI.gold} />
+          </View>
+          <Text style={styles.stateTitle}>Sign in to view campaign details</Text>
+          <Text style={styles.emptyDesc}>
+            Login or register to see full campaign details, eligible products, and lucky draw rules.
+          </Text>
+          <TouchableOpacity style={styles.retryBtn} onPress={openSignIn} activeOpacity={0.8} accessibilityRole="button">
+            <Text style={styles.retryText}>Login / Register</Text>
+          </TouchableOpacity>
+        </View>
+      );
+    }
     if (selectedCampaignId != null) {
       return (
         <ScrollView
@@ -1327,7 +1357,23 @@ export default function PgCampaignsScreen({ navigation, route }) {
         </View>
       );
     }
+    if (campaigns.length === 0 && !fallbackFilter) {
+      return (
+        <ScrollView
+          contentContainerStyle={styles.comingSoonWrap}
+          showsVerticalScrollIndicator={false}
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={UI.brown} colors={[UI.brown]} />}
+        >
+          <ComingSoonBanner />
+          <Text style={styles.stateTitle}>Campaigns are coming soon</Text>
+          <Text style={styles.emptyDesc}>
+            There are no active, upcoming, or completed campaigns right now. Check back soon for gold & silver lucky draws.
+          </Text>
+        </ScrollView>
+      );
+    }
     if (campaigns.length === 0 && filter === "active") {
+      const nextLabel = CAMPAIGN_FILTERS.find((f) => f.value === fallbackFilter)?.label || "Upcoming";
       return (
         <ScrollView
           contentContainerStyle={styles.comingSoonWrap}
@@ -1337,15 +1383,16 @@ export default function PgCampaignsScreen({ navigation, route }) {
           <ComingSoonBanner />
           <Text style={styles.stateTitle}>New lucky draw coming soon</Text>
           <Text style={styles.emptyDesc}>
-            There's no active campaign right now. See what's next under Upcoming.
+            There's no active campaign right now. See what's available under {nextLabel}.
           </Text>
-          <TouchableOpacity style={styles.retryBtn} onPress={() => changeFilter("upcoming")} activeOpacity={0.8} accessibilityRole="button">
-            <Text style={styles.retryText}>View Upcoming</Text>
+          <TouchableOpacity style={styles.retryBtn} onPress={() => changeFilter(fallbackFilter)} activeOpacity={0.8} accessibilityRole="button">
+            <Text style={styles.retryText}>View {nextLabel}</Text>
           </TouchableOpacity>
         </ScrollView>
       );
     }
     if (campaigns.length === 0) {
+      const nextLabel = CAMPAIGN_FILTERS.find((f) => f.value === fallbackFilter)?.label;
       return (
         <View style={styles.emptyBox}>
           <View style={styles.emptyIcon}>
@@ -1360,6 +1407,15 @@ export default function PgCampaignsScreen({ navigation, route }) {
               </Text>
               <TouchableOpacity style={styles.retryBtn} onPress={() => changeFilter("active")} activeOpacity={0.8} accessibilityRole="button">
                 <Text style={styles.retryText}>Go to Active</Text>
+              </TouchableOpacity>
+            </>
+          ) : nextLabel ? (
+            <>
+              <Text style={styles.emptyDesc}>
+                No campaigns in this tab right now. Check {nextLabel} for available campaigns.
+              </Text>
+              <TouchableOpacity style={styles.retryBtn} onPress={() => changeFilter(fallbackFilter)} activeOpacity={0.8} accessibilityRole="button">
+                <Text style={styles.retryText}>View {nextLabel}</Text>
               </TouchableOpacity>
             </>
           ) : (
@@ -1417,14 +1473,25 @@ export default function PgCampaignsScreen({ navigation, route }) {
   return (
     <PgLayout title="Campaigns & Lucky Draw" showBack onBack={handleBack} headerBg={BRAND.deep}>
       <View style={styles.root}>
-        {selectedCampaignId == null && !!userId && renderFilterBar()}
+        {selectedCampaignId == null && renderFilterBar()}
         {renderBody()}
       </View>
 
       <GuestLoginSheet
         visible={guestSheetVisible}
-        onClose={() => setGuestSheetVisible(false)}
-        onSuccess={() => setGuestSheetVisible(false)}
+        onClose={() => {
+          pendingCampaignRef.current = null;
+          setGuestSheetVisible(false);
+        }}
+        onSuccess={() => {
+          setGuestSheetVisible(false);
+          if (pendingCampaignRef.current != null) {
+            const cid = pendingCampaignRef.current;
+            pendingCampaignRef.current = null;
+            preferredDrawRef.current = null;
+            setSelectedCampaignId(cid);
+          }
+        }}
       />
     </PgLayout>
   );
