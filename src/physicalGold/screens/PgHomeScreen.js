@@ -30,11 +30,14 @@ import LivePricesCard from "../components/LivePricesCard";
 import HomeFlowBackground, { useFlowClock } from "../components/HomeFlowBackground";
 import CampaignSpotlightCard from "../components/CampaignSpotlightCard";
 import LuckyDrawHub from "../components/campaigns/LuckyDrawHub";
+import LuckyDrawGlow from "../components/LuckyDrawGlow";
+import { FadeInView } from "../components/campaigns/motion";
 import UnclaimedPrizeBanner, { useUnclaimedPrize } from "../components/campaigns/UnclaimedPrizeBanner";
 import useLiveMetalRates from "../hooks/useLiveMetalRates";
 import useHomeCampaigns from "../hooks/useHomeCampaigns";
 import ProductCard from "../components/ProductCard";
 import FilterChips from "../components/FilterChips";
+import { LinearGradient } from "expo-linear-gradient";
 import useGridColumns from "../hooks/useGridColumns";
 import { filterProducts, formatGrams, getHomeSearchProducts, getWeightOptions } from "../utils/productCardContent";
 import PgLayout from "../components/PgLayout";
@@ -240,6 +243,16 @@ const LazyImage = memo(
 );
 
 // ─── Section Header ───────────────────────────────────────────────────────────
+// ── Maroon accents on Home (champagne gold + warm cream stay the main colours) ──
+// 0 = none · 1 = small accents (header trim line, Deliver pin, section title
+// bar, count badge, selected weight chip) · 2 = accents + one faint maroon glow
+// drifting in the champagne background.
+const MAROON_LEVEL = 1;
+const MAROON = pgTheme.colors.checkoutCta; // #8A2F2B, same as prices / Buy now
+const MAROON_ACCENTS = MAROON_LEVEL >= 1;
+const MAROON_GLOW = MAROON_LEVEL >= 2;
+const MAROON_TRIM = ["#8A2F2B", "#D4A64A", "#8A2F2B"]; // header trim: maroon → gold → maroon
+
 const SectionHeader = memo(({ title, eyebrow, count, onViewAll, onBack, showBack, titleStyle, linkColor = C.gold }) => (
   <View style={styles.sectionHeader}>
     <View style={{ flex: 1 }}>
@@ -255,10 +268,11 @@ const SectionHeader = memo(({ title, eyebrow, count, onViewAll, onBack, showBack
           <Ionicons name="chevron-back" size={18} color={C.textPrimary} />
         </TouchableOpacity>
       )}
+      {MAROON_ACCENTS && !showBack ? <View style={styles.titleAccent} /> : null}
       <Text accessibilityRole="header" style={[styles.sectionTitle, titleStyle]}>{title}</Text>
       {count != null && count > 0 && (
-        <View style={styles.countPill}>
-          <Text style={styles.countPillText}>{count}</Text>
+        <View style={[styles.countPill, MAROON_ACCENTS && styles.countPillMaroon]}>
+          <Text style={[styles.countPillText, MAROON_ACCENTS && styles.countPillTextMaroon]}>{count}</Text>
         </View>
       )}
     </View>
@@ -1446,7 +1460,12 @@ const PgHomeScreen = ({ navigation, route }) => {
         ]}
         onLayout={(e) => { const h = Math.round(e.nativeEvent.layout.height); if (h !== flowTopH) setFlowTopH(h); }}
       >
+        {showHome && MAROON_ACCENTS ? (
+          // Thin maroon → gold → maroon trim between the brown header and the champagne area.
+          <LinearGradient colors={MAROON_TRIM} start={{ x: 0, y: 0.5 }} end={{ x: 1, y: 0.5 }} style={styles.headerTrim} pointerEvents="none" />
+        ) : null}
         {!homeSearchOpen && (
+          <FadeInView distance={8} duration={450}>
           <TouchableOpacity
             style={[styles.locationBar, showHome && styles.homeLocationBar]}
             hitSlop={{ top: 7, bottom: 7 }}
@@ -1489,6 +1508,7 @@ const PgHomeScreen = ({ navigation, route }) => {
             )}
             <Ionicons name="chevron-down" size={14} color={showHome ? DELIVER_TEXT : pgTheme.colors.textMuted} />
           </TouchableOpacity>
+          </FadeInView>
         )}
 
         {!showHome && (
@@ -1559,14 +1579,19 @@ const PgHomeScreen = ({ navigation, route }) => {
                   <HomeFlowBackground
                     clock={flowClock}
                     offsetY={flowTopH}
-                    height={FLOW_TOP_PAD + flowHeroH + FLOW_FADE}
+                    height={FLOW_TOP_PAD + flowHeroH + FLOW_EDGE}
                     fieldHeight={flowField}
-                    fadeBottom
+                    // Ends cleanly in the gap above Categories (no fade, no line):
+                    // Lucky Draw sits fully on champagne, Categories on plain cream.
+                    maroonGlow={MAROON_GLOW}
                     style={styles.flowHero}
                   />
                 )}
                 <View onLayout={(e) => { const h = Math.round(e.nativeEvent.layout.height); if (h !== flowHeroH) setFlowHeroH(h); }}>
+                {/* Opening: sections rise in one after another (once, on app open). */}
+                <FadeInView delay={ENTER_STEP} distance={16} scaleFrom={0.98} duration={520}>
                 <LivePricesCard
+                  shineOnOpen
                   goldRate={goldRate}
                   gold22kRate={gold22kRate}
                   silverRate={silverRate}
@@ -1574,6 +1599,7 @@ const PgHomeScreen = ({ navigation, route }) => {
                   ratesUnavailable={ratesUnavailable}
                   onPress={openAllRates}
                 />
+                </FadeInView>
 
                 {/* Unclaimed Lucky Draw prize: just above the Lucky Draw section. */}
                 {isHomeRoute && (
@@ -1581,7 +1607,10 @@ const PgHomeScreen = ({ navigation, route }) => {
                 )}
 
                 {isHomeRoute && (
-                  userId && !campaignsLoaded && !hasHubCampaigns ? (
+                  <FadeInView delay={ENTER_STEP * 3} distance={18} duration={560}>
+                  {/* Soft static gold glow behind the Lucky Draw section. */}
+                  <LuckyDrawGlow />
+                  {userId && !campaignsLoaded && !hasHubCampaigns ? (
                     // First load: a static placeholder the size of the hub (no card swap / jump).
                     <View style={styles.hubSkeleton} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
                       <View style={styles.hubSkeletonHead}>
@@ -1621,7 +1650,8 @@ const PgHomeScreen = ({ navigation, route }) => {
                         navigation.navigate("PgCampaigns", { filter: "active", listAt: Date.now(), campaignId: undefined, drawId: undefined });
                       }}
                     />
-                  )
+                  )}
+                  </FadeInView>
                 )}
 
                 {SHOW_BRAND_BANNER && (
@@ -1632,10 +1662,10 @@ const PgHomeScreen = ({ navigation, route }) => {
                 </View>
 
                 {isHomeRoute && shopCategories.length > 0 && (
-                  <View style={styles.homeSection}>
+                  <FadeInView delay={ENTER_STEP * 4} distance={18} duration={560} style={styles.homeSection}>
                     <SectionHeader title="Categories" />
                     {renderCategoryStrip(shopCategories, handleCategoryPress, true)}
-                  </View>
+                  </FadeInView>
                 )}
 
                 {/* Products come from the Gold/Silver categories — if those
@@ -1683,6 +1713,7 @@ const PgHomeScreen = ({ navigation, route }) => {
                           <FilterChips
                             accessibilityLabel="Weight"
                             light
+                            maroon={MAROON_ACCENTS}
                             options={weightOptions}
                             selected={activeWeight ?? "any"}
                             onSelect={onSelectWeight}
@@ -1803,12 +1834,17 @@ const COMING_SOON_BANNER = require("../../../assets/campaign-coming-soon.jpg");
 
 // Flow backdrop window: covers the scroll padding above Live prices and fades out
 // over the gap before Categories.
-const FLOW_TOP_PAD = pgTheme.space.md; // = homeScrollContent paddingTop
-const FLOW_FADE = 24; // = homeSection marginTop (gap before Categories)
+const FLOW_TOP_PAD = pgTheme.space.sm; // = homeScrollContent paddingTop (Deliver card → Live prices: 4 + 8 = 12)
+const FLOW_FADE = 18; // = homeSection marginTop (gap before Categories)
+const FLOW_EDGE = 10; // the champagne ends this far below Lucky Draw (inside that gap)
+const HOME_GAP = 12; // one gap between the cards at the top of Home
+const ENTER_STEP = 90; // ms between Home sections rising in on app open
 
-const DELIVER_BG = "#F3E4C4"; // soft champagne gold (header logo / Home backdrop family)
-const DELIVER_BORDER = "#E3CC9E";
-const DELIVER_ICON = "#A8741A"; // deep gold pin
+// Deliver to: a rounded floating card on the champagne strip (same tone as the
+// backdrop behind Live prices, so the top reads as one surface).
+const DELIVER_BG = "#F8E9C9"; // strip behind the card = HomeFlowBackground champagne base
+const DELIVER_BORDER = "#EAD39C";
+const DELIVER_ICON = MAROON_ACCENTS ? MAROON : "#A8741A"; // maroon (accents on) or deep gold pin
 const DELIVER_TEXT = "#3E2A1C"; // dark brown, like the header
 const DELIVER_MUTED = "#7A5C3E";
 
@@ -1816,7 +1852,7 @@ const styles = StyleSheet.create({
   scrollFlex: { flex: 1, backgroundColor: pgTheme.colors.page },
   searchScroll: { backgroundColor: pgTheme.colors.bg },
   scrollContent: { paddingBottom: pgTheme.space.lg, backgroundColor: pgTheme.colors.page },
-  homeScrollContent: { paddingBottom: 20, paddingTop: pgTheme.space.md },
+  homeScrollContent: { paddingBottom: 20, paddingTop: FLOW_TOP_PAD },
   footerFlush: { paddingBottom: 0 },
 
   combinedTopBar: {
@@ -1827,9 +1863,9 @@ const styles = StyleSheet.create({
     borderBottomColor: pgTheme.colors.divider,
     zIndex: 2,
   },
-  homeTopBar: { backgroundColor: DELIVER_BG, borderBottomColor: DELIVER_BORDER, paddingTop: 0, paddingBottom: 0 },
+  homeTopBar: { backgroundColor: DELIVER_BG, borderBottomWidth: 0, paddingTop: 4, paddingBottom: 2 },
   // Deliver to keeps its own champagne-gold bar above the flowing backdrop.
-  homeTopBarFlow: { backgroundColor: DELIVER_BG, borderBottomColor: DELIVER_BORDER },
+  homeTopBarFlow: { backgroundColor: DELIVER_BG },
   flowHero: { top: -FLOW_TOP_PAD },
   homeTopBarScrolled: {
     borderBottomColor: DELIVER_BORDER,
@@ -1851,7 +1887,13 @@ const styles = StyleSheet.create({
     paddingVertical: 2,
     minHeight: 30,
   },
-  homeLocationBar: { minHeight: 48, paddingHorizontal: 0, paddingVertical: pgTheme.space.xs },
+  // Open row on the champagne strip (no box): pin · address · chevron.
+  homeLocationBar: {
+    minHeight: 46,
+    marginHorizontal: pgTheme.layout.gutter,
+    paddingHorizontal: 0,
+    paddingVertical: 4,
+  },
   homeLocationIcon: {
     width: 30,
     height: 30,
@@ -1934,17 +1976,17 @@ const styles = StyleSheet.create({
     lineHeight: 13,
   },
 
-  homeSection: { marginTop: pgTheme.space.xl },
+  homeSection: { marginTop: FLOW_FADE }, // titled sections: 18 above each
   comingSoonCard: {
     marginHorizontal: pgTheme.space.lg,
-    marginTop: pgTheme.space.md,
+    marginTop: HOME_GAP,
     borderRadius: 16,
     overflow: "hidden",
     backgroundColor: pgTheme.colors.bg,
     ...pgTheme.shadow.card,
   },
-  hubSkeleton: { marginTop: pgTheme.space.md, paddingHorizontal: pgTheme.space.lg, gap: 12 },
-  unclaimedPrize: { marginTop: pgTheme.space.md, paddingHorizontal: pgTheme.space.lg },
+  hubSkeleton: { marginTop: HOME_GAP, paddingHorizontal: pgTheme.space.lg, gap: 12 },
+  unclaimedPrize: { marginTop: HOME_GAP, paddingHorizontal: pgTheme.space.lg },
   hubSkeletonHead: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   hubSkeletonTabs: { marginBottom: 2 },
   // Home categories: round image with the name underneath (Gold · Silver).
@@ -2057,6 +2099,11 @@ const styles = StyleSheet.create({
     paddingHorizontal: 7,
     paddingVertical: 2,
   },
+  countPillMaroon: { backgroundColor: "#F8ECEA" },
+  countPillTextMaroon: { color: MAROON },
+  // Short maroon bar before each Home section title.
+  titleAccent: { width: 3, height: 16, borderRadius: 2, backgroundColor: MAROON, marginRight: -2 },
+  headerTrim: { position: "absolute", left: 0, right: 0, top: 0, height: 2.5, zIndex: 3 },
   countPillText: { fontSize: 11, fontWeight: "700", color: pgTheme.colors.pillInk, fontVariant: ["tabular-nums"] },
   viewAllBtn: {
     flexDirection: "row",

@@ -98,10 +98,26 @@ function Glow({ id, size, color, opacity }) {
   );
 }
 
-function HomeFlowBackground({ clock, offsetY = 0, height, fieldHeight, fadeBottom = false, style }) {
+function HomeFlowBackground({ clock, offsetY = 0, height, fieldHeight, fadeBottom = false, fadeHeight = 48, edgeLine = null, maroonGlow = false, style }) {
   const { width } = useWindowDimensions();
   const H = Math.max(fieldHeight || 0, height || 0, 1);
   const { drift, sheen, pulse, flow } = clock;
+
+  // Opening: the warm field fades in from the cream page (once, on mount).
+  const appear = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    let alive = true;
+    let anim;
+    AccessibilityInfo.isReduceMotionEnabled?.()
+      .then((reduce) => {
+        if (!alive) return;
+        if (reduce) { appear.setValue(1); return; }
+        anim = Animated.timing(appear, { toValue: 1, duration: 900, easing: Easing.out(Easing.cubic), useNativeDriver: true });
+        anim.start();
+      })
+      .catch(() => appear.setValue(1));
+    return () => { alive = false; anim?.stop(); };
+  }, [appear]);
 
   // Glows, in field coordinates (0 = top of the Deliver to bar).
   const glows = useMemo(() => {
@@ -116,15 +132,17 @@ function HomeFlowBackground({ clock, offsetY = 0, height, fieldHeight, fadeBotto
       // Breathing golden glows: they brighten in turn while drifting across.
       { key: "aura1", size: big, color: LIGHT, opacity: 0.6, cx: width * 0.3, cy: H * 0.24, ax: width * 0.38, ay: H * 0.1, phase: 0.4, breathe: 1 },
       { key: "aura2", size: big, color: CHAMPAGNE, opacity: 0.5, cx: width * 0.72, cy: H * 0.62, ax: width * 0.36, ay: H * 0.1, phase: 0.9, breathe: -1 },
+      // Optional: one faint rose-maroon glow drifting near the top-left (warmth, not colour).
+      ...(maroonGlow ? [{ key: "maroon", size: mid, color: "#B5655F", opacity: 0.16, cx: width * 0.08, cy: H * 0.1, ax: width * 0.22, ay: H * 0.06, phase: 0.15 }] : []),
     ];
-  }, [width, H]);
+  }, [width, H, maroonGlow]);
 
   // Diagonal light sheen: sweeps across in the first half of its cycle, then rests off screen.
   const sheenW = Math.round(width * 0.55);
   const sheenX = sheen.interpolate({ inputRange: [0, 0.6, 1], outputRange: [-sheenW * 1.6, width + sheenW, width + sheenW] });
 
   return (
-    <View pointerEvents="none" importantForAccessibility="no-hide-descendants" accessibilityElementsHidden style={[styles.window, { height }, style]}>
+    <Animated.View pointerEvents="none" importantForAccessibility="no-hide-descendants" accessibilityElementsHidden style={[styles.window, { height }, style, { opacity: appear }]}>
       <View style={[styles.field, { height: H, top: -offsetY }]}>
         <LinearGradient colors={BASE} style={StyleSheet.absoluteFill} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} />
 
@@ -177,10 +195,14 @@ function HomeFlowBackground({ clock, offsetY = 0, height, fieldHeight, fadeBotto
         </Animated.View>
       </View>
 
-      {fadeBottom ? (
-        <LinearGradient colors={[`${PAGE}00`, PAGE]} style={styles.fade} pointerEvents="none" />
+      {edgeLine ? (
+        // Clean finished edge: the field ends on a thin solid line (no fade).
+        <View style={[styles.edgeLine, { backgroundColor: edgeLine }]} />
       ) : null}
-    </View>
+      {fadeBottom ? (
+        <LinearGradient colors={[`${PAGE}00`, PAGE]} style={[styles.fade, { height: fadeHeight }]} pointerEvents="none" />
+      ) : null}
+    </Animated.View>
   );
 }
 
@@ -191,6 +213,7 @@ const styles = StyleSheet.create({
   sheen: { position: "absolute", left: 0 },
   flow: { position: "absolute", left: 0, top: 0 },
   fade: { position: "absolute", left: 0, right: 0, bottom: 0, height: 48 },
+  edgeLine: { position: "absolute", left: 0, right: 0, bottom: 0, height: 1 },
 });
 
 export default memo(HomeFlowBackground);

@@ -105,6 +105,8 @@ const styles = StyleSheet.create({
   unclaimedIcon: { width: 38, height: 39 },
   unclaimedTitle: { fontSize: 13, fontWeight: "600", color: BRAND.deep },
   unclaimedSub: { fontSize: 11, color: UI.body, marginTop: 1 },
-  unclaimedBtn: { flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 12, height: 32, borderRadius: 10, backgroundColor: UI.green },
+  unclaimedBtn: { flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 12, height: 32, borderRadius: 10, backgroundColor: UI.green,
+    // Soft green glow (subtle, not a bright halo).
+    shadowColor: "#1F7A4D", shadowOpacity: 0.22, shadowRadius: 6, shadowOffset: { width: 0, height: 2 }, elevation: 3 },
   unclaimedBtnText: { fontSize: 12, fontWeight: "600", color: "#F3D9A0" },
 });

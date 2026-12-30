@@ -1,5 +1,5 @@
 import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Animated, Easing, Image, StyleSheet, Text, TouchableOpacity, View } from "react-native";
+import { Animated, Easing, Image, StyleSheet, Text, TouchableOpacity, View, useWindowDimensions } from "react-native";
 import useAppActive from "../../hooks/useAppActive";
 import { Ionicons } from "@expo/vector-icons";
 import { fetchLuckyDrawResults, fetchMyParticipation, fetchMyPrizes, fetchPublicParticipants } from "../../api/physicalGoldApi";
@@ -65,7 +65,18 @@ const WinnerStrip = memo(function WinnerStrip({ winners, active, onPress }) {
   );
 });
 
+// "Lucky Draw" title art (600×127): 36 tall on normal phones, smaller on narrow
+// ones so it and "My Entries | My Prizes" always fit on one row.
+const TITLE_RATIO = 600 / 127;
+const LINKS_W = 175; // "My Entries | My Prizes" + gap
+function titleSize(screenW) {
+  const h = Math.max(24, Math.min(36, Math.floor((screenW - pgTheme.space.lg * 2 - LINKS_W) / TITLE_RATIO)));
+  return { height: h, width: Math.round(h * TITLE_RATIO) };
+}
+
 function LuckyDrawHub({ groups, counts, active, autoOpen = active, userId, onOpenCampaign, onOpenEntries, onOpenPrizes }) {
+  const { width: screenW } = useWindowDimensions();
+  const titleStyle = useMemo(() => titleSize(screenW), [screenW]);
   const tabs = useMemo(() => HUB_TABS.filter((t) => groups[t]?.length > 0), [groups]);
   const [tab, setTab] = useState(null);
   const [page, setPage] = useState(0);
@@ -432,7 +443,7 @@ function LuckyDrawHub({ groups, counts, active, autoOpen = active, userId, onOpe
       <View style={styles.headRow}>
         <Image
           source={LUCKY_DRAW_TITLE}
-          style={styles.headImage}
+          style={titleStyle}
           resizeMode="contain"
           accessible
           accessibilityRole="header"
@@ -440,11 +451,11 @@ function LuckyDrawHub({ groups, counts, active, autoOpen = active, userId, onOpe
         />
         <View style={styles.headLinks}>
           <TouchableOpacity onPress={onOpenEntries} hitSlop={8} accessibilityRole="button" accessibilityLabel="My entries">
-            <Text style={styles.linkText}>My Entries</Text>
+            <Text style={styles.linkText} numberOfLines={1} maxFontSizeMultiplier={1.25}>My Entries</Text>
           </TouchableOpacity>
           <View style={styles.linkSep} />
           <TouchableOpacity onPress={onOpenPrizes} hitSlop={8} accessibilityRole="button" accessibilityLabel="My prizes">
-            <Text style={styles.linkText}>My Prizes</Text>
+            <Text style={styles.linkText} numberOfLines={1} maxFontSizeMultiplier={1.25}>My Prizes</Text>
           </TouchableOpacity>
         </View>
       </View>
@@ -525,12 +536,11 @@ const LIVE = "#17653D";
 const GOLD = "#B8860B"; // selected tab line
 const GOLD_INK = "#76520C";
 const styles = StyleSheet.create({
-  wrap: { marginTop: pgTheme.space.md, gap: 10 },
+  // 6 + the title row's own air ≈ the same 12 gap as the cards above.
+  wrap: { marginTop: 6, gap: 10 },
   body: { gap: 10 },
   headRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: pgTheme.space.lg },
-  // "Lucky Draw" title art (600×127).
-  headImage: { height: 36, width: Math.round((36 * 600) / 127) },
-  headLinks: { flexDirection: "row", alignItems: "center", gap: 10 },
+  headLinks: { flexShrink: 1, flexDirection: "row", alignItems: "center", gap: 10 },
   linkText: { fontSize: 13, fontWeight: "600", color: GOLD_INK },
   linkSep: { width: 1, height: 12, backgroundColor: "#E3D3B5" },
   tabBar: { marginHorizontal: pgTheme.space.lg },

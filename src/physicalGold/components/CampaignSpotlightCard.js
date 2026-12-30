@@ -521,9 +521,9 @@ const CHIP_BG = "#F7E6E3";
 const CHIP_BORDER = "#EBCFCB";
 const CHIP_TEXT = pgTheme.colors.checkoutCta; // #8A2F2B
 const CHIP_UNIT = "#A5605A";
-const EDGE = "#EFE4D0"; // hairline card edge
 const GOLD_ACCENT = "#A8791F";
-const GOLD_LINE = ["#F3E3BC", "#D9B567", "#F3E3BC"];
+const CARD_BORDER = "#D6B36A"; // solid gold border (Lucky Draw card), clear on the champagne background
+const GOLD_LINE = [CARD_BORDER, CARD_BORDER]; // one solid gold line under the banner (no pale fade)
 const FALLBACK_BG = ["#FFF9EE", "#F3E5C8"];
 
 const styles = StyleSheet.create({
@@ -533,13 +533,9 @@ const styles = StyleSheet.create({
     marginBottom: pgTheme.space.xs,
     borderRadius: 16,
     backgroundColor: "#FFFFFF",
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: EDGE,
-    shadowColor: "#3A2618",
-    shadowOpacity: 0.08,
-    shadowRadius: 10,
-    shadowOffset: { width: 0, height: 3 },
-    elevation: 2,
+    // A clean gold border all round, no shadow underneath.
+    borderWidth: 1,
+    borderColor: CARD_BORDER,
   },
   fill: { flexGrow: 1 },
   carousel: { marginTop: pgTheme.space.md, marginBottom: pgTheme.space.xs, gap: 4 },
@@ -586,7 +582,11 @@ const styles = StyleSheet.create({
   },
   chipValue: { fontSize: 12.5, fontWeight: "600", color: CHIP_TEXT, fontVariant: ["tabular-nums"] },
   chipUnit: { fontSize: 9, fontWeight: "500", color: CHIP_UNIT, marginLeft: 1 },
-  btn: { height: 36, paddingHorizontal: 14, borderRadius: 10, alignItems: "center", justifyContent: "center", backgroundColor: BUTTON_BG },
+  btn: {
+    height: 36, paddingHorizontal: 14, borderRadius: 10, alignItems: "center", justifyContent: "center", backgroundColor: BUTTON_BG,
+    // Soft green glow (subtle, not a bright halo).
+    shadowColor: "#1F7A4D", shadowOpacity: 0.22, shadowRadius: 6, shadowOffset: { width: 0, height: 2 }, elevation: 3,
+  },
   btnStart: { alignSelf: "flex-start", marginTop: 8 },
   btnText: { fontSize: 13, fontWeight: "600", color: BUTTON_TEXT },
   // Fallback
