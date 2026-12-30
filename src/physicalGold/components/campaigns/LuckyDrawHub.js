@@ -11,6 +11,7 @@ import LiveDrawModal from "./LiveDrawModal";
 import { useReduceMotion } from "./luckyFx";
 import { claimCelebration, claimLiveReveal, joinedDraw, markCelebrated } from "./campaignEntry";
 import UnderlineTabs from "./UnderlineTabs";
+import HowToParticipateVideo from "./HowToParticipateVideo";
 import { claimDrawWatch, useLiveDrawBusy } from "./liveDrawRegistry";
 
 // Home Lucky Draw hub, same behaviour as the web storefront hub:
@@ -19,7 +20,9 @@ import { claimDrawWatch, useLiveDrawBusy } from "./liveDrawRegistry";
 // that opens the spinning-wheel popup the moment the admin publishes a winner.
 // Existing endpoints only: lucky-draw results, public participants, my prizes.
 
-const LUCKY_DRAW_TITLE = require("../../../../assets/lucky-draw-title.png");
+// Maroon pill version of the title (gold ring + letters unchanged). The
+// original dark-brown one is kept at assets/lucky-draw-title.png.
+const LUCKY_DRAW_TITLE = require("../../../../assets/lucky-draw-title-maroon.png");
 const TAB_LABEL = { active: "Active", live: "Live Draw", winners: "Winners", upcoming: "Upcoming" };
 const SIDE_REFRESH_MS = 30 * 1000; // participant list re-read while a draw is pending
 const WINNER_FLIP_MS = 3000;
@@ -436,7 +439,9 @@ function LuckyDrawHub({ groups, counts, active, autoOpen = active, userId, onOpe
   const rewards = Array.isArray(current?.rankRewards) ? current.rankRewards : [];
   const isMeWinner = Boolean(myWin) && (!modal.winner || Number(modal.winner.rank) === Number(myWin.winningRank));
   // Winner fireworks only for customers who took part in this draw.
-  const joinedDraw = participatedRef.current.get(`${campaignId}:${drawId}`) === true || Boolean(myWin);
+  // Named celebrateWin (not joinedDraw) so it doesn't shadow the imported
+  // joinedDraw() helper that the callbacks above call.
+  const celebrateWin = participatedRef.current.get(`${campaignId}:${drawId}`) === true || Boolean(myWin);
 
   return (
     <View style={styles.wrap}>
@@ -499,6 +504,8 @@ function LuckyDrawHub({ groups, counts, active, autoOpen = active, userId, onOpe
 
       </Animated.View>
 
+      <HowToParticipateVideo variant="badge" style={styles.howTo} />
+
       {modal.open && current ? (
         <LiveDrawModal
           key={modal.winner ? winnerKey(modal.winner) : "waiting"}
@@ -508,9 +515,10 @@ function LuckyDrawHub({ groups, counts, active, autoOpen = active, userId, onOpe
           winner={modal.winner}
           participants={participants}
           participantsTotal={participantsTotal}
+          drawKey={`${campaignId}:${drawId}`}
           rewards={rewards}
           isCurrentUserWinner={isMeWinner}
-          celebrate={joinedDraw}
+          celebrate={celebrateWin}
           claimAvailable={Boolean(myWin?.claimAvailable)}
           onClaimPrize={() => {
             closeModal();
@@ -544,6 +552,7 @@ const styles = StyleSheet.create({
   linkText: { fontSize: 13, fontWeight: "600", color: GOLD_INK },
   linkSep: { width: 1, height: 12, backgroundColor: "#E3D3B5" },
   tabBar: { marginHorizontal: pgTheme.space.lg },
+  howTo: { marginHorizontal: pgTheme.space.lg },
   carousel: { marginTop: 0, marginBottom: 0 },
   single: { marginTop: 0, marginBottom: 0 },
   // Info line under the banner (no box)

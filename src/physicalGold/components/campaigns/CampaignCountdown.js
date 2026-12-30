@@ -1,7 +1,7 @@
 import React, { memo, useEffect, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
-import { UI } from "./campaignUi";
+import { LinearGradient } from "expo-linear-gradient";
 
 function remaining(targetIso, now) {
   if (!targetIso) return null;
@@ -42,19 +42,28 @@ function CampaignCountdown({ target, label, fallback = null, offset = 0 }) {
   // One horizontal line: "⏱ Closes in   02h 46m 12s".
   return (
     <View style={styles.wrap} accessibilityRole="timer" accessibilityLabel={`${label || ""} ${parts.map((p) => p.val + p.unit).join(" ")}`}>
-      <Ionicons name="time-outline" size={16} color={UI.gold} />
-      {label ? <Text style={styles.label} numberOfLines={1}>{label}</Text> : null}
+      <Ionicons name="time-outline" size={16} color={GOLD_INK} />
+      {label ? <Text style={styles.label} numberOfLines={1} maxFontSizeMultiplier={1.3}>{label}</Text> : null}
       <View style={styles.row}>
         {parts.map((p) => (
-          <Text key={p.unit} style={styles.val}>
-            {p.val}
-            <Text style={styles.unit}>{p.unit}</Text>
-          </Text>
+          <LinearGradient key={p.unit} colors={TILE_MAROON} start={{ x: 0, y: 0 }} end={{ x: 0, y: 1 }} style={styles.tile}>
+            <Text style={styles.val} maxFontSizeMultiplier={1.25}>
+              {p.val}
+              <Text style={styles.unit}>{p.unit}</Text>
+            </Text>
+          </LinearGradient>
         ))}
       </View>
     </View>
   );
 }
+
+// Bright gold countdown so it stands out: light gold strip, gold label, and
+// each time part in a small maroon tile with white digits.
+const GOLD_TINT = "#FFF6DF";
+const GOLD_LINE = "#EBCB7E";
+const GOLD_INK = "#8A5A00";
+const TILE_MAROON = ["#9E3A35", "#7A2622"];
 
 const styles = StyleSheet.create({
   wrap: {
@@ -62,15 +71,28 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
-    paddingHorizontal: 14,
-    height: 48,
+    paddingLeft: 12,
+    paddingRight: 8,
+    minHeight: 48,
+    paddingVertical: 7,
     borderRadius: 12,
-    backgroundColor: UI.soft,
+    backgroundColor: GOLD_TINT,
+    borderWidth: 1,
+    borderColor: GOLD_LINE,
   },
-  label: { flex: 1, minWidth: 0, fontSize: 13, fontWeight: "600", color: UI.body },
-  row: { flexDirection: "row", alignItems: "baseline", gap: 8 },
-  val: { fontSize: 18, fontWeight: "700", color: UI.brown, fontVariant: ["tabular-nums"] },
-  unit: { fontSize: 12, fontWeight: "600", color: UI.muted },
+  label: { flex: 1, minWidth: 0, fontSize: 13, fontWeight: "700", color: GOLD_INK },
+  row: { flexDirection: "row", alignItems: "center", gap: 5 },
+  tile: {
+    minWidth: 40,
+    paddingHorizontal: 6,
+    paddingVertical: 4,
+    borderRadius: 8,
+    alignItems: "center",
+    borderWidth: 1,
+    borderColor: "#6E211E",
+  },
+  val: { fontSize: 16, fontWeight: "800", color: "#FFFFFF", fontVariant: ["tabular-nums"] },
+  unit: { fontSize: 11, fontWeight: "700", color: "#F3D9B0" },
 });
 
 export default memo(CampaignCountdown);

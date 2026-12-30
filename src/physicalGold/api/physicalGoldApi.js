@@ -1664,28 +1664,62 @@ export const cancelQuery = async (queryId, userId) => {
  * @param {number} queryId - writeQuery's `ticketId`
  * @param {{ uri: string, name: string, type: string }} file - RN image-picker asset shape
  */
+// File uploads can't go through apiRequest (multipart body), so they get the
+// same session care here: the access token is refreshed first when it has
+// expired (it only lives ~15 min), and a 401/403 or a dropped connection is
+// retried once with a fresh token. Without this, the first upload after the
+// app sat idle failed and only the second tap worked.
 const uploadMultipart = async (url, file, defaultName = "upload.jpg") => {
   if (!file?.uri) throw new Error("File is required");
-  const { getAccessToken } = await import("../../services/apiClient");
-  const token = getAccessToken();
+  const { getFreshAccessToken } = await import("../../services/apiClient");
 
-  const formData = new FormData();
-  formData.append("file", {
-    uri: file.uri,
-    name: file.name || defaultName,
-    type: file.type || "image/jpeg",
-  });
+  // FormData is consumed by fetch, so build a new one for every attempt.
+  const send = (token) => {
+    const formData = new FormData();
+    formData.append("file", {
+      uri: file.uri,
+      name: file.name || defaultName,
+      type: file.type || "image/jpeg",
+    });
+    return fetch(url, {
+      method: "POST",
+      headers: {
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        Accept: "application/json",
+      },
+      body: formData,
+    });
+  };
 
-  const response = await fetch(url, {
-    method: "POST",
-    headers: {
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      Accept: "application/json",
-    },
-    body: formData,
-  });
+  let token = await getFreshAccessToken();
+  let response;
+  try {
+    response = await send(token);
+  } catch (_) {
+    // Network drop: wait a moment and try once more with a fresh token.
+    await new Promise((r) => setTimeout(r, 700));
+    if (token) token = (await getFreshAccessToken({ forceRefresh: true })) || token;
+    try {
+      response = await send(token);
+    } catch (__) {
+      throw new Error("Network error. Please check your connection and try again.");
+    }
+  }
+
+  if ((response.status === 401 || response.status === 403) && token) {
+    const fresh = await getFreshAccessToken({ forceRefresh: true });
+    if (fresh) {
+      try {
+        response = await send(fresh);
+      } catch (_) {
+        throw new Error("Network error. Please check your connection and try again.");
+      }
+    }
+  }
+
   const data = await response.json().catch(() => null);
   if (!response.ok || data?.success === false) {
+    if (response.status === 401) throw new Error("Your session has expired. Please sign in again.");
     throw new Error(data?.message || data?.error || "Failed to upload file");
   }
   return data;
@@ -1990,10 +2024,21 @@ export const isCampaignTestUser = async () => {
   return inflight;
 };
 
-const isTestCampaign = (c) =>
-  String(c?.campaignMode ?? "")
-    .trim()
-    .toUpperCase() === "TEST";
+// Checks all common audience/mode fields for `"TEST"` / `"LIVE"` so
+// a TEST campaign is never shown to a live user regardless of field name.
+const campaignAudienceMode = (c) => {
+  if (!c || typeof c !== "object") return "";
+  if (c.isTest === true || c.testCampaign === true || c.isTestCampaign === true) {
+    return "TEST";
+  }
+  for (const raw of [c.campaignMode, c.campaignType, c.mode, c.environment, c.campaignEnvironment]) {
+    const val = String(raw ?? "").trim().toUpperCase();
+    if (val === "TEST" || val === "LIVE") return val;
+  }
+  return "";
+};
+
+const isTestCampaign = (c) => campaignAudienceMode(c) === "TEST";
 
 export const fetchCampaigns = async (page = 0, size = 20, filter) => {
   const params = new URLSearchParams({
@@ -2002,7 +2047,7 @@ export const fetchCampaigns = async (page = 0, size = 20, filter) => {
   });
   if (filter) params.set("filter", filter);
   const testUser = await isCampaignTestUser();
-  // Normal users: LIVE campaigns only (test users get both, no parameter).
+  // Normal users: LIVE campaigns only (test users get both LIVE and TEST).
   if (!testUser) params.set("campaignMode", "live");
   const response = await apiGet(
     `${PHYSICAL_GOLD_BASE_URL}/campaigns?${params.toString()}`,
@@ -2035,10 +2080,15 @@ export const fetchCampaigns = async (page = 0, size = 20, filter) => {
 
 export const fetchCampaignDetail = async (campaignId) => {
   validateId(campaignId, "Campaign ID");
-  const response = await apiGet(
-    `${PHYSICAL_GOLD_BASE_URL}/campaigns/${campaignId}`,
-  );
-  return extractData(response);
+  const [testUser, response] = await Promise.all([
+    isCampaignTestUser(),
+    apiGet(`${PHYSICAL_GOLD_BASE_URL}/campaigns/${campaignId}`),
+  ]);
+  const detail = extractData(response);
+  if (!testUser && isTestCampaign(detail)) {
+    throw new Error("Campaign not found");
+  }
+  return detail;
 };
 
 export const fetchMyParticipation = async (campaignId, luckyDrawId) => {
@@ -2115,6 +2165,29 @@ export const fetchPublicParticipants = async (
     `${PHYSICAL_GOLD_BASE_URL}/campaigns/${campaignId}/lucky-draws/${luckyDrawId}/participants?page=${page}&size=${size}`,
   );
   return extractData(response) ?? { content: [], totalElements: 0 };
+};
+
+// Every participant of one lucky draw: reads the same public list page by page
+// (read-only) until the last page. Used by the Live Draw wheel (one slice each).
+export const fetchAllPublicParticipants = async (
+  campaignId,
+  luckyDrawId,
+  { pageSize = 100, maxPages = 200 } = {},
+) => {
+  const rows = [];
+  let total = 0;
+  for (let page = 0; page < maxPages; page += 1) {
+    const data = await fetchPublicParticipants(campaignId, luckyDrawId, page, pageSize);
+    const content = Array.isArray(data?.content) ? data.content : [];
+    rows.push(...content);
+    total = Number(data?.totalElements ?? rows.length) || rows.length;
+    const lastPage = data?.last === true
+      || content.length === 0
+      || rows.length >= total
+      || (Number.isFinite(Number(data?.totalPages)) && page + 1 >= Number(data.totalPages));
+    if (lastPage) break;
+  }
+  return { content: rows, totalElements: Math.max(total, rows.length) };
 };
 
 export const fetchPrizeDetail = async (winnerId, addressId) => {

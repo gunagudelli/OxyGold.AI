@@ -108,14 +108,14 @@ const LivePricesCard = memo(({
 }) => {
   const [cardW, setCardW] = useState(0);
   const rates = { gold: goldRate, gold22k: gold22kRate, silver: silverRate };
+  // Without onPress the card is display-only: no tap, no arrow.
+  const Wrap = onPress ? TouchableOpacity : View;
+  const wrapProps = onPress
+    ? { accessibilityRole: "button", activeOpacity: 0.9, onPress, accessibilityLabel: "Live gold and silver prices — open all rates" }
+    : { accessible: true, accessibilityLabel: "Live gold and silver prices" };
   return (
     <View style={styles.dashWrap}>
-      <TouchableOpacity accessibilityRole="button"
-        style={styles.dashTouch}
-        activeOpacity={0.9}
-        onPress={onPress}
-        accessibilityLabel="Live gold and silver prices — open all rates"
-      >
+      <Wrap style={styles.dashTouch} {...wrapProps}>
         <LinearGradient
           colors={CARD_GRADIENT}
           start={{ x: 0, y: 0 }}
@@ -139,7 +139,7 @@ const LivePricesCard = memo(({
                     })}`
                   : ratesUnavailable ? "Unavailable" : "Updating…"}
               </Text>
-              <Ionicons name="chevron-forward" size={13} color={pgTheme.colors.textMuted} />
+              {onPress ? <Ionicons name="chevron-forward" size={13} color={pgTheme.colors.textMuted} /> : null}
             </View>
           </View>
           {ratesUnavailable && !goldRate.price && !gold22kRate.price && !silverRate.price ? (
@@ -178,7 +178,7 @@ const LivePricesCard = memo(({
             </View>
           )}
         </LinearGradient>
-      </TouchableOpacity>
+      </Wrap>
     </View>
   );
 });
@@ -188,7 +188,7 @@ const styles = StyleSheet.create({
     flex: 1,
     minWidth: 0,
     alignItems: "center",
-    paddingVertical: 2,
+    paddingVertical: 0,
     paddingHorizontal: 2,
   },
   rateText: { maxWidth: "100%", alignItems: "center" },
@@ -196,7 +196,7 @@ const styles = StyleSheet.create({
   rateSeparator: {
     width: StyleSheet.hairlineWidth,
     alignSelf: "stretch",
-    marginVertical: 6,
+    marginVertical: 4,
     backgroundColor: "#E4D2A8",
   },
   rateLabel: { fontSize: 12, fontWeight: "500", color: pgTheme.colors.textMuted },
@@ -205,10 +205,10 @@ const styles = StyleSheet.create({
     fontWeight: "700",
     color: pgTheme.colors.text,
     fontVariant: ["tabular-nums"],
-    marginTop: 1,
+    marginTop: 0,
   },
   rateUnit: { fontSize: 11, fontWeight: "400", color: pgTheme.colors.textMuted },
-  changePill: { marginTop: 4, paddingHorizontal: 6, paddingVertical: 1.5, borderRadius: 8 },
+  changePill: { marginTop: 3, paddingHorizontal: 6, paddingVertical: 1, borderRadius: 8 },
   changeUp: { backgroundColor: pgTheme.colors.successTint },
   changeDown: { backgroundColor: pgTheme.colors.dangerTint },
   rateChangeText: { fontSize: 10.5, fontWeight: "600", fontVariant: ["tabular-nums"] },
@@ -222,9 +222,9 @@ const styles = StyleSheet.create({
   },
   dashCard: {
     paddingHorizontal: pgTheme.space.sm + 2,
-    paddingTop: pgTheme.space.sm,
-    paddingBottom: pgTheme.space.sm + 4,
-    gap: pgTheme.space.sm,
+    paddingTop: pgTheme.space.sm - 1,
+    paddingBottom: pgTheme.space.sm,
+    gap: pgTheme.space.xs + 2,
     borderRadius: pgTheme.radius.lg - 1,
     overflow: "hidden",
   },

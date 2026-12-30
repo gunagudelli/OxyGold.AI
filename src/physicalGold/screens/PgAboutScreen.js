@@ -82,7 +82,7 @@ export default function PgAboutScreen({ navigation }) {
             />
           ))}
         </View>
-        <Text style={styles.copyright}>© 2026 OxyGold by OXYIDEAS PARTNERS LLP</Text>
+        <Text style={styles.copyright}>© 2026 OXYGOLD by OXYIDEAS PARTNERS LLP</Text>
       </ScrollView>
     </PgLayout>
   );

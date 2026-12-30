@@ -1,5 +1,5 @@
 import * as pgTheme from "../theme";
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   View,
   Text,
@@ -27,6 +27,19 @@ const C = {
   error: pgTheme.colors.danger,
 };
 
+const RESEND_SECONDS = 30;
+
+// Reads a JSON body without crashing on an HTML/empty error page (e.g. a 502),
+// so the user sees a friendly message instead of "JSON Parse error".
+const readJson = async (res) => {
+  const text = await res.text();
+  try {
+    return text ? JSON.parse(text) : {};
+  } catch (_) {
+    return { message: res.ok ? undefined : "Server is busy right now. Please try again in a moment." };
+  }
+};
+
 // ─── Half-screen login sheet ────────────────────────────────────────────────
 // Shown in place of a full navigation to the Login screen whenever a guest
 // taps something that needs an account (Add to Cart, Buy Now, Wishlist).
@@ -39,10 +52,19 @@ const GuestLoginSheet = ({ visible, onClose, onSuccess, lightActions }) => {
   const [phone, setPhone] = useState("");
   const [otp, setOtp] = useState("");
   const [sessionId, setSessionId] = useState("");
+  const [mode, setMode] = useState("Login"); // tab the user picked: 'Login' | 'Register'
   const [authMode, setAuthMode] = useState("Login"); // 'Login' | 'Register' — whichever the send-OTP step succeeded with
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState(""); // friendly hint when the other tab is needed
+  const [resendIn, setResendIn] = useState(0); // seconds until "Resend OTP" is allowed
   const requestRef = useRef(0);
+
+  useEffect(() => {
+    if (resendIn <= 0) return undefined;
+    const t = setTimeout(() => setResendIn((r) => r - 1), 1000);
+    return () => clearTimeout(t);
+  }, [resendIn]);
 
   const reset = () => {
     requestRef.current += 1;
@@ -51,9 +73,29 @@ const GuestLoginSheet = ({ visible, onClose, onSuccess, lightActions }) => {
     setPhone("");
     setOtp("");
     setSessionId("");
+    setMode("Login");
     setAuthMode("Login");
     setError("");
+    setNotice("");
+    setResendIn(0);
     setLoading(false);
+  };
+
+  const backToPhone = () => {
+    requestRef.current += 1;
+    setStep("phone");
+    setOtp("");
+    setSessionId("");
+    setError("");
+    setResendIn(0);
+    setLoading(false);
+  };
+
+  const switchMode = (next) => {
+    if (loading || next === mode) return;
+    setMode(next);
+    setError("");
+    setNotice("");
   };
 
   const handleClose = () => {
@@ -74,9 +116,9 @@ const GuestLoginSheet = ({ visible, onClose, onSuccess, lightActions }) => {
         whatsappNumber: "",
       }),
     });
-    const data = await res.json();
+    const data = await readJson(res);
     if (!res.ok) {
-      const error = new Error(data?.message || "Failed to send OTP");
+      const error = new Error(data?.message || data?.error || "Failed to send OTP");
       error.status = res.status;
       throw error;
     }
@@ -85,40 +127,74 @@ const GuestLoginSheet = ({ visible, onClose, onSuccess, lightActions }) => {
 
   const handleSendOtp = async () => {
     setError("");
-    if (!/^[6-9]\d{9}$/.test(phone)) {
+    setNotice("");
+    if (!/^[6-9]\d{9}$/.test(phone) || /^(\d)\1{9}$/.test(phone)) {
       setError("Enter a valid 10-digit mobile number");
       return;
     }
     const requestId = ++requestRef.current;
     setLoading(true);
     try {
-      // We don't know upfront whether this number already has an account —
-      // try Login first (the common case for a returning shopper), and if
-      // that's rejected (number not registered yet), fall back to Register
-      // so a genuinely new guest still gets through in the same flow.
+      // Send as the tab the user picked (same calls as the web Login and
+      // Register pages). If they picked the wrong one, move them to the
+      // right tab with a clear message instead of a raw server error.
       let data;
-      let mode = "Login";
+      const used = mode;
       try {
-        data = await sendOtpAs("Login");
-      } catch (loginError) {
-        // The server answers an unregistered number with messages like
-        // "You are unable to login Please Register" — treat any of these as
-        // "no account yet" and continue as a sign-up (same API the web
-        // Register page uses: userType "Register").
-        const accountMissing = loginError?.status === 404 ||
-          /user (is )?(not found|not registered)|user (does not|doesn't) exist|no account|account does not exist|please register|unable to login|not registered/i.test(loginError?.message || "");
-        if (!accountMissing) throw loginError;
-        mode = "Register";
-        data = await sendOtpAs("Register");
+        data = await sendOtpAs(mode);
+      } catch (firstError) {
+        const msg = firstError?.message || "";
+        if (mode === "Login") {
+          // The server answers an unregistered number with messages like
+          // "You are unable to login Please Register".
+          const accountMissing = firstError?.status === 404 ||
+            /user (is )?(not found|not registered)|user (does not|doesn't) exist|no account|account does not exist|please register|unable to login|not registered/i.test(msg);
+          if (!accountMissing) throw firstError;
+          if (requestId !== requestRef.current) return;
+          setMode("Register");
+          setNotice("This mobile number is not registered. Please proceed with registration.");
+          return;
+        }
+        const alreadyRegistered = /already (registered|exists?)|user exists|please login|registered already/i.test(msg);
+        if (!alreadyRegistered) throw firstError;
+        if (requestId !== requestRef.current) return;
+        setMode("Login");
+        setNotice("This mobile number is already registered. Please log in using your existing account.");
+        return;
       }
       if (requestId !== requestRef.current) return;
-      const nextSessionId = data?.mobileOtpSessionId || data?.data?.mobileOtpSessionId || "";
+      const nextSessionId =
+        data?.mobileOtpSessionId || data?.data?.mobileOtpSessionId || data?.result?.mobileOtpSessionId || "";
       if (!nextSessionId) throw new Error("We couldn't start OTP verification. Please try again.");
-      setAuthMode(mode);
+      setMode(used);
+      setAuthMode(used);
       setSessionId(nextSessionId);
+      setOtp("");
+      setResendIn(RESEND_SECONDS);
       setStep("otp");
     } catch (err) {
       if (requestId === requestRef.current) setError(err.message || "Something went wrong. Please try again.");
+    } finally {
+      if (requestId === requestRef.current) setLoading(false);
+    }
+  };
+
+  const handleResendOtp = async () => {
+    if (loading || resendIn > 0) return;
+    setError("");
+    const requestId = ++requestRef.current;
+    setLoading(true);
+    try {
+      const data = await sendOtpAs(authMode);
+      if (requestId !== requestRef.current) return;
+      const nextSessionId =
+        data?.mobileOtpSessionId || data?.data?.mobileOtpSessionId || data?.result?.mobileOtpSessionId || "";
+      if (!nextSessionId) throw new Error("We couldn't resend the OTP. Please try again.");
+      setSessionId(nextSessionId);
+      setOtp("");
+      setResendIn(RESEND_SECONDS);
+    } catch (err) {
+      if (requestId === requestRef.current) setError(err.message || "Couldn't resend OTP. Please try again.");
     } finally {
       if (requestId === requestRef.current) setLoading(false);
     }
@@ -145,8 +221,8 @@ const GuestLoginSheet = ({ visible, onClose, onSuccess, lightActions }) => {
           userRole: "user",
         }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data?.message || "Invalid OTP");
+      const data = await readJson(res);
+      if (!res.ok) throw new Error(data?.message || data?.error || "Invalid OTP");
       if (requestId !== requestRef.current) return;
 
       const tokenPayload = data?.data?.accessToken
@@ -154,7 +230,7 @@ const GuestLoginSheet = ({ visible, onClose, onSuccess, lightActions }) => {
             accessToken: data.data.accessToken,
             refreshToken: data.data.refreshToken,
             expiresIn: data.data.expiresIn,
-            userId: data.data.userId,
+            userId: data.data.userId ?? data.data.id ?? data?.userId ?? null,
             userPhone: phone,
             tokenType: data.data.tokenType || "Bearer",
           }
@@ -215,7 +291,9 @@ const GuestLoginSheet = ({ visible, onClose, onSuccess, lightActions }) => {
             showsVerticalScrollIndicator={false}
           >
           <View style={s.headerRow}>
-            <Text style={s.title}>{step === "phone" ? "Login to continue" : "Enter OTP"}</Text>
+            <Text style={s.title}>
+              {step === "otp" ? "Enter OTP" : mode === "Register" ? "Create your account" : "Login to continue"}
+            </Text>
             <TouchableOpacity accessibilityRole="button" accessibilityLabel="Close" onPress={handleClose} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
               <Ionicons name="close" size={22} color={C.muted} />
             </TouchableOpacity>
@@ -223,12 +301,34 @@ const GuestLoginSheet = ({ visible, onClose, onSuccess, lightActions }) => {
 
           <Text style={s.subtitle}>
             {step === "phone"
-              ? "Sign in to add items to your cart and checkout."
+              ? mode === "Register"
+                ? "New here? Register with your mobile number to start buying."
+                : "Sign in to add items to your cart and checkout."
               : `OTP sent to +91 ${phone}`}
           </Text>
 
           {step === "phone" ? (
             <>
+              <View style={s.tabs} accessibilityRole="tablist">
+                {["Login", "Register"].map((m) => {
+                  const active = mode === m;
+                  return (
+                    <TouchableOpacity
+                      key={m}
+                      accessibilityRole="tab"
+                      accessibilityState={{ selected: active }}
+                      style={[s.tab, active && s.tabActive]}
+                      onPress={() => switchMode(m)}
+                      activeOpacity={0.85}
+                    >
+                      <Text style={[s.tabText, active && s.tabTextActive]} maxFontSizeMultiplier={1.3}>
+                        {m}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+
               <View style={s.otpRow}>
                 <View style={[s.inputRow, { flex: 1 }]}>
                   <Text style={s.prefix}>+91</Text>
@@ -259,6 +359,12 @@ const GuestLoginSheet = ({ visible, onClose, onSuccess, lightActions }) => {
                 </TouchableOpacity>
               </View>
 
+              {!!notice && (
+                <View style={s.noticeBox} accessibilityLiveRegion="polite">
+                  <Ionicons name="information-circle" size={18} color={pgTheme.colors.primary} />
+                  <Text style={s.noticeText}>{notice}</Text>
+                </View>
+              )}
               {!!error && <Text style={s.errorText}>{error}</Text>}
             </>
           ) : (
@@ -299,9 +405,22 @@ const GuestLoginSheet = ({ visible, onClose, onSuccess, lightActions }) => {
 
               {!!error && <Text style={s.errorText}>{error}</Text>}
 
-              <TouchableOpacity accessibilityRole="button" onPress={() => setStep("phone")} style={s.changeNumberBtn}>
-                <Text style={s.changeNumberText}>Change number</Text>
-              </TouchableOpacity>
+              <View style={s.otpLinks}>
+                <TouchableOpacity accessibilityRole="button" onPress={backToPhone} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+                  <Text style={s.changeNumberText}>Change number</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  accessibilityState={{ disabled: resendIn > 0 || loading }}
+                  onPress={handleResendOtp}
+                  disabled={resendIn > 0 || loading}
+                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                >
+                  <Text style={[s.changeNumberText, (resendIn > 0 || loading) && s.resendWait]}>
+                    {resendIn > 0 ? `Resend OTP in ${resendIn}s` : "Resend OTP"}
+                  </Text>
+                </TouchableOpacity>
+              </View>
             </>
           )}
           </ScrollView>
@@ -384,6 +503,37 @@ const s = StyleSheet.create({
   lightCta: { backgroundColor: pgTheme.colors.offerBg },
   lightCtaInk: { color: pgTheme.colors.goldInk },
   errorText: { color: C.error, fontSize: pgTheme.type.small.fontSize, marginTop: 10 },
-  changeNumberBtn: { alignSelf: "center", marginTop: 14 },
+  otpLinks: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginTop: 14, gap: 12 },
+  resendWait: { color: C.muted },
+  noticeBox: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 8,
+    marginTop: 12,
+    padding: 10,
+    borderRadius: pgTheme.radius.md,
+    backgroundColor: pgTheme.colors.bgSubtle,
+    borderWidth: 1,
+    borderColor: C.border,
+  },
+  noticeText: { flex: 1, color: C.charcoal, fontSize: pgTheme.type.small.fontSize, lineHeight: 18 },
+  tabs: {
+    flexDirection: "row",
+    backgroundColor: pgTheme.colors.bgSubtle,
+    borderRadius: pgTheme.radius.md,
+    padding: 4,
+    marginBottom: 14,
+  },
+  tab: { flex: 1, minHeight: 38, borderRadius: 8, alignItems: "center", justifyContent: "center" },
+  tabActive: {
+    backgroundColor: pgTheme.colors.bg,
+    shadowColor: "#000",
+    shadowOpacity: 0.08,
+    shadowRadius: 3,
+    shadowOffset: { width: 0, height: 1 },
+    elevation: 1,
+  },
+  tabText: { fontSize: pgTheme.type.body.fontSize, fontWeight: "500", color: C.muted },
+  tabTextActive: { color: C.charcoal, fontWeight: "600" },
   changeNumberText: { color: C.emerald, fontSize: pgTheme.type.body.fontSize, fontWeight: "500" },
 });

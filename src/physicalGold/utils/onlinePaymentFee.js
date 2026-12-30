@@ -1,5 +1,5 @@
 // Online payment fee shown at checkout, same as the website: online payments
-// (Cashfree) carry a 2% fee on the amount due; OxyGold Wallet and Cash on
+// (Cashfree) carry a 2% fee on the amount due; OXYGOLD Wallet and Cash on
 // Delivery carry none. Display only: the amount charged is the one the server
 // returns for the order.
 export const ONLINE_FEE_PERCENT = 2;

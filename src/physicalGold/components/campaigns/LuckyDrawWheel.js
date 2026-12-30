@@ -6,8 +6,12 @@ import { winnerDisplayName } from "./campaignUi";
 import { playLuckySound } from "./luckySound";
 
 // Live lucky-draw wheel, same rules as the web (LuckyDrawWheel.tsx): the
-// winner the server published plus up to 7 masked participants, padded to 6
-// slices; the wheel always stops on the published winner. Display only:
+// winner the server published plus every other participant of the draw: one
+// slice per participant (3 entries → 3 slices, 50 → 50), no repeated names,
+// no padding and no limit. Names shrink to fit their slice; on a crowded
+// wheel the name under the pointer is shown below it as the wheel slows.
+// Names are shown as the participant list gives them (full names); the
+// winner's slice uses their name from that list too. The wheel always stops on the published winner. Display only:
 // nothing is picked on the phone.
 //
 // Look: deep-emerald slices with fine gold dividers, a metallic gold rim with
@@ -32,29 +36,34 @@ const ACCEL_SHARE = 0.16; // part of the spin time spent speeding up
 const DECEL_POWER = 4; // ease-out power of the slow-down
 
 export function buildWheelSlices(participants, winner) {
-  const winnerLabel = winner?.maskedWinnerName || "Winner";
+  let winnerLabel = (winner ? winnerDisplayName(winner).name : "") || "Winner"; // full name when the result has it
   const winnerId = winner ? `win-${winner.rank}-${winner.publicWinnerId}` : "win-0";
   const pool = [];
+  const seen = new Set();
   let skippedWinner = false;
+  const winRank = winner?.rank != null ? Number(winner.rank) : null;
   for (const p of participants || []) {
-    if (pool.length >= 7) break;
-    if (winner && !skippedWinner && p.maskedName === winner.maskedWinnerName) {
+    // The winner has its own slice: skip their participant row (matched by
+    // rank, else by the masked name).
+    const isWinRow = winner && !skippedWinner && (
+      (winRank != null && p.winningRank != null && Number(p.winningRank) === winRank)
+      || p.maskedName === winner.maskedWinnerName
+    );
+    if (isWinRow) {
       skippedWinner = true;
+      if (p.maskedName) winnerLabel = String(p.maskedName).trim() || winnerLabel; // same full name as everyone else
       continue;
     }
-    pool.push({ id: `p-${p.publicParticipantId}`, label: p.maskedName || "Entry", isWinner: false });
+    const key = p.publicParticipantId != null ? String(p.publicParticipantId) : null;
+    if (key && seen.has(key)) continue; // same entry listed twice
+    if (key) seen.add(key);
+    pool.push({ id: `p-${key ?? pool.length}`, label: p.maskedName || "Entry", isWinner: false });
   }
   const slices = [{ id: winnerId, label: winnerLabel, isWinner: true }, ...pool];
-  let pad = 0;
-  while (slices.length < 6) {
-    const fb = pool.length > 0 ? pool[pad % pool.length] : { id: `slot-${pad}`, label: `Entry #${pad + 1}` };
-    slices.push({ id: `pad-${pad}-${fb.id}`, label: fb.label, isWinner: false });
-    pad += 1;
-  }
   const target = Math.min(2, slices.length - 1);
   const [win] = slices.splice(0, 1);
   slices.splice(target, 0, win);
-  return { slices: slices.slice(0, 10), winnerIndex: target };
+  return { slices, winnerIndex: target };
 }
 
 const toRad = (deg) => ((deg - 90) * Math.PI) / 180;
@@ -74,15 +83,47 @@ const LABEL_LEN = LABEL_END - LABEL_START;
 const LABEL_MID = (LABEL_START + LABEL_END) / 2;
 const CHAR_W = 0.6; // average glyph width as a share of the font size
 const MIN_FONT = 8;
-function labelLayout(raw, count) {
+// Crowded wheel (more than 8 slices): one line per name, set against the rim
+// where the slice is widest. The font is the largest whose height fits the
+// slice along the whole name (long names go a little smaller, down to 6, so
+// full names show); a name too long even then ends with "…". Nothing crosses
+// the slice lines.
+const TEXT_H = 1.4; // text box height as a share of the font size
+const CROWD_MIN_FONT = 6;
+const CROWD_CHAR_W = 0.68; // a little wider than average: bold names never run past the line
+function crowdedLayout(text, count, fixedFont) {
+  const tanH = Math.tan(Math.PI / count);
+  const maxFont = Math.min(11.5, (2 * LABEL_END * tanH) / TEXT_H);
+  // Very crowded wheels (100+): names may go below 6 so they still fit whole;
+  // the name under the pointer is shown large below the wheel as it slows.
+  const floor = Math.min(CROWD_MIN_FONT, maxFont * 0.5);
+  const room = (font) => LABEL_END - Math.max(LABEL_START, (TEXT_H * font) / (2 * tanH));
+  const len = (font, chars) => CROWD_CHAR_W * font * chars;
+  let font = fixedFont != null ? Math.min(fixedFont, maxFont) : maxFont;
+  while (fixedFont == null && font > floor && len(font, text.length) > room(font)) font = Math.max(floor, font - 0.25);
+  let line = text;
+  if (len(font, text.length) > room(font)) {
+    const maxChars = Math.max(2, Math.floor(room(font) / (CROWD_CHAR_W * font)));
+    line = `${text.slice(0, maxChars - 1).trim()}…`;
+  }
+  return { lines: [line], fontSize: font, x: LABEL_END, anchor: "end" };
+}
+
+function labelLayout(raw, count, fixedFont) {
   const text = String(raw || "Entry").trim();
-  const base = count > 8 ? 11.5 : 13;
+  if (count > 8) return crowdedLayout(text, count, fixedFont);
   const sliceRad = (Math.PI * 2) / count;
-  const chord = 2 * LABEL_MID * Math.sin(sliceRad / 2); // slice width at the label
+  const chord = count > 1 ? 2 * LABEL_MID * Math.sin(sliceRad / 2) : LABEL_LEN; // slice width at the label
+  // The name runs along the slice, so its height must fit the slice width
+  // (only limits crowded wheels; 8 or fewer slices are unchanged).
+  const chordFont = chord * 0.78;
+  const base = Math.min(count > 8 ? 11.5 : 13, chordFont);
+  const minFont = Math.min(MIN_FONT, chordFont);
   const fitLen = (len) => LABEL_LEN / (CHAR_W * len);
   if (fitLen(text.length) >= base) return { lines: [text], fontSize: base };
   const spaces = [...text.matchAll(/\s+/g)].map((m) => m.index);
-  if (spaces.length) {
+  const twoLineFont = (chord * 0.86) / 2.3;
+  if (spaces.length && twoLineFont >= MIN_FONT) {
     const half = text.length / 2;
     const cut = spaces.reduce((a, b) => (Math.abs(b - half) < Math.abs(a - half) ? b : a));
     const lines = [text.slice(0, cut).trim(), text.slice(cut).trim()];
@@ -90,7 +131,7 @@ function labelLayout(raw, count) {
     const fontSize = Math.max(MIN_FONT, Math.min(base, fitLen(longest), (chord * 0.86) / 2.3));
     return { lines, fontSize };
   }
-  const fontSize = Math.max(MIN_FONT, Math.min(base, fitLen(text.length)));
+  const fontSize = Math.max(minFont, Math.min(base, fitLen(text.length)));
   const maxChars = Math.floor(LABEL_LEN / (CHAR_W * fontSize));
   return { lines: [text.length > maxChars ? `${text.slice(0, maxChars - 1)}…` : text], fontSize };
 }
@@ -103,9 +144,13 @@ const WheelFace = memo(function WheelFace({ slices, winnerIndex, locked, px }) {
   const sliceDeg = 360 / count;
   // One font size for every name (the size the longest name needs), so the
   // wheel reads evenly.
+  // Up to 8 slices: one shared size. Crowded wheel: each name its own size,
+  // so short names stay large and long ones shrink just enough.
   const layouts = slices.map((s) => labelLayout(s.label, count));
   const fontSize = Math.min(...layouts.map((l) => l.fontSize));
+  const crowded = count > 8;
   const lineH = fontSize * 1.15;
+  const divider = count > 60 ? 0.5 : count > 24 ? 0.8 : 1.2; // thinner dividers on crowded wheels
   return (
     <Svg width={px} height={px} viewBox={`0 0 ${VB} ${VB}`}>
       <Defs>
@@ -142,18 +187,23 @@ const WheelFace = memo(function WheelFace({ slices, winnerIndex, locked, px }) {
         const base = count % 2 === 1 && i === count - 1 ? SLICE_ODD_LAST : SLICE_COLORS[i % 2];
         const mid = start + sliceDeg / 2;
         const { lines } = layouts[i];
+        const fs = crowded ? layouts[i].fontSize : fontSize;
         return (
           <G key={slice.id}>
-            <Path d={slicePath(start, start + sliceDeg)} fill={isWin ? "url(#wheelWin)" : base} stroke={GOLD_LINE} strokeWidth={1.2} strokeOpacity={0.85} />
+            {count === 1 ? (
+              <Circle cx={C} cy={C} r={R} fill={isWin ? "url(#wheelWin)" : base} />
+            ) : (
+              <Path d={slicePath(start, start + sliceDeg)} fill={isWin ? "url(#wheelWin)" : base} stroke={GOLD_LINE} strokeWidth={divider} strokeOpacity={0.85} />
+            )}
             <G transform={`translate(${C} ${C}) rotate(${mid - 90})`}>
               {lines.map((line, li) => (
                 <SvgText
                   key={li}
-                  x={LABEL_MID}
-                  y={(li - (lines.length - 1) / 2) * lineH + fontSize * 0.36}
-                  textAnchor="middle"
+                  x={layouts[i].x ?? LABEL_MID}
+                  y={(li - (lines.length - 1) / 2) * lineH + fs * 0.36}
+                  textAnchor={layouts[i].anchor ?? "middle"}
                   fill={isWin ? "#3A2608" : LABEL}
-                  fontSize={fontSize}
+                  fontSize={fs}
                   fontWeight={isWin ? "700" : "600"}
                 >
                   {line}
@@ -226,6 +276,13 @@ function LuckyDrawWheel({ participants, winner, locked, reduced, spinDurationSec
     [winner?.publicWinnerId, winner?.rank],
   );
   const sliceDeg = 360 / slices.length;
+  // Crowded wheel (names smaller than the normal minimum): show the name under
+  // the pointer below the wheel during the last turn, as it slows down.
+  const crowded = useMemo(
+    () => slices.length > 8 && Math.min(...slices.map((sl) => labelLayout(sl.label, slices.length).fontSize)) < MIN_FONT,
+    [slices],
+  );
+  const [pointerName, setPointerName] = React.useState("");
   // Winner slice centre ends exactly under the pointer.
   const target = TURNS * 360 + (360 - (winnerIndex * sliceDeg + sliceDeg / 2));
 
@@ -278,6 +335,24 @@ function LuckyDrawWheel({ participants, winner, locked, reduced, spinDurationSec
     return () => a.stop();
   }, [locked, reduced, glow]);
 
+  useEffect(() => {
+    if (!crowded || reduced) return undefined;
+    let lastIdx = -1;
+    let lastAt = 0;
+    const id = angle.addListener(({ value }) => {
+      if (value < target - 360) return; // fast turns: too quick to read
+      const now = Date.now();
+      if (now - lastAt < 60) return;
+      const pos = (((360 - (value % 360)) % 360) + 360) % 360; // wheel angle under the pointer
+      const idx = Math.min(slices.length - 1, Math.floor(pos / sliceDeg));
+      if (idx === lastIdx) return;
+      lastIdx = idx;
+      lastAt = now;
+      setPointerName(slices[idx]?.label || "");
+    });
+    return () => angle.removeListener(id);
+  }, [crowded, reduced, angle, target, slices, sliceDeg]);
+
   const rotate = angle.interpolate({ inputRange: [0, target], outputRange: ["0deg", `${target}deg`] });
   const pointerRotate = nudge.interpolate({ inputRange: [0, 1], outputRange: ["0deg", "-9deg"] });
   const scale = px / VB;
@@ -305,7 +380,7 @@ function LuckyDrawWheel({ participants, winner, locked, reduced, spinDurationSec
           </Svg>
         </Animated.View>
 
-        {/* OxyGold symbol at the centre (stays upright) */}
+        {/* OXYGOLD symbol at the centre (stays upright) */}
         <View pointerEvents="none" style={[styles.hubIcon, { width: px, height: px }]}>
           <Image
             source={OG_MARK}
@@ -332,6 +407,14 @@ function LuckyDrawWheel({ participants, winner, locked, reduced, spinDurationSec
         </Animated.View>
       </View>
 
+      {crowded && !locked && pointerName ? (
+        <View style={styles.winnerTag}>
+          <Ionicons name="caret-up" size={13} color="#8A6414" />
+          <Text style={styles.winnerTagText} numberOfLines={1}>
+            <Text style={styles.winnerTagStrong}>{pointerName}</Text>
+          </Text>
+        </View>
+      ) : null}
       {locked && winner ? (
         <View style={styles.winnerTag}>
           <Ionicons name="trophy" size={14} color="#8A6414" />

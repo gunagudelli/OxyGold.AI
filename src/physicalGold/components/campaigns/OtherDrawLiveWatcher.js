@@ -162,6 +162,7 @@ function OtherDrawLiveWatcher({
       winner={live.winner}
       participants={live.participants}
       participantsTotal={live.total}
+      drawKey={`${campaignId}:${live.drawId}`}
       rewards={rewardsForDraw ? rewardsForDraw(live.drawId) : []}
       isCurrentUserWinner={isMe}
       claimAvailable={Boolean(live.myWin?.claimAvailable)}

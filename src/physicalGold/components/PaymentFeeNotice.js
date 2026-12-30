@@ -5,12 +5,12 @@ import * as pgTheme from "../theme";
 import { ONLINE_FEE_PERCENT } from "../utils/onlinePaymentFee";
 
 // Cart tip, as on the website: online payment carries the 2% fee and paying
-// from the OxyGold Wallet saves it.
+// from the OXYGOLD Wallet saves it.
 const SAVE_INK = pgTheme.colors.discountInk; // same green as the "% OFF" badges
 const SAVE_BG = pgTheme.colors.discountBg;
 
 // Compact white card (same look as the cart items): green wallet icon, one
-// clear line "Save 2% with OxyGold Wallet", a short note, and "Load" on the right.
+// clear line "Save 2% with OXYGOLD Wallet", a short note, and "Load" on the right.
 function PaymentFeeNotice({ paymentMode = "CASHFREE", onLoadWallet, style }) {
   if (paymentMode !== "CASHFREE") return null;
   return (
@@ -21,7 +21,7 @@ function PaymentFeeNotice({ paymentMode = "CASHFREE", onLoadWallet, style }) {
       <View style={styles.copy}>
         <Text style={styles.title} numberOfLines={1}>
           Save <Text style={styles.percent}>{ONLINE_FEE_PERCENT}%</Text> with
-          OxyGold Wallet
+          OXYGOLD Wallet
         </Text>
         <Text style={styles.note} numberOfLines={2}>
           Avoid the {ONLINE_FEE_PERCENT}% online payment fee at checkout.
@@ -30,7 +30,7 @@ function PaymentFeeNotice({ paymentMode = "CASHFREE", onLoadWallet, style }) {
       {onLoadWallet ? (
         <TouchableOpacity
           accessibilityRole="button"
-          accessibilityLabel="Load amount to OxyGold Wallet"
+          accessibilityLabel="Load amount to OXYGOLD Wallet"
           onPress={onLoadWallet}
           activeOpacity={0.75}
           hitSlop={8}

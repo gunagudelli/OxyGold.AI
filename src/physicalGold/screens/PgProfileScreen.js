@@ -64,7 +64,7 @@ const SectionHead = ({ title, subtitle }) => (
 // Without this, typing into one field re-rendered the whole Personal
 // Information section on every character, which is what felt laggy.
 const InfoRow = React.memo(
-  ({ label, required, value, placeholder, editing, editable = true, fieldKey, onFieldChange, last, verified, ...inputProps }) => {
+  ({ label, required, value, placeholder, editing, editable = true, fieldKey, onFieldChange, onAdd, last, verified, ...inputProps }) => {
     const [focused, setFocused] = useState(false);
     // Edit mode: clean stacked field — label on top, full-width input below.
     if (editing) {
@@ -114,9 +114,13 @@ const InfoRow = React.memo(
         />
       ) : (
         <View style={styles.infoValueRow}>
-          <Text style={[styles.infoValue, !value && styles.infoValueEmpty]}>
-            {value || "Not provided"}
-          </Text>
+          {value ? (
+            <Text style={styles.infoValue}>{value}</Text>
+          ) : editable && onAdd ? (
+            <AddLink label={label} onPress={onAdd} />
+          ) : (
+            <Text style={[styles.infoValue, styles.infoValueEmpty]}>—</Text>
+          )}
           {verified && value && (
             <View style={styles.verifiedBadge}>
               <Ionicons name="checkmark-circle" size={12} color={T.gold} />
@@ -128,6 +132,22 @@ const InfoRow = React.memo(
     </View>
     );
   },
+);
+
+// Shown in place of an empty value: a gentle prompt that opens edit mode,
+// instead of a grey "Not provided".
+const AddLink = ({ label, onPress }) => (
+  <TouchableOpacity
+    accessibilityRole="button"
+    accessibilityLabel={`Add ${label}`}
+    onPress={onPress}
+    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+    style={styles.addLink}
+    activeOpacity={0.7}
+  >
+    <Ionicons name="add-circle-outline" size={15} color={pgTheme.colors.goldDeep} />
+    <Text style={styles.addLinkText}>Add</Text>
+  </TouchableOpacity>
 );
 
 // ─── Main Component ──────────────────────────────────────────────────────────
@@ -151,6 +171,8 @@ const PgProfileScreen = ({ navigation, route }) => {
   const [formData, setFormData] = useState({});
   // Stable across renders (functional update, no `formData` in the
   // dependency array) — this is what InfoRow relies on to stay memoized.
+  const startEditing = useCallback(() => setEditing(true), []);
+
   const handleFieldChange = useCallback((key, text) => {
     setFormData((prev) => ({ ...prev, [key]: text }));
   }, []);
@@ -170,7 +192,9 @@ const PgProfileScreen = ({ navigation, route }) => {
   // Full-screen loader only on the first load for this account; reloading
   // after Save refreshes the details in place.
   const loadedForRef = useRef(null);
-  const fetchProfileData = async () => {
+  // afterSave: the reload right after a successful save. If that reload fails,
+  // the saved values stay on screen and no error popup is shown.
+  const fetchProfileData = async ({ afterSave = false } = {}) => {
     if (!userId) {
       setLoading(false);
       return;
@@ -272,7 +296,9 @@ const PgProfileScreen = ({ navigation, route }) => {
       }
     } catch (e) {
       // For new users or 404, just show empty profile (no error)
-      if (e?.status === 404) {
+      if (afterSave) {
+        // Reload after a successful save failed: keep the values just saved on screen.
+      } else if (e?.status === 404) {
         setProfile({});
         const emptyFormData = {
           firstName: "",
@@ -298,7 +324,7 @@ const PgProfileScreen = ({ navigation, route }) => {
             ]
           );
         }, 500);
-      } else if (e?.status >= 500) {
+      } else if (e?.status >= 500 && !afterSave) {
         // Only show error for actual server errors
         Alert.alert("Error", "Server error. Please try again later.");
       }
@@ -419,8 +445,8 @@ const PgProfileScreen = ({ navigation, route }) => {
       );
 
 
-      // Refresh profile data from API after save
-      await fetchProfileData();
+      // Refresh profile data from API after save (quietly: the save itself worked)
+      await fetchProfileData({ afterSave: true });
 
       setEditing(false);
       Alert.alert("Success", "Profile updated successfully");
@@ -450,7 +476,7 @@ const PgProfileScreen = ({ navigation, route }) => {
         const res = await writeQuery({
           userId: Number(userId),
           email,
-          query: `Account Deletion Request\n\nMobile: ${formData.mobileNumber || userPhone || "-"}\nReason: Requested via OxyGold mobile app`,
+          query: `Account Deletion Request\n\nMobile: ${formData.mobileNumber || userPhone || "-"}\nReason: Requested via OXYGOLD mobile app`,
         });
         const ticketId = res?.randomTicketId || res?.ticketId || res?.id;
         Alert.alert(
@@ -620,12 +646,15 @@ const PgProfileScreen = ({ navigation, route }) => {
                 <Text style={styles.heroContact}>{formData.mobileNumber || userPhone}</Text>
               </View>
             )}
-            <View style={styles.heroContactRow}>
-              <Ionicons name="mail-outline" size={13} color={HERO_INK} />
-              <Text style={styles.heroContact} numberOfLines={2}>
-                {formData.email || userEmail || "user@example.com"}
-              </Text>
-            </View>
+            {/* Real email only — no placeholder address when none is saved. */}
+            {!!(formData.email || userEmail) && (
+              <View style={styles.heroContactRow}>
+                <Ionicons name="mail-outline" size={13} color={HERO_INK} />
+                <Text style={styles.heroContact} numberOfLines={2}>
+                  {formData.email || userEmail}
+                </Text>
+              </View>
+            )}
             <View style={styles.idBadge}>
               <Text style={styles.idBadgeText}>ID {userId}</Text>
             </View>
@@ -720,6 +749,7 @@ const PgProfileScreen = ({ navigation, route }) => {
             value={formData.firstName}
             fieldKey="firstName"
             onFieldChange={handleFieldChange}
+            onAdd={startEditing}
             placeholder="Enter first name"
           />
           <InfoRow
@@ -729,6 +759,7 @@ const PgProfileScreen = ({ navigation, route }) => {
             value={formData.lastName}
             fieldKey="lastName"
             onFieldChange={handleFieldChange}
+            onAdd={startEditing}
             placeholder="Enter last name"
           />
 
@@ -765,13 +796,18 @@ const PgProfileScreen = ({ navigation, route }) => {
               <View style={styles.infoRowLeft}>
                 <Text style={styles.infoLabel}>Gender</Text>
               </View>
-              <Text style={[styles.infoValue, !formData.gender && styles.infoValueEmpty]}>
-                {formData.gender ? (formData.gender === "male" ? "Male" : "Female") : "Not provided"}
-              </Text>
+              {formData.gender ? (
+                <Text style={styles.infoValue}>{formData.gender === "male" ? "Male" : "Female"}</Text>
+              ) : (
+                <View style={styles.infoValueRow}>
+                  <AddLink label="Gender" onPress={startEditing} />
+                </View>
+              )}
             </View>
           )}
 
-          <InfoRow label="Primary Mobile" editing={editing} editable={false} value={formData.mobileNumber} />
+          {/* Same number as the card above: the saved mobile, else the login number. */}
+          <InfoRow label="Primary Mobile" editing={editing} editable={false} value={formData.mobileNumber || userPhone} />
           <InfoRow
             label="WhatsApp Number"
             required
@@ -779,6 +815,7 @@ const PgProfileScreen = ({ navigation, route }) => {
             value={formData.whatsappNumber}
             fieldKey="whatsappNumber"
             onFieldChange={handleFieldChange}
+            onAdd={startEditing}
             keyboardType="phone-pad"
             maxLength={10}
             placeholder="10-digit WhatsApp number"
@@ -790,6 +827,7 @@ const PgProfileScreen = ({ navigation, route }) => {
             value={formData.email}
             fieldKey="email"
             onFieldChange={handleFieldChange}
+            onAdd={startEditing}
             placeholder="name@example.com"
             keyboardType="email-address"
             autoCapitalize="none"
@@ -803,6 +841,7 @@ const PgProfileScreen = ({ navigation, route }) => {
             value={formData.panNumber}
             fieldKey="panNumber"
             onFieldChange={handlePanChange}
+            onAdd={startEditing}
             placeholder="ABCDE1234F"
             autoCapitalize="characters"
             maxLength={10}
@@ -1150,6 +1189,8 @@ const styles = StyleSheet.create({
     color: T.ink,
     textAlign: "right",
   },
+  addLink: { flexDirection: "row", alignItems: "center", gap: 4, paddingVertical: 2 },
+  addLinkText: { fontSize: 14, fontWeight: "600", color: pgTheme.colors.goldDeep },
   infoValueEmpty: { fontWeight: "400", color: T.faint, fontStyle: "italic" },
   verifiedBadge: { flexDirection: "row", alignItems: "center", gap: 3, flexShrink: 0 },
   verifiedBadgeText: { fontSize: pgTheme.type.caption.fontSize, fontWeight: "600", color: T.gold },

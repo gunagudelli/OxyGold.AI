@@ -179,6 +179,7 @@ function DrawResultsPanel({
           winner={liveQueue[0]}
           participants={participants}
           participantsTotal={participantsTotal}
+          drawKey={drawKey}
           rewards={rewards}
           isCurrentUserWinner={Boolean(myWin) && Number(myWin.winningRank) === Number(liveQueue[0].rank)}
           claimAvailable={Boolean(myWin?.claimAvailable)}

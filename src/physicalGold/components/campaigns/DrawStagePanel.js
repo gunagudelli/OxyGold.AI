@@ -108,6 +108,7 @@ function DrawStagePanel({
       winner={live}
       participants={participants}
       participantsTotal={participantsTotal}
+      drawKey={drawKey}
       rewards={rewards}
       isCurrentUserWinner={isMe}
       claimAvailable={Boolean(myWin?.claimAvailable)}

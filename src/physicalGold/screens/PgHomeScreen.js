@@ -27,9 +27,10 @@ import {
   setCartCount,
 } from "../../store/cartSlice";
 import LivePricesCard from "../components/LivePricesCard";
-import HomeFlowBackground, { useFlowClock } from "../components/HomeFlowBackground";
+import HomeFlowBackground, { HOME_BG_BASE, useFlowClock } from "../components/HomeFlowBackground";
 import CampaignSpotlightCard from "../components/CampaignSpotlightCard";
 import LuckyDrawHub from "../components/campaigns/LuckyDrawHub";
+import HomeWalletPromo from "../components/HomeWalletPromo";
 import LuckyDrawGlow from "../components/LuckyDrawGlow";
 import { FadeInView } from "../components/campaigns/motion";
 import UnclaimedPrizeBanner, { useUnclaimedPrize } from "../components/campaigns/UnclaimedPrizeBanner";
@@ -325,7 +326,8 @@ const PgHomeScreen = ({ navigation, route }) => {
   });
   const [viewMode, setViewMode] = useState(isCategoryScreen ? "products" : "categories");
   // Lucky Draw banner: cached + de-duplicated, refreshed on focus, pull-to-refresh and expiry.
-  const { groups: campaignGroups, counts: campaignCounts, loaded: campaignsLoaded, refreshCampaigns } = useHomeCampaigns(isHomeRoute && !!userId, userId);
+  // Guests (no userId) also load LIVE campaigns using the guest key.
+  const { groups: campaignGroups, counts: campaignCounts, loaded: campaignsLoaded, refreshCampaigns } = useHomeCampaigns(isHomeRoute, userId ?? "guest");
   const hasHubCampaigns = Object.values(campaignGroups).some((g) => g.length > 0);
   const [activeCategory, setActiveCategory] = useState(routeCategory?.id ?? null);
   const [activeCategoryName, setActiveCategoryName] = useState(routeCategory?.name || "");
@@ -390,14 +392,8 @@ const PgHomeScreen = ({ navigation, route }) => {
 
   const { goldRate, gold22kRate, silverRate, ratesUpdatedAt, ratesUnavailable, refreshRates } =
     useLiveMetalRates(isCategoryScreen);
-  const openAllRates = useCallback(() => navigation.navigate("PgAllRates"), [navigation]);
   // Stable Lucky Draw handlers: a rates refresh re-renders Home but not the banner carousel.
-  const openHubCampaign = useCallback(
-    (c, drawId) => navigation.navigate("PgCampaigns", { campaignId: c.campaignId || c.id, drawId, openAt: Date.now() }),
-    [navigation],
-  );
-  const openHubEntries = useCallback(() => navigation.navigate("PgRewards", { tab: "entries" }), [navigation]);
-  const openHubPrizes = useCallback(() => navigation.navigate("PgRewards", { tab: "prizes" }), [navigation]);
+  // Guest-gate handlers are defined below `requireAuth` (same component scope).
   const unclaimedPrize = useUnclaimedPrize(userId);
 
   // Pull-to-refresh
@@ -535,6 +531,40 @@ const PgHomeScreen = ({ navigation, route }) => {
     pendingActionRef.current = { type, product, variant };
     setShowGuestSheet(true);
   }, []);
+
+  // "Load Wallet" promo: guests log in first, then land on the Wallet.
+  const openWallet = useCallback(() => {
+    if (!userId) {
+      requireAuth("wallet");
+      return;
+    }
+    navigation.navigate("PgWallet", { userId });
+  }, [navigation, userId, requireAuth]);
+
+  const openHubCampaign = useCallback(
+    (c, drawId) => {
+      if (!userId) {
+        requireAuth("campaignDetail", c, drawId);
+        return;
+      }
+      navigation.navigate("PgCampaigns", { campaignId: c.campaignId || c.id, drawId, openAt: Date.now() });
+    },
+    [navigation, userId, requireAuth],
+  );
+  const openHubEntries = useCallback(() => {
+    if (!userId) {
+      requireAuth("rewards", "entries");
+      return;
+    }
+    navigation.navigate("PgRewards", { tab: "entries" });
+  }, [navigation, userId, requireAuth]);
+  const openHubPrizes = useCallback(() => {
+    if (!userId) {
+      requireAuth("rewards", "prizes");
+      return;
+    }
+    navigation.navigate("PgRewards", { tab: "prizes" });
+  }, [navigation, userId, requireAuth]);
 
   // Latest cart variants through a ref, so the card handlers below keep one
   // identity and a cart change doesn't re-render every product card.
@@ -1090,8 +1120,13 @@ const PgHomeScreen = ({ navigation, route }) => {
     else if (type === "buyNow") handleCardBuyNow(product, variant);
     else if (type === "wishlist") handleWishlistToggle(product);
     else if (type === "orders") navigation.navigate("PgOrders");
+    else if (type === "wallet") navigation.navigate("PgWallet", { userId });
     else if (type === "campaigns") {
-      navigation.navigate("PgCampaigns", { filter: "active", listAt: Date.now(), campaignId: undefined, drawId: undefined });
+      navigation.navigate("PgCampaigns", { filter: "upcoming", listAt: Date.now(), campaignId: undefined, drawId: undefined });
+    } else if (type === "campaignDetail" && product) {
+      navigation.navigate("PgCampaigns", { campaignId: product.campaignId || product.id, drawId: variant, openAt: Date.now() });
+    } else if (type === "rewards") {
+      navigation.navigate("PgRewards", { tab: product || "entries" });
     }
   }, [userId, handleCardAddToCart, handleCardBuyNow, handleWishlistToggle]);
 
@@ -1476,22 +1511,23 @@ const PgHomeScreen = ({ navigation, route }) => {
           >
             {showHome ? (
               <View style={styles.homeLocationIcon}>
-                <Ionicons name="location" size={16} color={DELIVER_ICON} />
+                <Ionicons name="location" size={13} color={DELIVER_ICON} />
               </View>
             ) : (
               <Ionicons name="location" size={14} color={pgTheme.colors.metallicGold} />
             )}
             {showHome ? (
-              <View style={styles.locationTextWrap}>
-                <Text style={[styles.locationLabel, styles.homeLocationLabel]}>Deliver to</Text>
-                <Text style={[styles.locationValue, styles.homeLocationValue]} numberOfLines={1}>
+              // One slim line: "Deliver to  Home · Hyd, 500085".
+              <Text style={styles.homeLocationLine} numberOfLines={1} maxFontSizeMultiplier={1.25}>
+                <Text style={[styles.locationLabel, styles.homeLocationLabel]}>Deliver to  </Text>
+                <Text style={styles.homeLocationValue}>
                   {deliveryAddress
                     ? `${addressType}${shortAddress || pinCode ? " · " : ""}${[shortAddress, pinCode].filter(Boolean).join(", ")}`
                     : addressLoading
                       ? "Loading address…"
                       : "Add a delivery address"}
                 </Text>
-              </View>
+              </Text>
             ) : (
               <Text style={styles.locationLine} numberOfLines={1}>
                 <Text style={styles.locationLabel}>Deliver to </Text>
@@ -1597,9 +1633,15 @@ const PgHomeScreen = ({ navigation, route }) => {
                   silverRate={silverRate}
                   ratesUpdatedAt={ratesUpdatedAt}
                   ratesUnavailable={ratesUnavailable}
-                  onPress={openAllRates}
                 />
                 </FadeInView>
+
+                {/* Wallet promo: "Save 2% with OXYGOLD Wallet" + Load Wallet. */}
+                {isHomeRoute && (
+                  <FadeInView delay={ENTER_STEP * 2} distance={14} duration={500}>
+                    <HomeWalletPromo onLoadWallet={openWallet} style={styles.walletPromo} />
+                  </FadeInView>
+                )}
 
                 {/* Unclaimed Lucky Draw prize: just above the Lucky Draw section. */}
                 {isHomeRoute && (
@@ -1610,7 +1652,7 @@ const PgHomeScreen = ({ navigation, route }) => {
                   <FadeInView delay={ENTER_STEP * 3} distance={18} duration={560}>
                   {/* Soft static gold glow behind the Lucky Draw section. */}
                   <LuckyDrawGlow />
-                  {userId && !campaignsLoaded && !hasHubCampaigns ? (
+                  {!campaignsLoaded && !hasHubCampaigns ? (
                     // First load: a static placeholder the size of the hub (no card swap / jump).
                     <View style={styles.hubSkeleton} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
                       <View style={styles.hubSkeletonHead}>
@@ -1620,8 +1662,9 @@ const PgHomeScreen = ({ navigation, route }) => {
                       <Placeholder width={220} height={14} borderRadius={4} style={styles.hubSkeletonTabs} />
                       <Placeholder width="100%" height={286} borderRadius={16} />
                     </View>
-                  ) : userId && hasHubCampaigns ? (
-                    // Signed in: Active · Live Draw · Winners · Upcoming, like the website.
+                  ) : hasHubCampaigns ? (
+                    // Upcoming · Active · Live Draw · Winners (guests see LIVE only).
+                    <View style={styles.hubTop}>
                     <LuckyDrawHub
                       groups={campaignGroups}
                       counts={campaignCounts}
@@ -1633,23 +1676,10 @@ const PgHomeScreen = ({ navigation, route }) => {
                       onOpenEntries={openHubEntries}
                       onOpenPrizes={openHubPrizes}
                     />
-                  ) : userId ? (
-                    // Signed in with no campaigns: a "Campaign Coming Soon" banner in the
-                    // Lucky Draw spot (display only, nothing to open).
-                    <ComingSoonBanner />
+                    </View>
                   ) : (
-                    // Signed out: the general Lucky Draw card (sign in first).
-                    <CampaignSpotlightCard
-                      campaign={null}
-                      signedOut={!userId}
-                      onPress={() => {
-                        if (!userId) {
-                          requireAuth("campaigns");
-                          return;
-                        }
-                        navigation.navigate("PgCampaigns", { filter: "active", listAt: Date.now(), campaignId: undefined, drawId: undefined });
-                      }}
-                    />
+                    // No campaigns available: show "Campaign Coming Soon" banner.
+                    <ComingSoonBanner />
                   )}
                   </FadeInView>
                 )}
@@ -1842,7 +1872,7 @@ const ENTER_STEP = 90; // ms between Home sections rising in on app open
 
 // Deliver to: a rounded floating card on the champagne strip (same tone as the
 // backdrop behind Live prices, so the top reads as one surface).
-const DELIVER_BG = "#F8E9C9"; // strip behind the card = HomeFlowBackground champagne base
+const DELIVER_BG = HOME_BG_BASE; // strip above the field = HomeFlowBackground base colour
 const DELIVER_BORDER = "#EAD39C";
 const DELIVER_ICON = MAROON_ACCENTS ? MAROON : "#A8741A"; // maroon (accents on) or deep gold pin
 const DELIVER_TEXT = "#3E2A1C"; // dark brown, like the header
@@ -1889,15 +1919,16 @@ const styles = StyleSheet.create({
   },
   // Open row on the champagne strip (no box): pin · address · chevron.
   homeLocationBar: {
-    minHeight: 46,
+    minHeight: 34,
     marginHorizontal: pgTheme.layout.gutter,
     paddingHorizontal: 0,
-    paddingVertical: 4,
+    paddingVertical: 2,
+    gap: 7,
   },
   homeLocationIcon: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
+    width: 24,
+    height: 24,
+    borderRadius: 12,
     backgroundColor: "#FFFFFF",
     borderWidth: 1,
     borderColor: DELIVER_BORDER,
@@ -1906,7 +1937,8 @@ const styles = StyleSheet.create({
   },
   locationTextWrap: { flex: 1, minWidth: 0 },
   homeLocationLabel: { color: DELIVER_MUTED },
-  homeLocationValue: { color: DELIVER_TEXT },
+  homeLocationValue: { fontSize: 13.5, fontWeight: "600", color: DELIVER_TEXT },
+  homeLocationLine: { flex: 1, minWidth: 0 },
   locationLine: { flex: 1, fontSize: pgTheme.type.body.fontSize },
   locationLabel: {
     fontSize: pgTheme.type.small.fontSize,
@@ -1987,6 +2019,8 @@ const styles = StyleSheet.create({
   },
   hubSkeleton: { marginTop: HOME_GAP, paddingHorizontal: pgTheme.space.lg, gap: 12 },
   unclaimedPrize: { marginTop: HOME_GAP, paddingHorizontal: pgTheme.space.lg },
+  walletPromo: { marginTop: HOME_GAP },
+  hubTop: { marginTop: 10 }, // breathing room between Save 2% / prize banner and the Lucky Draw title
   hubSkeletonHead: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   hubSkeletonTabs: { marginBottom: 2 },
   // Home categories: round image with the name underneath (Gold · Silver).

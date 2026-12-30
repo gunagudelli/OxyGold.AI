@@ -8,9 +8,12 @@ import {
   TouchableOpacity,
   TextInput,
   ScrollView,
+  Image,
   ActivityIndicator,
   KeyboardAvoidingView,
+  Keyboard,
   Platform,
+  useWindowDimensions,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -31,6 +34,14 @@ const C = {
   greenBg: pgTheme.colors.primaryTint,
   red: pgTheme.colors.danger,
 };
+// Gold + maroon + cream look, same as Home and Checkout.
+const MAROON = pgTheme.colors.checkoutCta;
+const GOLD_LINE = "#E6C77E";
+const GOLD_TINT = "#FFF4D9";
+const GOLD_INK = "#8A5A00";
+const CREAM = "#FFFBF2";
+const SAVE_GREEN = "#17653D";
+const COUPON_ICON = require("../../../assets/coupon-icon.png");
 
 // Backend sends LocalDateTime without a zone — treat it as UTC, like the web.
 export const parseCouponDate = (value) => {
@@ -145,9 +156,12 @@ const CouponCard = ({ coupon, amount, applied, applying, onApply, onRemove }) =>
 
       <View style={s.cardBottom}>
         {applicable ? (
-          <Text style={s.saveText}>
-            {saving > 0 ? `You save ₹${saving.toLocaleString("en-IN")}` : ""}
-          </Text>
+          <View style={s.saveRow}>
+            {saving > 0 && <Ionicons name="checkmark-circle" size={14} color={SAVE_GREEN} />}
+            <Text style={s.saveText}>
+              {saving > 0 ? `You save ₹${saving.toLocaleString("en-IN")}` : ""}
+            </Text>
+          </View>
         ) : (
           <Text style={s.unlockText}>
             Add ₹{(minAmount - Number(amount || 0)).toLocaleString("en-IN")} more to unlock
@@ -191,6 +205,27 @@ const CouponsSheet = ({
 }) => {
   const insets = useSafeAreaInsets();
   const [input, setInput] = useState("");
+  // Height of the on-screen keyboard. On Android the Modal window is
+  // edge-to-edge, so it is not resized for the keyboard: lift the sheet
+  // ourselves. iOS uses KeyboardAvoidingView padding instead.
+  const [kbHeight, setKbHeight] = useState(0);
+
+  useEffect(() => {
+    if (!visible) {
+      setKbHeight(0);
+      return undefined;
+    }
+    const showEvt = Platform.OS === "ios" ? "keyboardWillShow" : "keyboardDidShow";
+    const hideEvt = Platform.OS === "ios" ? "keyboardWillHide" : "keyboardDidHide";
+    const showSub = Keyboard.addListener(showEvt, (e) => setKbHeight(e?.endCoordinates?.height || 0));
+    const hideSub = Keyboard.addListener(hideEvt, () => setKbHeight(0));
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, [visible]);
+  const kbOpen = kbHeight > 0;
+  const { height: winH } = useWindowDimensions();
 
   useEffect(() => {
     if (visible) setInput(appliedCode || "");
@@ -205,9 +240,20 @@ const CouponsSheet = ({
         behavior={Platform.OS === "ios" ? "padding" : undefined}
       >
         <TouchableOpacity style={StyleSheet.absoluteFill} activeOpacity={1} onPress={onClose} />
-        <View style={[s.sheet, { paddingBottom: insets.bottom + 12 }]}>
+        <View
+          style={[
+            s.sheet,
+            { paddingBottom: kbOpen ? 12 : insets.bottom + 12 },
+            Platform.OS === "android" && kbOpen && {
+              marginBottom: kbHeight,
+              // keep the header + code input on screen above the keyboard
+              maxHeight: Math.max(220, winH - kbHeight - insets.top - 16),
+            },
+          ]}
+        >
           <View style={s.handle} />
           <View style={s.header}>
+            <Image source={COUPON_ICON} style={s.headerIcon} resizeMode="contain" accessibilityIgnoresInvertColors />
             <View style={{ flex: 1 }}>
               <Text style={s.title}>Apply Coupon</Text>
               <Text style={s.subtitle}>Use a coupon code to get the best offer</Text>
@@ -218,6 +264,7 @@ const CouponsSheet = ({
           </View>
 
           <View style={s.inputRow}>
+            <Ionicons name="ticket-outline" size={18} color={GOLD_INK} style={{ marginLeft: 8 }} />
             <TextInput accessibilityLabel="Enter coupon code"
               style={s.input}
               placeholder="Enter coupon code"
@@ -314,7 +361,8 @@ const s = StyleSheet.create({
     backgroundColor: pgTheme.colors.border,
     marginBottom: 10,
   },
-  header: { flexDirection: "row", alignItems: "flex-start", marginBottom: 14 },
+  header: { flexDirection: "row", alignItems: "center", gap: 10, marginBottom: 14 },
+  headerIcon: { width: 52, height: 40 },
   title: { fontSize: pgTheme.type.heading.fontSize, fontWeight: "600", color: C.navy },
   subtitle: { fontSize: pgTheme.type.small.fontSize, color: C.muted, marginTop: 2 },
 
@@ -322,10 +370,10 @@ const s = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     borderWidth: 1,
-    borderColor: C.border,
+    borderColor: GOLD_LINE,
     borderRadius: pgTheme.radius.md,
     padding: pgTheme.space.xs,
-    backgroundColor: pgTheme.colors.bg,
+    backgroundColor: CREAM,
   },
   input: {
     flex: 1,
@@ -337,7 +385,7 @@ const s = StyleSheet.create({
     color: C.navy,
   },
   inputBtn: {
-    backgroundColor: pgTheme.colors.buyNowBg,
+    backgroundColor: MAROON,
     borderRadius: 10,
     paddingHorizontal: pgTheme.space.lg,
     paddingVertical: 10,
@@ -360,29 +408,32 @@ const s = StyleSheet.create({
 
   card: {
     borderWidth: 1,
-    borderColor: C.border,
+    borderColor: GOLD_LINE,
+    borderLeftWidth: 4,
+    borderLeftColor: MAROON,
     borderRadius: pgTheme.radius.lg,
-    padding: 14,
+    padding: 12,
+    paddingLeft: 12,
     marginBottom: pgTheme.space.md,
-    backgroundColor: pgTheme.colors.bg,
+    backgroundColor: CREAM,
   },
-  cardApplied: { borderColor: C.purple, backgroundColor: pgTheme.colors.primaryTint },
+  cardApplied: { borderColor: SAVE_GREEN, borderLeftColor: SAVE_GREEN, backgroundColor: "#F1F8F3" },
   cardDisabled: { backgroundColor: pgTheme.colors.bgSubtle },
   cardTop: { flexDirection: "row", alignItems: "center", gap: pgTheme.space.md },
   codeStub: {
     borderWidth: 1.5,
     borderStyle: "dashed",
-    borderColor: C.purple,
+    borderColor: "#C9A24D",
     borderRadius: 10,
     paddingHorizontal: 10,
     paddingVertical: pgTheme.space.sm,
-    backgroundColor: C.purpleTint,
+    backgroundColor: GOLD_TINT,
     minWidth: 84,
     alignItems: "center",
   },
-  codeText: { fontSize: pgTheme.type.body.fontSize, fontWeight: "700", color: C.purple, letterSpacing: 0.8 },
-  cardName: { fontSize: pgTheme.type.label.fontSize, fontWeight: "500", color: C.navy },
-  offerText: { fontSize: pgTheme.type.body.fontSize, fontWeight: "600", color: C.green, marginTop: 2, lineHeight: 17 },
+  codeText: { fontSize: pgTheme.type.body.fontSize, fontWeight: "800", color: MAROON, letterSpacing: 1 },
+  cardName: { fontSize: pgTheme.type.small.fontSize, fontWeight: "700", color: GOLD_INK, letterSpacing: 0.6, textTransform: "uppercase" },
+  offerText: { fontSize: pgTheme.type.body.fontSize, fontWeight: "700", color: C.navy, marginTop: 2, lineHeight: 18 },
 
   countdown: {
     flexDirection: "row",
@@ -411,15 +462,16 @@ const s = StyleSheet.create({
     marginTop: pgTheme.space.md,
     paddingTop: 10,
     borderTopWidth: 1,
-    borderTopColor: pgTheme.colors.divider,
+    borderTopColor: GOLD_LINE,
     borderStyle: "dashed",
   },
-  saveText: { flex: 1, fontSize: pgTheme.type.small.fontSize, fontWeight: "600", color: C.green },
+  saveRow: { flex: 1, flexDirection: "row", alignItems: "center", gap: 4 },
+  saveText: { flexShrink: 1, fontSize: pgTheme.type.small.fontSize, fontWeight: "700", color: SAVE_GREEN },
   unlockText: { flex: 1, fontSize: pgTheme.type.small.fontSize, fontWeight: "600", color: C.red },
   btn: {
     flexDirection: "row",
     gap: 5,
-    backgroundColor: pgTheme.colors.buyNowBg,
+    backgroundColor: MAROON,
     borderRadius: 10,
     paddingHorizontal: 18,
     paddingVertical: 9,
@@ -427,7 +479,7 @@ const s = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  btnApplied: { backgroundColor: pgTheme.colors.successDark },
+  btnApplied: { backgroundColor: SAVE_GREEN },
   btnDisabled: { backgroundColor: pgTheme.colors.divider },
   btnTextOnColor: { color: pgTheme.colors.onPrimary }, // on the green "Applied" / red "REMOVE" buttons
   btnText: { color: pgTheme.colors.onCheckoutCta, fontSize: pgTheme.type.small.fontSize, fontWeight: "700", letterSpacing: 0.5 },

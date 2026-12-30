@@ -33,7 +33,7 @@ const FAQS = [
   },
   {
     question: "What payment methods do you accept?",
-    answer: "All orders are prepaid only. We accept UPI, credit/debit cards, net banking, and OxyGold Wallet. Cash on Delivery (COD) is not available. All transactions are secured with SSL encryption.",
+    answer: "All orders are prepaid only. We accept UPI, credit/debit cards, net banking, and OXYGOLD Wallet. Cash on Delivery (COD) is not available. All transactions are secured with SSL encryption.",
   },
   {
     question: "Can I cancel my order or request a refund?",

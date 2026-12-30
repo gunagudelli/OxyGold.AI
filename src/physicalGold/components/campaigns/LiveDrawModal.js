@@ -9,6 +9,7 @@ import SoundToggle from "./SoundToggle";
 import { playLuckySound, preloadLuckySounds, stopLuckySounds } from "./luckySound";
 import { liveDrawShown } from "./liveDrawRegistry";
 import useAppActive from "../../hooks/useAppActive";
+import { fetchAllPublicParticipants } from "../../api/physicalGoldApi";
 
 // Live draw popup, same flow as the web (LiveDrawRevealModal):
 // - no winner yet → honest "Waiting for admin to start draw" (no fake timer);
@@ -67,6 +68,7 @@ export default function LiveDrawModal({
   winner,
   participants = [],
   participantsTotal,
+  drawKey, // "campaignId:drawId": the wheel loads every participant of this draw
   rewards = [],
   isCurrentUserWinner = false,
   claimAvailable = false,
@@ -179,6 +181,25 @@ export default function LiveDrawModal({
     return undefined;
   }, [visible, phase, winner, reduced, isCurrentUserWinner, onClose, appActive]);
 
+  // Full participant list for the wheel (all pages), loaded while the popup is
+  // open; the first page passed in is used until it arrives.
+  const [allParticipants, setAllParticipants] = useState(null);
+  useEffect(() => {
+    if (!visible || !drawKey) return undefined;
+    const [cid, did] = String(drawKey).split(":");
+    if (!cid || !did) return undefined;
+    let alive = true;
+    fetchAllPublicParticipants(cid, did)
+      .then((res) => {
+        if (alive && Array.isArray(res?.content) && res.content.length) setAllParticipants(res.content);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [visible, drawKey]);
+  const wheelParticipants = allParticipants && allParticipants.length >= participants.length ? allParticipants : participants;
+
   const info = winnerInfo(winner, rewards);
   const entries = participantsTotal ?? participants.length;
   const live = phase !== "waiting";
@@ -203,9 +224,12 @@ export default function LiveDrawModal({
   }
 
   return (
-    <Modal visible={visible} transparent animationType="slide" statusBarTranslucent onRequestClose={onClose}>
+    // Once the draw is running (countdown → wheel → winner), nothing closes it:
+    // no outside tap, no back button, no X. It plays to the winner card, which
+    // then closes by itself. Only the "waiting" room can be closed.
+    <Modal visible={visible} transparent animationType="slide" statusBarTranslucent onRequestClose={live ? () => {} : onClose}>
       <View style={styles.mask}>
-        <TouchableOpacity style={StyleSheet.absoluteFill} activeOpacity={1} onPress={onClose} accessibilityLabel="Close" />
+        <TouchableOpacity style={StyleSheet.absoluteFill} activeOpacity={1} onPress={live ? undefined : onClose} disabled={live} accessible={!live} accessibilityLabel="Close" />
         <View style={styles.sheet}>
           {/* White header: handle, status, campaign name and the only close action */}
           <View style={styles.header}>
@@ -219,9 +243,11 @@ export default function LiveDrawModal({
                 {campaignName ? <Text style={styles.campaign} numberOfLines={2}>{campaignName}</Text> : null}
               </View>
               {live ? <SoundToggle color={UI.ink} background={UI.soft} /> : null}
-              <TouchableOpacity style={styles.close} onPress={onClose} accessibilityRole="button" accessibilityLabel="Close draw" hitSlop={10}>
-                <Ionicons name="close" size={20} color={UI.ink} />
-              </TouchableOpacity>
+              {!live ? (
+                <TouchableOpacity style={styles.close} onPress={onClose} accessibilityRole="button" accessibilityLabel="Close draw" hitSlop={10}>
+                  <Ionicons name="close" size={20} color={UI.ink} />
+                </TouchableOpacity>
+              ) : null}
             </View>
           </View>
 
@@ -278,7 +304,7 @@ export default function LiveDrawModal({
             {(phase === "spinning" || phase === "locked") && (
               <>
                 <Text style={styles.spinTitle}>{phase === "locked" ? "Winner verified" : "Spinning to the winner…"}</Text>
-                <LuckyDrawWheel participants={participants} winner={winner} locked={phase === "locked"} reduced={reduced} spinDurationSec={SPIN_SEC} sound />
+                <LuckyDrawWheel participants={wheelParticipants} winner={winner} locked={phase === "locked"} reduced={reduced} spinDurationSec={SPIN_SEC} sound />
                 <View style={styles.note}>
                   <Ionicons name="lock-closed-outline" size={13} color={UI.muted} />
                   <Text style={styles.noteText}>Official server-confirmed result</Text>

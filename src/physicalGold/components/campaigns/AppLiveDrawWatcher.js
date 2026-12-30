@@ -319,6 +319,7 @@ function AppLiveDrawWatcher({ navigationRef }) {
       winner={showing.winner}
       participants={showing.participants}
       participantsTotal={showing.total}
+      drawKey={showing.drawKey}
       rewards={rewards}
       isCurrentUserWinner={isMe}
       claimAvailable={Boolean(showing.myWin?.claimAvailable)}

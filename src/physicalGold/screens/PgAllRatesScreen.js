@@ -205,7 +205,7 @@ const readRates = (row) => ({
   silverG: Number(row?.silverprice1g) || 0,
 });
 
-// ─── One comparison row — reference price on the left, OxyGold.ai on the
+// ─── One comparison row — reference price on the left, OXYGOLD.AI on the
 // right, with a clear +/- difference badge in between. ─────────────────────
 const CompareRow = ({ label, theirValue, ourValue, decimals = 0, last }) => {
   const diff = getDiff(ourValue, theirValue);
@@ -276,7 +276,7 @@ const CompareRow = ({ label, theirValue, ourValue, decimals = 0, last }) => {
 };
 
 // ─── One competitor card — 24K/22K/Silver per gram, side by side with our
-// OxyGold.ai rate, plus a clear +/- difference per row. ─────────────────────
+// OXYGOLD.AI rate, plus a clear +/- difference per row. ─────────────────────
 const ProviderCard = ({ row, ourRates, isLast }) => {
   const companyName =
     row?.companyName || row?.company || row?.name || "Unknown";

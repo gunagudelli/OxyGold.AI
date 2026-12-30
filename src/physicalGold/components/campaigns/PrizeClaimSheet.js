@@ -161,6 +161,10 @@ export default function PrizeClaimSheet({ prize, userId, onClose, onClaimed, onA
 
   const opts = detail?.collectionOptions;
   const quote = detail?.deliveryQuote;
+  // All India campaigns: no PIN-code list, so matchedLocationId can be null —
+  // the quote's `serviceable` flag alone decides availability (as on web).
+  const coverage = opts?.deliveryCoverage ?? detail?.deliveryConfiguration?.deliveryCoverage ?? null;
+  const allIndia = coverage === "ALL_INDIA";
   const methods = METHODS.filter((m) => opts?.[m.flag]);
   const pickupLocations = opts?.pickupLocations ?? [];
   const selectedPickup = pickupLocations.find((l) => l.id === pickupId);
@@ -313,6 +317,12 @@ export default function PrizeClaimSheet({ prize, userId, onClose, onClaimed, onA
       {needsAddress && methodEnabled && (
         <View style={{ gap: 8 }}>
           <Text style={styles.fieldLabel}>Delivery address</Text>
+          {allIndia ? (
+            <View style={styles.quoteRow}>
+              <Ionicons name="globe-outline" size={14} color={UI.live} />
+              <Text style={styles.muted}>Delivery available across India</Text>
+            </View>
+          ) : null}
           {addresses.length === 0 ? (
             <TouchableOpacity style={styles.addAddress} onPress={onAddAddress} activeOpacity={0.8}>
               <Ionicons name="add-circle-outline" size={18} color={UI.brown} />

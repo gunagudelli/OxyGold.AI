@@ -17,6 +17,7 @@ import {
   ActivityIndicator,
   Alert,
   Modal,
+  Image,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { useSelector } from "react-redux";
@@ -342,7 +343,7 @@ const PgCheckoutScreen = ({ navigation, route }) => {
   }, [loading, cartItems]);
 
   const payableAmount = Math.max(0, Number(cartTotal || 0) - couponDiscount);
-  // OxyGold.ai (website) offers no Cash on Delivery: Online and Wallet only.
+  // OXYGOLD.AI (website) offers no Cash on Delivery: Online and Wallet only.
   const codAvailable = false;
   // Online payment carries the 2% fee (website checkout); wallet and COD don't.
   // Lucky draw orders can be paid online or from the wallet too (website checkout).
@@ -675,7 +676,7 @@ const PgCheckoutScreen = ({ navigation, route }) => {
       paymentMode === "COD"
         ? "Cash on Delivery"
         : paymentMode === "WALLET"
-          ? "OxyGold Wallet"
+          ? "OXYGOLD Wallet"
           : "Online Payment";
     Alert.alert(
       "Confirm Order",
@@ -1033,7 +1034,7 @@ const PgCheckoutScreen = ({ navigation, route }) => {
                         <Text style={styles.addrType}>
                           {[addr.type || "Address", addr.pinCode].filter(Boolean).join(" · ")}
                         </Text>
-                        <Text style={styles.addrLine}>
+                        <Text style={styles.addrLine} numberOfLines={showAllAddresses ? 3 : 2}>
                           {line}
                         </Text>
                         {!(addr.latitude && addr.longitude) ? (
@@ -1080,15 +1081,14 @@ const PgCheckoutScreen = ({ navigation, route }) => {
               accessible
               accessibilityLabel={`Your order, in safe hands. Delivered with care by our trusted delivery partner. Our trusted partner: Sequel. Delivery in ${DELIVERY_ETA}`}
             >
-              <Ionicons name="shield-checkmark-outline" size={18} color={pgTheme.colors.success} />
-              <View style={styles.deliveryStripRule} />
+              <Ionicons name="shield-checkmark-outline" size={16} color={pgTheme.colors.success} />
               <View style={styles.infoCopy}>
-                <Text style={styles.deliveryStripStrong}>Your order, in safe hands</Text>
-                <Text style={styles.deliveryStripText}>Delivered with care by our trusted delivery partner</Text>
-                <Text style={styles.deliveryStripPartner}>
-                  Our trusted partner: <Text style={styles.deliveryStripPartnerName}>Sequel</Text>
+                <Text style={styles.deliveryStripStrong} numberOfLines={1}>
+                  Your order, in safe hands <Text style={styles.deliveryStripEta}>· Delivery in {DELIVERY_ETA}</Text>
                 </Text>
-                <Text style={styles.deliveryStripEta}>Delivery in {DELIVERY_ETA}</Text>
+                <Text style={styles.deliveryStripText} numberOfLines={2}>
+                  Delivered with care by our trusted partner <Text style={styles.deliveryStripPartnerName}>Sequel</Text>
+                </Text>
               </View>
             </View>
           </View>
@@ -1186,7 +1186,7 @@ const PgCheckoutScreen = ({ navigation, route }) => {
                     onPress={() => setShowCouponsSheet(true)}
                     activeOpacity={0.75}
                   >
-                    <Ionicons name="pricetag-outline" size={20} color={pgTheme.colors.text} />
+                    <Image source={require("../../../assets/coupon-icon.png")} style={styles.couponIcon} resizeMode="contain" />
                     <View style={styles.couponCopy}>
                       <Text style={styles.couponTitle}>Apply coupon</Text>
                       {bestCouponSaving > 0 ? (
@@ -1238,7 +1238,7 @@ const PgCheckoutScreen = ({ navigation, route }) => {
               setPaymentMode={setPaymentMode}
               walletBalance={walletBalance}
             />
-            {/* Online selected: the same "Save 2% with OxyGold Wallet" tip as the Cart. */}
+            {/* Online selected: the same "Save 2% with OXYGOLD Wallet" tip as the Cart. */}
             <PaymentFeeNotice
               paymentMode={effectiveMode}
               onLoadWallet={() => navigation.navigate("PgWallet")}
@@ -1528,20 +1528,18 @@ const styles = StyleSheet.create({
   deliveryStrip: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 10,
-    marginTop: 10,
-    paddingHorizontal: 12,
-    paddingVertical: 9,
+    gap: 8,
+    marginTop: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
     borderRadius: pgTheme.radius.md,
     backgroundColor: pgTheme.colors.bgSubtle,
   },
-  deliveryStripRule: { width: StyleSheet.hairlineWidth, alignSelf: "stretch", backgroundColor: pgTheme.colors.border },
   infoCopy: { flex: 1, minWidth: 0, gap: 1 },
   deliveryStripStrong: { fontSize: 13, fontWeight: "600", color: pgTheme.colors.checkoutCta },
   deliveryStripText: { fontSize: 12, lineHeight: 16, color: pgTheme.colors.textMuted },
-  deliveryStripPartner: { marginTop: 3, fontSize: 12, color: pgTheme.colors.text },
   deliveryStripPartnerName: { fontWeight: "700", color: pgTheme.colors.checkoutCta },
-  deliveryStripEta: { marginTop: 2, fontSize: 11.5, fontWeight: "600", color: pgTheme.colors.success },
+  deliveryStripEta: { fontSize: 11.5, fontWeight: "600", color: pgTheme.colors.success },
   locMissing: { flexDirection: "row", alignItems: "center", gap: 4, marginTop: 4, alignSelf: "flex-start" },
   locMissingText: { fontSize: 12, color: pgTheme.colors.warning },
   locMissingLink: { fontWeight: "600", color: pgTheme.colors.goldInk, textDecorationLine: "underline" },
@@ -1562,13 +1560,14 @@ const styles = StyleSheet.create({
     paddingBottom: 2,
   },
   couponCopy: { flex: 1, minWidth: 0 },
+  couponIcon: { width: 54, height: 41 },
   couponTitle: { fontSize: 14, fontWeight: "600", color: C.navy },
   // Compact delivery address
-  addrRow: { flexDirection: "row", alignItems: "flex-start", gap: 10, paddingVertical: 6, paddingHorizontal: 2, borderRadius: pgTheme.radius.md },
+  addrRow: { flexDirection: "row", alignItems: "flex-start", gap: 10, paddingVertical: 4, paddingHorizontal: 2, borderRadius: pgTheme.radius.md },
   addrRowSelected: { backgroundColor: pgTheme.colors.primaryTint },
-  addressIcon: { width: 32, height: 32, borderRadius: 16, backgroundColor: pgTheme.colors.bgSubtle, alignItems: "center", justifyContent: "center" },
+  addressIcon: { width: 28, height: 28, borderRadius: 14, backgroundColor: pgTheme.colors.bgSubtle, alignItems: "center", justifyContent: "center" },
   addrType: { fontSize: pgTheme.type.body.fontSize, fontWeight: "600", color: pgTheme.colors.text },
-  addrLine: { fontSize: pgTheme.type.body.fontSize, color: pgTheme.colors.text, lineHeight: 18, marginTop: 1 },
+  addrLine: { fontSize: 12.5, color: pgTheme.colors.textMuted, lineHeight: 17, marginTop: 1 },
   changeAddrBtn: { flexDirection: "row", alignItems: "center", alignSelf: "flex-start", gap: pgTheme.space.xs, minHeight: 40, paddingHorizontal: pgTheme.space.sm },
   changeAddrText: { fontSize: pgTheme.type.small.fontSize, fontWeight: "600", color: C.gold },
   couponHint: { fontSize: pgTheme.type.small.fontSize, color: C.navyLight, marginTop: 2 },

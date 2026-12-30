@@ -85,8 +85,8 @@ export function toneColors(tone) {
 // ── Customer stages (same contract and fallbacks as the website) ──────────
 // Filter values are sent to GET /campaigns?filter=… exactly as the website sends them.
 export const CAMPAIGN_FILTERS = [
-  { value: "active", label: "Active" },
   { value: "upcoming", label: "Upcoming" },
+  { value: "active", label: "Active" },
   { value: "awaiting_results", label: "Awaiting Results" },
   { value: "completed", label: "Completed" },
 ];

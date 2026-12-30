@@ -1,4 +1,4 @@
-// ─── OxyGold Physical Gold — design system ──────────────────────────────────
+// ─── OXYGOLD Physical Gold — design system ──────────────────────────────────
 // One source of truth for colours, type, spacing and corners. Every screen's
 // palette has been normalised to these values; new UI should import from here
 // instead of hard-coding hex values or sizes.

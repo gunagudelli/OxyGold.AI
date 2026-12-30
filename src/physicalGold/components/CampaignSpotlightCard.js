@@ -517,10 +517,11 @@ const AMBER = "#B45309"; // awaiting results
 const GREY = "#8A7B68"; // completed / inactive (warm grey)
 const IVORY = pgTheme.colors.ivory; // campaign information panel
 // Countdown chips: soft light-maroon tint with the app's maroon digits.
-const CHIP_BG = "#F7E6E3";
-const CHIP_BORDER = "#EBCFCB";
-const CHIP_TEXT = pgTheme.colors.checkoutCta; // #8A2F2B
-const CHIP_UNIT = "#A5605A";
+// Countdown tiles: solid maroon with white digits (same as the Campaigns screen).
+const CHIP_BG = pgTheme.colors.checkoutCta; // #8A2F2B
+const CHIP_BORDER = "#6E211E";
+const CHIP_TEXT = "#FFFFFF";
+const CHIP_UNIT = "#F3D9B0";
 const GOLD_ACCENT = "#A8791F";
 const CARD_BORDER = "#D6B36A"; // solid gold border (Lucky Draw card), clear on the champagne background
 const GOLD_LINE = [CARD_BORDER, CARD_BORDER]; // one solid gold line under the banner (no pale fade)
@@ -580,8 +581,8 @@ const styles = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: CHIP_BORDER,
   },
-  chipValue: { fontSize: 12.5, fontWeight: "600", color: CHIP_TEXT, fontVariant: ["tabular-nums"] },
-  chipUnit: { fontSize: 9, fontWeight: "500", color: CHIP_UNIT, marginLeft: 1 },
+  chipValue: { fontSize: 12.5, fontWeight: "700", color: CHIP_TEXT, fontVariant: ["tabular-nums"] },
+  chipUnit: { fontSize: 9, fontWeight: "600", color: CHIP_UNIT, marginLeft: 1 },
   btn: {
     height: 36, paddingHorizontal: 14, borderRadius: 10, alignItems: "center", justifyContent: "center", backgroundColor: BUTTON_BG,
     // Soft green glow (subtle, not a bright halo).

@@ -1,102 +1,70 @@
 import React, { memo, useEffect, useRef, useState } from "react";
-import { Animated, BackHandler, Easing, Modal, StyleSheet, Text, TouchableOpacity, useWindowDimensions, View } from "react-native";
+import { Animated, BackHandler, Easing, Modal, StatusBar, StyleSheet, Text, TouchableOpacity, useWindowDimensions, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
 import { useSelector } from "react-redux";
-import Svg, { Defs, Ellipse, G, LinearGradient as SvgGradient, Path, RadialGradient, Rect, Stop } from "react-native-svg";
+import Svg, { Circle, Defs, Ellipse, LinearGradient as SvgGradient, Path, RadialGradient, Rect, Stop } from "react-native-svg";
 import ProductImage from "../ProductImage";
 import { getUserProfile } from "../../api/physicalGoldApi";
 import { usePrizePhoto } from "./prizePhoto";
 import { selectUserId } from "../../../store/authSlice";
 import GrandPrizeRibbon from "./GrandPrizeRibbon";
-import { Confetti, useReduceMotion } from "./luckyFx";
-import { GoldBursts, GoldDust, LightRays, Shockwave, StageGlow, goldBurstsDuration } from "./winnerFx";
-import SoundToggle from "./SoundToggle";
-import { playLuckySound, preloadLuckySounds, stopLuckySounds } from "./luckySound";
+import { useReduceMotion } from "./luckyFx";
+import { goldBurstsDuration } from "./winnerFx";
+import NaturalFireworks from "./NaturalFireworks";
+import { stopLuckySounds } from "./luckySound";
 import useAppActive from "../../hooks/useAppActive";
 
 // Winner announcement after the wheel stops (and from the results list).
-// Announcement: golden firework bursts on a dark stage with a warm light pool
-// first, then the card rises in (gold-framed) with a golden shockwave, turning
-// light rays, more golden bursts around it, floating gold sparkles and gold
-// confetti; the winner's name scales in with a sweep of light. The card itself
-// is unchanged: 3D golden trophy, the winner's name, rank · entry in gold, and
-// the actual prize photo (GRAND PRIZE ribbon for rank 1). Dark emerald with
-// champagne-gold accents. Burst sounds only — no rocket-launch sound. It cannot be closed (and does not auto-close)
-// until the celebration has played. All data is the published result (`info`
-// from winnerInfo() in LiveDrawModal); nothing is computed here.
+// Luxury-jewellery style: a short burst of golden fireworks on a gold-cream stage,
+// then the card fades and rises in — deep maroon with a thin metallic gold
+// border and a soft shadow, a small 3D gold trophy in a quiet spotlight,
+// the winner's name, Rank in a champagne-gold badge, the entry ID muted, and
+// the prize on an ivory product card (GRAND PRIZE ribbon for rank 1). Only a
+// few gold motes float afterwards. The popup is silent (the wheel and
+// countdown keep their sounds).
+// It cannot be closed (and does not auto-close) until the reveal has played.
+// All data is the published result (`info` from winnerInfo() in
+// LiveDrawModal); nothing is computed here.
 
-const EMERALD = ["#0B3B29", "#072A1D", "#041A12"];
+// Deep maroon card (the app's maroon, darkened towards the bottom).
+const CARD_BG = ["#7E2A26", "#601C1A", "#421110"];
+// Backdrop behind the card: soft gold-cream (the Home screen's champagne tones).
 const CHAMPAGNE = "#F1DDA4";
 const CHAMPAGNE_SOFT = "rgba(241, 221, 164, 0.62)";
+const CHAMPAGNE_MUTED = "rgba(241, 221, 164, 0.48)";
 const IVORY = "#FFF8E7";
-const CONFETTI = ["#F3DFA2", "#E2B84F", "#C9962B", "#FFE9A8", "#D4AF37", "#FFF6DA"];
-const OPENING_BURSTS = 7; // golden bursts before the card
-const OPENING_SPACING = 360;
+const OPENING_BURSTS = 5; // golden bursts before the card
+const OPENING_SPACING = 380;
 const REVEAL_MS = goldBurstsDuration(OPENING_BURSTS, OPENING_SPACING) - 900; // card rises as the last bursts open
-const ENCORE_BURSTS = 8; // golden bursts around the card once the name is shown
-const ENCORE_SPACING = 480;
-const SETTLE_MS = goldBurstsDuration(ENCORE_BURSTS, ENCORE_SPACING) + 300; // celebration done → close / auto-close allowed
-const FRAME = ["#FFF1C1", "#D9A637", "#8A6418", "#E8C15A", "#FFF1C1"]; // gold frame around the card
+const ENCORE_BURSTS = 3; // a few soft bursts around the card once the name is shown
+const ENCORE_SPACING = 700;
+const SETTLE_MS = goldBurstsDuration(ENCORE_BURSTS, ENCORE_SPACING) + 300; // reveal done → close / auto-close allowed
+// Thin metallic gold border (light → deep gold → light).
+const FRAME = ["#FFF0C2", "#D7A73E", "#8E6A1E", "#E6C066", "#FFF0C2"];
+const BADGE = ["#FBEBBE", "#E6C46F", "#C99A3A"]; // champagne-gold Rank badge
 
-// The winner's name: scales in just after the card, with a golden glow and a
-// soft sweep of light across it (twice). Text stays fully readable.
+// The winner's name: fades and scales in just after the card. Once.
 function NameReveal({ start, reduced, children }) {
   const v = useRef(new Animated.Value(reduced ? 1 : 0)).current;
-  const sweep = useRef(new Animated.Value(0)).current;
-  const [w, setW] = useState(0);
   useEffect(() => {
     if (reduced || !start) return undefined;
-    const a = Animated.parallel([
-      Animated.sequence([
-        Animated.delay(320),
-        Animated.spring(v, { toValue: 1, friction: 6, tension: 70, useNativeDriver: true }),
-      ]),
-      Animated.sequence([
-        Animated.delay(700),
-        Animated.timing(sweep, { toValue: 1, duration: 1100, easing: Easing.inOut(Easing.quad), useNativeDriver: true }),
-        Animated.timing(sweep, { toValue: 0, duration: 0, useNativeDriver: true }),
-        Animated.delay(1400),
-        Animated.timing(sweep, { toValue: 1, duration: 1100, easing: Easing.inOut(Easing.quad), useNativeDriver: true }),
-      ]),
+    const a = Animated.sequence([
+      Animated.delay(260),
+      Animated.timing(v, { toValue: 1, duration: 520, easing: Easing.out(Easing.cubic), useNativeDriver: true }),
     ]);
     a.start();
     return () => a.stop();
-  }, [reduced, start, v, sweep]);
-  const band = Math.max(60, w * 0.35);
+  }, [reduced, start, v]);
   return (
     <Animated.View
-      onLayout={(e) => setW(e.nativeEvent.layout.width)}
       style={{
         alignSelf: "stretch",
-        opacity: v.interpolate({ inputRange: [0, 0.3, 1], outputRange: [0, 1, 1] }),
-        transform: [{ scale: v.interpolate({ inputRange: [0, 1], outputRange: [0.6, 1] }) }],
+        opacity: v,
+        transform: [{ scale: v.interpolate({ inputRange: [0, 1], outputRange: [0.9, 1] }) }],
       }}
     >
       {children}
-      {!reduced && w > 0 ? (
-        <View pointerEvents="none" style={styles.sweepClip}>
-          <Animated.View
-            style={{
-              position: "absolute",
-              top: 0,
-              bottom: 0,
-              width: band,
-              transform: [
-                { translateX: sweep.interpolate({ inputRange: [0, 1], outputRange: [-band * 1.5, w + band * 0.5] }) },
-                { skewX: "-20deg" },
-              ],
-            }}
-          >
-            <LinearGradient
-              colors={["rgba(255,241,193,0)", "rgba(255,241,193,0.32)", "rgba(255,241,193,0)"]}
-              start={{ x: 0, y: 0.5 }}
-              end={{ x: 1, y: 0.5 }}
-              style={StyleSheet.absoluteFill}
-            />
-          </Animated.View>
-        </View>
-      ) : null}
     </Animated.View>
   );
 }
@@ -191,108 +159,89 @@ export const Trophy = memo(function Trophy({ size = 64 }) {
   );
 });
 
-// Soft light rays behind the trophy (drawn once, turn slowly, then rest).
-const Rays = memo(function Rays({ size }) {
-  const n = 14;
-  const r = size / 2;
+// Quiet radial spotlight behind the trophy (no rays, no sparkles).
+const Spotlight = memo(function Spotlight({ size }) {
   return (
     <Svg width={size} height={size}>
       <Defs>
-        <RadialGradient id="rayFade" cx="0.5" cy="0.5" r="0.5">
-          <Stop offset="0" stopColor={CHAMPAGNE} stopOpacity="0.55" />
-          <Stop offset="1" stopColor={CHAMPAGNE} stopOpacity="0" />
+        <RadialGradient id="spot" cx="0.5" cy="0.5" r="0.5">
+          <Stop offset="0" stopColor="#FCE7A8" stopOpacity="0.34" />
+          <Stop offset="0.45" stopColor="#E9C46A" stopOpacity="0.12" />
+          <Stop offset="1" stopColor="#E9C46A" stopOpacity="0" />
         </RadialGradient>
       </Defs>
-      <G>
-        {Array.from({ length: n }, (_, i) => {
-          const a = (i / n) * Math.PI * 2;
-          const w = Math.PI / n / 2.6;
-          const p = (ang) => `${r + Math.cos(ang) * r} ${r + Math.sin(ang) * r}`;
-          return <Path key={i} d={`M${r} ${r} L${p(a - w)} L${p(a + w)} Z`} fill="url(#rayFade)" />;
-        })}
-      </G>
+      <Circle cx={size / 2} cy={size / 2} r={size / 2} fill="url(#spot)" />
     </Svg>
   );
 });
 
-// Trophy entrance: drops in with a springy scale, the halo and rays fade in
-// and turn a little, two sparkles twinkle once. No loop.
+// Trophy entrance: rises and settles in softly while the spotlight fades up. Once.
 function TrophyEntrance({ reduced, size, start }) {
   const v = useRef(new Animated.Value(reduced ? 1 : 0)).current;
-  const halo = useRef(new Animated.Value(reduced ? 1 : 0)).current;
-  const twinkle = useRef(new Animated.Value(reduced ? 1 : 0)).current;
   useEffect(() => {
     if (reduced || !start) return undefined;
-    const a = Animated.parallel([
-      Animated.sequence([
-        Animated.delay(180),
-        Animated.spring(v, { toValue: 1, friction: 5, tension: 60, useNativeDriver: true }),
-      ]),
-      Animated.timing(halo, { toValue: 1, duration: 3200, easing: Easing.out(Easing.cubic), useNativeDriver: true }),
-      Animated.sequence([
-        Animated.delay(700),
-        Animated.timing(twinkle, { toValue: 1, duration: 800, easing: Easing.out(Easing.quad), useNativeDriver: true }),
-      ]),
+    const a = Animated.sequence([
+      Animated.delay(140),
+      Animated.timing(v, { toValue: 1, duration: 720, easing: Easing.out(Easing.cubic), useNativeDriver: true }),
     ]);
     a.start();
     return () => a.stop();
-  }, [reduced, start, v, halo, twinkle]);
-  const raySize = size * 1.9;
-  const sparkle = {
-    opacity: twinkle.interpolate({ inputRange: [0, 0.4, 1], outputRange: [0, 1, 0] }),
-    transform: [{ scale: twinkle.interpolate({ inputRange: [0, 0.4, 1], outputRange: [0.2, 1.15, 0.8] }) }],
-  };
+  }, [reduced, start, v]);
+  const spot = size * 1.9;
   return (
     <View
-      style={[styles.trophyWrap, { width: raySize, height: size * 1.18 }]}
+      style={[styles.trophyWrap, { width: spot, height: size * 1.12 }]}
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
     >
-      <Animated.View
-        style={[
-          styles.rays,
-          {
-            width: raySize,
-            height: raySize,
-            top: (size * 1.18 - raySize) / 2,
-            opacity: halo.interpolate({ inputRange: [0, 0.3, 1], outputRange: [0, 0.9, 0.55] }),
-            transform: [{ rotate: halo.interpolate({ inputRange: [0, 1], outputRange: ["-12deg", "18deg"] }) }],
-          },
-        ]}
-      >
-        <Rays size={raySize} />
+      <Animated.View style={[styles.spot, { top: (size * 1.12 - spot) / 2, opacity: v }]}>
+        <Spotlight size={spot} />
       </Animated.View>
       <Animated.View
-        style={[
-          styles.glow,
-          {
-            width: size * 1.05,
-            height: size * 1.05,
-            borderRadius: size * 0.525,
-            opacity: halo.interpolate({ inputRange: [0, 0.25, 1], outputRange: [0, 1, 0.8] }),
-          },
-        ]}
-      />
-      <Animated.View
         style={{
-          opacity: v.interpolate({ inputRange: [0, 0.25, 1], outputRange: [0, 1, 1] }),
+          opacity: v,
           transform: [
-            { translateY: v.interpolate({ inputRange: [0, 1], outputRange: [-46, 0] }) },
-            { scale: v.interpolate({ inputRange: [0, 1], outputRange: [0.45, 1] }) },
+            { translateY: v.interpolate({ inputRange: [0, 1], outputRange: [14, 0] }) },
+            { scale: v.interpolate({ inputRange: [0, 1], outputRange: [0.86, 1] }) },
           ],
         }}
       >
         <Trophy size={size} />
       </Animated.View>
-      {!reduced ? (
-        <>
-          <Animated.Text style={[styles.sparkle, { top: size * 0.08, right: raySize * 0.26 }, sparkle]}>✦</Animated.Text>
-          <Animated.Text style={[styles.sparkle, styles.sparkleSmall, { top: size * 0.62, left: raySize * 0.24 }, sparkle]}>✦</Animated.Text>
-        </>
-      ) : null}
     </View>
   );
 }
+
+// Fallback prize art when the product has no photo: a minted coin in the
+// prize's metal (silver or gold), instead of a generic gift icon.
+const PrizeCoin = memo(function PrizeCoin({ size, metal }) {
+  const gold = /gold/i.test(String(metal || ""));
+  const c = gold
+    ? { a: "#FFF1BE", b: "#E2B33F", c: "#9A6A12", rim: "#C8922A", ink: "#7A520C" }
+    : { a: "#FFFFFF", b: "#D9DDE2", c: "#8E959D", rim: "#A9B0B8", ink: "#5E656C" };
+  const id = gold ? "coinG" : "coinS";
+  return (
+    <Svg width={size} height={size} viewBox="0 0 100 100">
+      <Defs>
+        <SvgGradient id={id} x1="0" y1="0" x2="1" y2="1">
+          <Stop offset="0" stopColor={c.a} />
+          <Stop offset="0.55" stopColor={c.b} />
+          <Stop offset="1" stopColor={c.c} />
+        </SvgGradient>
+        <RadialGradient id={id + "sh"} cx="0.5" cy="0.5" r="0.5">
+          <Stop offset="0" stopColor="#000000" stopOpacity="0.22" />
+          <Stop offset="1" stopColor="#000000" stopOpacity="0" />
+        </RadialGradient>
+      </Defs>
+      <Ellipse cx={50} cy={92} rx={30} ry={4} fill={`url(#${id}sh)`} />
+      <Circle cx={50} cy={48} r={40} fill={`url(#${id})`} stroke={c.rim} strokeWidth={2} />
+      <Circle cx={50} cy={48} r={33} fill="none" stroke={c.rim} strokeWidth={1.2} strokeDasharray="2 2.4" />
+      <Circle cx={50} cy={48} r={29} fill={`url(#${id})`} opacity={0.9} />
+      <Path d="M50 32 L54 43 L65.5 43.4 L56.4 50.4 L59.7 61.4 L50 55 L40.3 61.4 L43.6 50.4 L34.5 43.4 L46 43 Z" fill={c.ink} opacity={0.55} />
+      <Path d="M24 34 C30 22 42 15 56 16" stroke="#FFFFFF" strokeOpacity={0.7} strokeWidth={2.4} fill="none" strokeLinecap="round" />
+    </Svg>
+  );
+});
 
 export default function WinnerCelebrationModal({
   visible,
@@ -330,7 +279,6 @@ export default function WinnerCelebrationModal({
       setRevealed(true);
       setSettled(true);
       pop.setValue(1);
-      if (celebrate) playLuckySound("win");
       return undefined;
     }
     setRevealed(false);
@@ -338,8 +286,7 @@ export default function WinnerCelebrationModal({
     pop.setValue(0);
     const t1 = setTimeout(() => {
       setRevealed(true);
-      playLuckySound("win");
-      Animated.spring(pop, { toValue: 1, friction: 7, tension: 60, useNativeDriver: true }).start();
+      Animated.timing(pop, { toValue: 1, duration: 560, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start();
     }, REVEAL_MS);
     const t2 = setTimeout(() => setSettled(true), REVEAL_MS + SETTLE_MS);
     return () => {
@@ -347,12 +294,11 @@ export default function WinnerCelebrationModal({
       clearTimeout(t2);
       pop.stopAnimation();
     };
-  }, [visible, show, celebrate, pop, appActive]);
+  }, [visible, show, pop, appActive]);
 
-  // Closing (or leaving) stops every draw sound.
+  // The popup is silent: opening it stops any draw sound still playing.
   useEffect(() => {
-    if (visible) preloadLuckySounds();
-    else stopLuckySounds();
+    if (visible) stopLuckySounds();
     return () => stopLuckySounds();
   }, [visible]);
 
@@ -391,9 +337,10 @@ export default function WinnerCelebrationModal({
 
   if (!info) return null;
   const compact = height < 700;
-  const trophySize = compact ? 84 : 104;
-  const prizeSize = compact ? 104 : 124;
-  const cardWidth = Math.min(width - 32, 400);
+  const trophySize = compact ? 60 : 72;
+  const prizeSize = compact ? 76 : 88;
+  const cardWidth = Math.min(width - 40, 380);
+  const rewardMetal = info.rewardMeta ? String(info.rewardMeta).split("·")[0].trim() : "";
   const grand = Number(info.rank) === 1;
   const autoClosing = Boolean(autoCloseSec) && !isCurrentUserWinner && settled;
   const name = (isCurrentUserWinner && ownName) || info.name;
@@ -403,27 +350,22 @@ export default function WinnerCelebrationModal({
       : onViewWinners
         ? { label: "View winners", onPress: onViewWinners, filled: false }
         : null;
-  const translateY = pop.interpolate({ inputRange: [0, 1], outputRange: [36, 0] });
-  const scale = pop.interpolate({ inputRange: [0, 1], outputRange: [0.9, 1] });
+  const translateY = pop.interpolate({ inputRange: [0, 1], outputRange: [18, 0] });
+  const scale = pop.interpolate({ inputRange: [0, 1], outputRange: [0.92, 1] });
 
   return (
     <Modal visible={visible} transparent animationType="fade" statusBarTranslucent onRequestClose={settled ? onClose : () => {}}>
+      <StatusBar barStyle="light-content" />
       <View style={styles.stage}>
-        <StageGlow width={width} height={height} centerY={height / 2} strength={revealed ? 1 : 0.6} />
-        {revealed && celebrate ? <LightRays size={Math.max(width, height) * 1.25} centerY={height / 2} /> : null}
-        {show && celebrate ? <GoldDust count={revealed ? 34 : 18} /> : null}
-        {show ? <GoldBursts bursts={OPENING_BURSTS} spacing={OPENING_SPACING} sound scale={1.5} /> : null}
-        {show && revealed ? <Shockwave centerY={height / 2} size={Math.min(width * 0.6, 240)} start /> : null}
-        {show && revealed ? <GoldBursts bursts={ENCORE_BURSTS} spacing={ENCORE_SPACING} startDelay={150} sound zone="frame" scale={1.1} /> : null}
-        {show && revealed ? <Confetti colors={CONFETTI} count={30} waves={2} scale={0.8} delay={250} /> : null}
+        {/* Website-style natural fireworks over the dimmed screen, for the whole celebration. */}
+        {show && visible ? <NaturalFireworks variant="screen" /> : null}
 
         {revealed ? (
           <Animated.View style={[styles.cardGlow, { width: cardWidth, opacity: pop, transform: [{ translateY }, { scale }] }]}>
             <LinearGradient colors={FRAME} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.frame}>
-            <LinearGradient colors={EMERALD} start={{ x: 0.2, y: 0 }} end={{ x: 0.8, y: 1 }} style={[styles.card, compact && styles.cardCompact]}>
-              {celebrate ? (
-                <SoundToggle color={CHAMPAGNE} background="rgba(241,221,164,0.10)" size={30} style={styles.sound} />
-              ) : null}
+            <LinearGradient colors={CARD_BG} start={{ x: 0.15, y: 0 }} end={{ x: 0.85, y: 1 }} style={[styles.card, compact && styles.cardCompact]}>
+              {/* Small fireworks inside the card too (as on the website). */}
+              {visible && !reduced ? <NaturalFireworks variant="card" /> : null}
               {settled ? (
                 <TouchableOpacity style={styles.close} onPress={onClose} accessibilityRole="button" accessibilityLabel="Close" hitSlop={10}>
                   <Ionicons name="close" size={17} color={CHAMPAGNE} />
@@ -432,42 +374,52 @@ export default function WinnerCelebrationModal({
 
               <TrophyEntrance reduced={!show} size={trophySize} start={revealed} />
 
-              <Text style={styles.kicker}>{isCurrentUserWinner ? "YOU WON" : "LUCKY DRAW WINNER"}</Text>
+              <Text style={styles.kicker} maxFontSizeMultiplier={1.2}>{isCurrentUserWinner ? "YOU WON" : "LUCKY DRAW WINNER"}</Text>
               <NameReveal start={revealed} reduced={!show}>
-                <Text accessibilityRole="header" style={[styles.name, compact && styles.nameCompact]} numberOfLines={2} adjustsFontSizeToFit minimumFontScale={0.75}>
+                <Text accessibilityRole="header" style={[styles.name, compact && styles.nameCompact]} numberOfLines={2} adjustsFontSizeToFit minimumFontScale={0.75} maxFontSizeMultiplier={1.2}>
                   {name}
                 </Text>
               </NameReveal>
-              <Text style={styles.rankLine}>
-                <Text style={styles.rank}>Rank #{info.rank}</Text>
-                <Text style={styles.dot}>{"   ·   "}</Text>
-                {info.entryLabel}
-              </Text>
+              <View style={styles.idRow}>
+                <LinearGradient colors={BADGE} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.rankBadge}>
+                  <Ionicons name="ribbon" size={12} color="#5A3A06" />
+                  <Text style={styles.rankText} maxFontSizeMultiplier={1.2}>Rank #{info.rank}</Text>
+                </LinearGradient>
+                {info.entryLabel ? <Text style={styles.entry} numberOfLines={1} maxFontSizeMultiplier={1.2}>{info.entryLabel}</Text> : null}
+              </View>
 
               {info.rewardName ? (
                 <>
                   <LinearGradient
-                    colors={["rgba(241,221,164,0)", "rgba(241,221,164,0.55)", "rgba(241,221,164,0)"]}
+                    colors={["rgba(241,221,164,0)", "rgba(241,221,164,0.45)", "rgba(241,221,164,0)"]}
                     start={{ x: 0, y: 0 }}
                     end={{ x: 1, y: 0 }}
                     style={styles.rule}
                   />
-                  <View style={{ width: prizeSize, height: prizeSize }}>
-                    <View style={[styles.prizeTile, { width: prizeSize, height: prizeSize, borderRadius: prizeSize * 0.16 }]}>
-                      {prizePhoto ? (
-                        <ProductImage uri={prizePhoto} style={{ width: prizeSize * 0.8, height: prizeSize * 0.8, marginTop: grand ? 10 : 0 }} />
-                      ) : (
-                        <Ionicons name="gift" size={34} color="#A8740F" />
-                      )}
+                  {/* Ivory product card: prize photo (or a coin in its metal), ribbon, name, details. */}
+                  <View style={styles.prizeCard}>
+                    <View style={{ width: prizeSize, height: prizeSize }}>
+                      <View style={[styles.prizeTile, { width: prizeSize, height: prizeSize, borderRadius: prizeSize * 0.18 }]}>
+                        {prizePhoto ? (
+                          <ProductImage uri={prizePhoto} style={{ width: prizeSize * 0.82, height: prizeSize * 0.82, marginTop: grand ? 8 : 0 }} />
+                        ) : (
+                          <View style={{ marginTop: grand ? 8 : 0 }}>
+                            <PrizeCoin size={prizeSize * 0.7} metal={rewardMetal} />
+                          </View>
+                        )}
+                      </View>
+                      {grand ? <GrandPrizeRibbon size="sm" /> : null}
                     </View>
-                    {grand ? <GrandPrizeRibbon size="lg" /> : null}
+                    <View style={styles.prizeText}>
+                      <Text style={styles.prizeLabel} maxFontSizeMultiplier={1.2}>PRIZE</Text>
+                      <Text style={styles.prizeName} numberOfLines={3} maxFontSizeMultiplier={1.25}>{info.rewardName}</Text>
+                      {info.rewardMeta ? <Text style={styles.prizeMeta} numberOfLines={1} maxFontSizeMultiplier={1.25}>{info.rewardMeta}</Text> : null}
+                    </View>
                   </View>
-                  <Text style={styles.prizeName} numberOfLines={2}>{info.rewardName}</Text>
-                  {info.rewardMeta ? <Text style={styles.prizeMeta} numberOfLines={1}>{info.rewardMeta}</Text> : null}
                 </>
               ) : null}
 
-              {campaignName ? <Text style={styles.campaign} numberOfLines={1}>{campaignName}</Text> : null}
+              {campaignName ? <Text style={styles.campaign} numberOfLines={1} maxFontSizeMultiplier={1.2}>{campaignName}</Text> : null}
 
               {primary ? (
                 primary.filled ? (
@@ -495,28 +447,27 @@ export default function WinnerCelebrationModal({
 }
 
 const styles = StyleSheet.create({
-  stage: { flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: "#030806" },
-  // Gold frame + warm glow around the card.
+  stage: { flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: "rgba(14,10,4,0.72)" },
+  // Soft dark drop shadow under the card (no gold glow).
   cardGlow: {
-    borderRadius: 26,
-    backgroundColor: "#0B3B29", // needed for the Android glow (elevation)
-    shadowColor: "#F2CF6B",
-    shadowOpacity: 0.55,
-    shadowRadius: 24,
-    shadowOffset: { width: 0, height: 0 },
-    elevation: 18,
+    borderRadius: 24,
+    backgroundColor: "#601C1A", // needed for the Android shadow (elevation)
+    shadowColor: "#5A1714",
+    shadowOpacity: 0.28,
+    shadowRadius: 16,
+    shadowOffset: { width: 0, height: 8 },
+    elevation: 10,
   },
-  frame: { borderRadius: 26, padding: 1.6 },
-  sweepClip: { ...StyleSheet.absoluteFillObject, overflow: "hidden" },
+  frame: { borderRadius: 24, padding: 1.2 },
   card: {
     alignItems: "center",
-    borderRadius: 24.5,
-    paddingTop: 14,
-    paddingBottom: 18,
-    paddingHorizontal: 22,
+    borderRadius: 23,
+    paddingTop: 18,
+    paddingBottom: 20,
+    paddingHorizontal: 20,
     overflow: "hidden",
   },
-  cardCompact: { paddingTop: 8, paddingBottom: 14 },
+  cardCompact: { paddingTop: 12, paddingBottom: 14 },
   close: {
     position: "absolute",
     top: 12,
@@ -529,41 +480,58 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     backgroundColor: "rgba(241, 221, 164, 0.10)",
   },
-  sound: { position: "absolute", top: 12, left: 12, zIndex: 2 },
   trophyWrap: { alignItems: "center", justifyContent: "center" },
-  rays: { position: "absolute" },
-  glow: { position: "absolute", backgroundColor: "rgba(241, 221, 164, 0.13)" },
-  sparkle: { position: "absolute", color: CHAMPAGNE, fontSize: 14 },
-  sparkleSmall: { fontSize: 10 },
-  kicker: { marginTop: 2, fontSize: 11, fontWeight: "700", letterSpacing: 2.4, color: CHAMPAGNE_SOFT },
+  spot: { position: "absolute" },
+  kicker: { marginTop: 8, fontSize: 10.5, fontWeight: "700", letterSpacing: 2.8, color: CHAMPAGNE_SOFT },
   name: {
     marginTop: 6,
-    fontSize: 28,
-    lineHeight: 34,
-    fontWeight: "700",
+    fontSize: 26,
+    lineHeight: 32,
+    fontWeight: "800",
     color: IVORY,
     textAlign: "center",
-    letterSpacing: 0.4,
-    textShadowColor: "rgba(242, 207, 107, 0.55)",
-    textShadowRadius: 14,
-    textShadowOffset: { width: 0, height: 0 },
+    letterSpacing: 0.3,
   },
-  nameCompact: { fontSize: 24, lineHeight: 30 },
-  rankLine: { marginTop: 6, fontSize: 13.5, fontWeight: "600", color: CHAMPAGNE_SOFT, textAlign: "center" },
-  rank: { fontWeight: "800", color: CHAMPAGNE, letterSpacing: 0.3 },
-  dot: { color: "rgba(241, 221, 164, 0.35)" },
-  rule: { alignSelf: "stretch", height: 1, marginTop: 16, marginBottom: 16 },
+  nameCompact: { fontSize: 22, lineHeight: 28 },
+  idRow: { marginTop: 10, flexDirection: "row", alignItems: "center", justifyContent: "center", flexWrap: "wrap", gap: 10 },
+  rankBadge: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    paddingHorizontal: 11,
+    paddingVertical: 4,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: "rgba(255, 244, 204, 0.8)",
+  },
+  rankText: { fontSize: 12.5, fontWeight: "800", color: "#4A2F05", letterSpacing: 0.3 },
+  entry: { fontSize: 12.5, fontWeight: "500", color: CHAMPAGNE_MUTED, letterSpacing: 0.2 },
+  rule: { alignSelf: "stretch", height: 1, marginTop: 16, marginBottom: 14 },
+  // Ivory product card.
+  prizeCard: {
+    alignSelf: "stretch",
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    padding: 10,
+    borderRadius: 16,
+    backgroundColor: "#FFF8E9",
+    borderWidth: 1,
+    borderColor: "rgba(233, 196, 106, 0.85)",
+  },
   prizeTile: {
     alignItems: "center",
     justifyContent: "center",
     overflow: "hidden",
-    backgroundColor: "#FBF4E0",
+    backgroundColor: "#FFFFFF",
     borderWidth: 1,
-    borderColor: "rgba(241, 221, 164, 0.7)",
+    borderColor: "#EFDDB2",
   },
-  prizeName: { marginTop: 12, fontSize: 16, lineHeight: 21, fontWeight: "600", color: IVORY, textAlign: "center" },
-  prizeMeta: { marginTop: 3, fontSize: 12.5, color: CHAMPAGNE_SOFT, textAlign: "center" },
-  campaign: { marginTop: 10, fontSize: 12, color: "rgba(255, 248, 231, 0.45)", textAlign: "center" },
+  prizeText: { flex: 1, minWidth: 0 },
+  prizeLabel: { fontSize: 9.5, fontWeight: "800", letterSpacing: 1.6, color: "#A8740F" },
+  prizeName: { marginTop: 3, fontSize: 14.5, lineHeight: 19, fontWeight: "700", color: "#2E2215" },
+  prizeMeta: { marginTop: 4, fontSize: 12, fontWeight: "600", color: "#8A6A3A", letterSpacing: 0.3 },
+  campaign: { marginTop: 12, fontSize: 11.5, color: "rgba(255, 248, 231, 0.42)", textAlign: "center" },
   btnWrap: { marginTop: 16, alignSelf: "center" },
   btn: {
     minWidth: 172,

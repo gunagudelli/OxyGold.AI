@@ -28,7 +28,7 @@ const pagesCache = { key: null, at: 0, pages: null };
 // Same data apart from the server clock / re-signed image links → keep the
 // old object (no re-render, no image reload); see utils/stableData.
 
-export const HUB_TABS = ["active", "live", "winners", "upcoming"]; // web order
+export const HUB_TABS = ["upcoming", "active", "live", "winners"];
 
 // Module-level cache shared by every Home instance; `inflight` de-duplicates
 // concurrent requests (focus + mount, double pull-to-refresh, …). `key` is the

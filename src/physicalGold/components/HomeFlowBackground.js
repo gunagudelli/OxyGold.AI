@@ -31,6 +31,8 @@ const PALETTES = {
 };
 export const HOME_BG_PALETTE = "champagne";
 const P = PALETTES[HOME_BG_PALETTE] || PALETTES.champagne;
+// Base colour of the field, so the Deliver to strip above it matches.
+export const HOME_BG_BASE = P.base[0];
 
 const BASE = P.base;
 const PAGE = colors.page; // light cream page below: the field melts into it above Categories

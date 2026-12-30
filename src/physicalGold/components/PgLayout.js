@@ -67,7 +67,7 @@ const PgHeader = ({ title, showBack, onBack, hideLogo, hideCart, cartCount = 0, 
             </TouchableOpacity>
           ) : !hideLogo ? (
             <Image
-              accessibilityLabel="OxyGold.ai"
+              accessibilityLabel="OXYGOLD.AI"
               accessible
               source={require("../../../assets/logo-header.png")}
               style={h.logoImg}
