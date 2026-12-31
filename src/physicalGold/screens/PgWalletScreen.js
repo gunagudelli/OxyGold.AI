@@ -1,5 +1,6 @@
 import * as pgTheme from "../theme";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   View,
   Text,
@@ -69,6 +70,26 @@ const HOW_IT_WORKS = [
     text: "Once approved, the amount is credited to your Wallet Balance and can be used at checkout without the 2% online payment fee.",
   },
 ];
+
+// Add-money progress: Pay → Upload proof → Get balance (moves on as the user goes).
+const PROGRESS = ["Pay", "Upload proof", "Get balance"];
+const STEP_DONE = "#17653D"; // green tick
+const STEP_NOW = "#B8860B"; // gold: the step to do now
+
+// Numbered circle for a step card: green tick when done, gold when current, grey later.
+function StepBadge({ n, active }) {
+  const done = n < active;
+  const now = n === active;
+  return (
+    <View style={[styles.badge, done && { backgroundColor: STEP_DONE, borderColor: STEP_DONE }, now && { backgroundColor: STEP_NOW, borderColor: STEP_NOW }]}>
+      {done ? (
+        <Ionicons name="checkmark" size={15} color="#FFFFFF" />
+      ) : (
+        <Text style={[styles.badgeText, now && { color: "#FFFFFF" }]}>{n}</Text>
+      )}
+    </View>
+  );
+}
 
 // Balance card: deep maroon with champagne text (lighter than the old near-black).
 const BALANCE_BG = [pgTheme.colors.headerSoft, pgTheme.colors.headerSoft]; // flat soft brown, same as the header (no gradient)
@@ -202,6 +223,17 @@ const PgWalletScreen = ({ navigation }) => {
     () => history.filter((e) => toneOf(statusOf(e)) === "wait").length,
     [history],
   );
+  // Amount waiting for verification (shown on the balance card).
+  const pendingAmount = useMemo(
+    () =>
+      history
+        .filter((e) => toneOf(statusOf(e)) === "wait")
+        .reduce((sum, e) => sum + (Number(e.transactionAmount ?? e.amount) || 0), 0),
+    [history],
+  );
+  // Which add-money step the user is on (display only).
+  const activeStep = formSuccess && !formError ? 3 : form.file ? 2 : 1;
+  const insets = useSafeAreaInsets();
   const historySummary = useMemo(() => {
     if (loading) return "Loading…";
     if (historyError) return "Couldn't load. Tap to retry.";
@@ -378,7 +410,7 @@ const PgWalletScreen = ({ navigation }) => {
   };
 
   return (
-    <PgLayout title="My Wallet" showBack onBack={() => navigation.goBack()} hideBottomBar={kbOpen}>
+    <PgLayout title="My Wallet" showBack onBack={() => navigation.goBack()} hideBottomBar>
       <ScrollView
         ref={scrollRef}
         style={styles.root}
@@ -414,9 +446,11 @@ const PgWalletScreen = ({ navigation }) => {
               accessibilityRole="button"
               accessibilityLabel={`Bank transfer history. ${historySummary}`}
             >
-              <Ionicons name="receipt-outline" size={13} color={CHAMPAGNE} />
+              <Ionicons name={pendingCount ? "time-outline" : "receipt-outline"} size={13} color={CHAMPAGNE} />
               <Text style={styles.historyLinkText} numberOfLines={1}>
-                Transfer history{pendingCount ? ` · ${pendingCount} pending` : ""}
+                {pendingCount
+                  ? `${pendingAmount > 0 ? `${formatINR(pendingAmount)} under review · ` : ""}${pendingCount} pending`
+                  : "Transfer history"}
               </Text>
               <Ionicons name="chevron-forward" size={12} color={CHAMPAGNE} />
             </TouchableOpacity>
@@ -432,9 +466,35 @@ const PgWalletScreen = ({ navigation }) => {
           </TouchableOpacity>
         </LinearGradient>
 
+        {/* Progress: Pay → Upload proof → Get balance */}
+        <View style={styles.progress} accessibilityLabel={`Step ${activeStep} of 3: ${PROGRESS[activeStep - 1]}`}>
+          {PROGRESS.map((label, i) => {
+            const n = i + 1;
+            const done = n < activeStep;
+            const now = n === activeStep;
+            return (
+              <React.Fragment key={label}>
+                {i > 0 ? <View style={[styles.progressLine, n <= activeStep && { backgroundColor: STEP_DONE }]} /> : null}
+                <View style={styles.progressItem}>
+                  <StepBadge n={n} active={activeStep} />
+                  <Text
+                    style={[styles.progressLabel, done && { color: STEP_DONE }, now && styles.progressLabelNow]}
+                    numberOfLines={1}
+                  >
+                    {label}
+                  </Text>
+                </View>
+              </React.Fragment>
+            );
+          })}
+        </View>
+
         {/* Pay to OXYGOLD: UPI QR or bank transfer */}
-        <View style={styles.card}>
-          <Text accessibilityRole="header" style={styles.cardTitle}>PAY TO OXYGOLD</Text>
+        <View style={[styles.card, activeStep === 1 && styles.cardNow]}>
+          <View style={styles.stepTitleRow}>
+            <StepBadge n={1} active={activeStep} />
+            <Text accessibilityRole="header" style={styles.stepCardTitle}>Pay to OXYGOLD</Text>
+          </View>
           <View style={styles.segment} accessibilityRole="tablist">
             {[
               { key: "bank", label: "Bank transfer", icon: "business-outline" },
@@ -503,30 +563,51 @@ const PgWalletScreen = ({ navigation }) => {
         </View>
 
         {/* Add money */}
-        <View style={[styles.card, styles.formCard]}>
-          <Text accessibilityRole="header" style={styles.cardTitle}>ADD MONEY BY BANK TRANSFER</Text>
-          <Text style={styles.cardSub}>After paying, submit the details for verification.</Text>
+        <View style={[styles.card, styles.formCard, activeStep === 2 && styles.cardNow]}>
+          <View style={styles.stepTitleRow}>
+            <StepBadge n={2} active={activeStep} />
+            <Text accessibilityRole="header" style={styles.stepCardTitle}>Upload payment screenshot</Text>
+          </View>
 
-          <Text style={styles.inputLabel}>Payment screenshot</Text>
           {form.file ? (
             <View style={styles.fileRow}>
               <Image source={{ uri: form.file.uri }} style={styles.fileThumb} />
-              <Text style={styles.fileName} numberOfLines={1}>
-                {form.file.name}
-              </Text>
-              <TouchableOpacity onPress={pickDocument} hitSlop={8} disabled={scan === "reading" || submitting}>
+              <View style={styles.fileInfo}>
+                <Text style={styles.fileName} numberOfLines={1}>
+                  {form.file.name}
+                </Text>
+                <View style={styles.fileMetaRow}>
+                  <Ionicons name="checkmark-circle" size={13} color={pgTheme.colors.success} />
+                  <Text style={styles.fileMeta}>Screenshot attached</Text>
+                </View>
+              </View>
+              <TouchableOpacity
+                style={styles.fileChangeBtn}
+                onPress={pickDocument}
+                hitSlop={6}
+                disabled={scan === "reading" || submitting}
+                accessibilityRole="button"
+              >
                 <Text style={styles.fileAction}>Change</Text>
               </TouchableOpacity>
               <TouchableOpacity onPress={removeFile} hitSlop={8} accessibilityLabel="Remove document">
-                <Ionicons name="close-circle" size={20} color={pgTheme.colors.textMuted} />
+                <Ionicons name="close" size={18} color={pgTheme.colors.textMuted} />
               </TouchableOpacity>
             </View>
           ) : (
-            <TouchableOpacity style={styles.fileRow} onPress={pickDocument} activeOpacity={0.8} disabled={submitting}>
-              <View style={styles.fileChip}>
-                <Text style={styles.fileChipText}>Choose file</Text>
-              </View>
-              <Text style={styles.placeholderText}>Upload to auto-fill the details</Text>
+            <TouchableOpacity
+              style={styles.dropBox}
+              onPress={pickDocument}
+              activeOpacity={0.8}
+              disabled={submitting}
+              accessibilityRole="button"
+              accessibilityLabel="Upload payment screenshot. Amount and UTR fill in for you."
+            >
+              <Ionicons name="image-outline" size={24} color={pgTheme.colors.goldInk} />
+              <Text style={styles.dropTitle}>Tap to upload</Text>
+              <Text style={styles.dropText}>
+                Screenshot with the <Text style={styles.dropBold}>amount</Text> &amp; <Text style={styles.dropBold}>UTR</Text>. They fill in for you.
+              </Text>
             </TouchableOpacity>
           )}
           {scan ? (
@@ -555,7 +636,7 @@ const PgWalletScreen = ({ navigation }) => {
           {/* Amount and date share one row to keep the form short. */}
           <View style={styles.pairRow}>
           <View style={styles.pairCol}>
-          <Text style={styles.inputLabel}>Transaction amount</Text>
+          <Text style={styles.inputLabel}>Amount</Text>
           <View style={[styles.input, styles.amountWrap]}>
             <Text style={styles.amountPrefix}>₹</Text>
             <Field
@@ -564,7 +645,7 @@ const PgWalletScreen = ({ navigation }) => {
               value={form.transactionAmount}
               onChangeText={(v) => setField("transactionAmount", v.replace(/[^0-9.]/g, ""))}
               keyboardType="decimal-pad"
-              placeholder="0.00"
+              placeholder="Auto-filled"
               placeholderTextColor={pgTheme.colors.textDisabled}
               accessibilityLabel="Transaction amount in rupees"
             />
@@ -572,10 +653,10 @@ const PgWalletScreen = ({ navigation }) => {
           </View>
 
           <View style={styles.pairCol}>
-          <Text style={styles.inputLabel}>Transaction date</Text>
+          <Text style={styles.inputLabel}>Date</Text>
           <TouchableOpacity style={[styles.input, styles.dateInput]} onPress={() => setDateOpen(true)} activeOpacity={0.8}>
             <Text style={form.transactionDate ? styles.inputText : styles.placeholderText}>
-              {form.transactionDate ? formatYmd(form.transactionDate) : "dd-mm-yyyy"}
+              {form.transactionDate ? formatYmd(form.transactionDate) : "Select date"}
             </Text>
             <Ionicons name="calendar-outline" size={18} color={pgTheme.colors.textMuted} />
           </TouchableOpacity>
@@ -590,7 +671,7 @@ const PgWalletScreen = ({ navigation }) => {
             onChangeText={(v) => setField("utrNumber", v)}
             autoCapitalize="characters"
             autoCorrect={false}
-            placeholder="Enter UTR / UPI reference number"
+            placeholder="Auto-filled"
             placeholderTextColor={pgTheme.colors.textDisabled}
           />
 
@@ -611,16 +692,20 @@ const PgWalletScreen = ({ navigation }) => {
               ) : null}
             </View>
           ) : null}
+        </View>
 
-          <TouchableOpacity
-            style={[styles.submitBtn, submitting && styles.submitBtnBusy]}
-            onPress={submit}
-            disabled={submitting}
-            activeOpacity={0.85}
-          >
-            {submitting ? <ActivityIndicator size="small" color={pgTheme.colors.onPrimary} /> : null}
-            <Text style={styles.submitText}>{submitting ? "Uploading and submitting..." : "Submit for verification"}</Text>
-          </TouchableOpacity>
+        {/* Step 3: verification */}
+        <View style={[styles.card, activeStep === 3 && styles.cardNow]}>
+          <View style={styles.stepTitleRow}>
+            <StepBadge n={3} active={activeStep} />
+            <Text accessibilityRole="header" style={[styles.stepCardTitle, { flex: 1 }]}>Verification</Text>
+            <View style={[styles.vPill, activeStep === 3 && styles.vPillNow]}>
+              <Text style={[styles.vPillText, activeStep === 3 && styles.vPillTextNow]}>
+                {activeStep === 3 ? "Under review" : "After submit"}
+              </Text>
+            </View>
+          </View>
+          <Text style={styles.verifyText}>We check your payment and add it to your wallet. Track it in Transfer history.</Text>
         </View>
 
         {/* Wallet activity (credits / purchases), when the server has any */}
@@ -636,6 +721,19 @@ const PgWalletScreen = ({ navigation }) => {
         ) : null}
         </View>
       </ScrollView>
+
+      {/* Sticky submit (the bottom menu is hidden on this page). */}
+      <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, 10) }]}>
+        <TouchableOpacity
+          style={[styles.submitBtn, submitting && styles.submitBtnBusy]}
+          onPress={submit}
+          disabled={submitting}
+          activeOpacity={0.85}
+        >
+          {submitting ? <ActivityIndicator size="small" color={pgTheme.colors.onPrimary} /> : null}
+          <Text style={styles.submitText}>{submitting ? "Uploading and submitting..." : "Submit for verification"}</Text>
+        </TouchableOpacity>
+      </View>
 
       <Modal visible={historyOpen} transparent animationType="slide" statusBarTranslucent onRequestClose={() => setHistoryOpen(false)}>
         <View style={styles.sheetOverlay}>
@@ -923,6 +1021,70 @@ const styles = StyleSheet.create({
   // Flat white cards on the white page: hairline outline, no shadow.
   card: { backgroundColor: c.cardBg, borderRadius: pgTheme.radius.card, padding: pgTheme.spacing.cardPadding, borderWidth: StyleSheet.hairlineWidth, borderColor: c.dividerLine },
   formCard: {},
+  // Current step: soft champagne edge + gentle lift (no heavy outline).
+  cardNow: {
+    borderWidth: 1,
+    borderColor: "rgba(184,134,11,0.35)",
+    shadowColor: "#B8860B",
+    shadowOpacity: 0.12,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 3 },
+    elevation: 3,
+  },
+  progress: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    backgroundColor: c.cardBg,
+    borderRadius: pgTheme.radius.card,
+    paddingVertical: 12,
+    paddingHorizontal: 10,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: c.dividerLine,
+  },
+  progressItem: { alignItems: "center", gap: 5, width: 84 },
+  progressLine: { flex: 1, height: 2, borderRadius: 1, marginTop: 12, backgroundColor: c.dividerLine },
+  progressLabel: { fontSize: pgTheme.font.caption, fontWeight: pgTheme.weight.medium, color: c.textCaption },
+  progressLabelNow: { color: c.goldInk, fontWeight: "800" },
+  badge: {
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: c.bgSubtle,
+    borderWidth: 1,
+    borderColor: c.dividerLine,
+  },
+  badgeText: { fontSize: 13, fontWeight: "800", color: c.textCaption },
+  stepTitleRow: { flexDirection: "row", alignItems: "center", gap: 10 },
+  stepCardTitle: { fontSize: pgTheme.font.title, fontWeight: pgTheme.weight.bold, color: c.textTitle },
+  dropBox: {
+    marginTop: 12,
+    alignItems: "center",
+    gap: 4,
+    paddingVertical: 16,
+    paddingHorizontal: 12,
+    borderRadius: pgTheme.radius.input,
+    borderWidth: 1.5,
+    borderStyle: "dashed",
+    borderColor: "#C9A24A",
+    backgroundColor: c.goldWash,
+  },
+  dropTitle: { fontSize: pgTheme.font.body, fontWeight: "800", color: c.textTitle },
+  dropText: { fontSize: pgTheme.font.caption, lineHeight: 17, color: c.textBody, textAlign: "center" },
+  dropBold: { fontWeight: "800", color: c.textTitle },
+  vPill: { borderRadius: 999, paddingHorizontal: 9, paddingVertical: 3, backgroundColor: c.bgSubtle },
+  vPillNow: { backgroundColor: c.accentTint },
+  vPillText: { fontSize: 11, fontWeight: pgTheme.weight.semibold, color: c.textCaption },
+  vPillTextNow: { color: c.goldInk, fontWeight: "800" },
+  verifyText: { marginTop: 6, fontSize: pgTheme.font.caption, lineHeight: 18, color: c.textBody },
+  footer: {
+    paddingHorizontal: pgTheme.space.lg,
+    paddingTop: 10,
+    backgroundColor: c.cardBg,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: c.dividerLine,
+  },
   // Card headings in capitals, slightly tracked.
   cardTitle: { fontSize: pgTheme.font.label, fontWeight: pgTheme.weight.semibold, letterSpacing: 0.6, color: c.textTitle },
   cardSub: { ...pgTheme.textStyles.caption, marginTop: 2, lineHeight: 16 },
@@ -999,21 +1161,31 @@ const styles = StyleSheet.create({
   inputText: { fontSize: pgTheme.font.body, color: c.textTitle },
   placeholderText: { fontSize: pgTheme.font.body, color: c.textDisabled, flexShrink: 1 },
   fileRow: {
+    marginTop: 12,
     flexDirection: "row",
     alignItems: "center",
     gap: 10,
-    borderWidth: 1,
-    borderColor: c.dividerLine,
-    backgroundColor: c.bg,
     borderRadius: pgTheme.radius.input,
-    minHeight: pgTheme.button.height.md,
-    paddingHorizontal: 8,
+    backgroundColor: c.goldWash,
+    borderWidth: 1,
+    borderColor: "rgba(184,134,11,0.22)",
+    padding: 8,
+  },
+  fileInfo: { flex: 1, minWidth: 0, gap: 2 },
+  fileMetaRow: { flexDirection: "row", alignItems: "center", gap: 4 },
+  fileMeta: { fontSize: 12, fontWeight: "600", color: c.success },
+  fileChangeBtn: {
+    borderRadius: 999,
+    paddingHorizontal: 12,
     paddingVertical: 6,
+    backgroundColor: c.cardBg,
+    borderWidth: 1,
+    borderColor: "rgba(184,134,11,0.35)",
   },
   fileChip: { backgroundColor: c.pillBg, borderRadius: pgTheme.radius.badge, paddingHorizontal: 9, paddingVertical: 5 },
   fileChipText: { fontSize: pgTheme.font.caption, fontWeight: pgTheme.weight.semibold, color: c.pillInk },
-  fileThumb: { width: 30, height: 30, borderRadius: 6, backgroundColor: c.bgSubtle },
-  fileName: { flex: 1, fontSize: pgTheme.font.body, color: c.textTitle },
+  fileThumb: { width: 44, height: 44, borderRadius: 8, backgroundColor: c.bgSubtle },
+  fileName: { fontSize: pgTheme.font.body, fontWeight: "600", color: c.textTitle },
   fileAction: { fontSize: pgTheme.font.label, fontWeight: pgTheme.weight.semibold, color: c.accentGoldInk },
   scanRow: { flexDirection: "row", alignItems: "center", gap: 6, marginTop: 7 },
   scanText: { flex: 1, fontSize: 12, lineHeight: 16, color: c.textMuted },
@@ -1033,7 +1205,6 @@ const styles = StyleSheet.create({
   retry: { fontSize: 12, fontWeight: "600", color: c.danger, textDecorationLine: "underline" },
 
   submitBtn: {
-    marginTop: 14,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",

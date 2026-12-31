@@ -815,9 +815,7 @@ const PgCheckoutScreen = ({ navigation, route }) => {
         ]);
         return;
       } else if (/pin ?code/i.test(err.message || "")) {
-        // Backend rejects orders for an address that's missing/invalid a PIN
-        // code — send the user straight to fix it instead of leaving them
-        // stuck on a bare error.
+
         Alert.alert(
           "Address Needs a PIN Code",
           "The selected address is missing a valid PIN code. Please update it to continue.",
