@@ -1,7 +1,7 @@
 import React, { memo } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
-import { colors, layout, space, type } from "../theme";
+import { colors, layout, radius, space, type } from "../theme";
 
 // `compact` (product cards): 36dp visual height, 48dp touch area via hitSlop.
 const SLOP = (layout.touchTarget - layout.cardButtonHeight) / 2;
@@ -64,20 +64,16 @@ const styles = StyleSheet.create({
     borderWidth: 1, borderColor: colors.ctaBorder, backgroundColor: colors.bg,
   },
   target: { width: BUTTON_WIDTH, minHeight: layout.touchTarget, alignItems: "center", justifyContent: "center" },
+  // Cart / Checkout stepper: flat 40dp outline control (no shadow).
   raisedWrap: {
     minHeight: 40,
-    borderRadius: 10,
+    borderRadius: radius.button,
     backgroundColor: colors.bg,
-    shadowColor: colors.shadow,
-    shadowOpacity: 0.08,
-    shadowRadius: 3,
-    shadowOffset: { width: 0, height: 1 },
-    elevation: 2,
   },
-  raisedFace: { top: 0, bottom: 0, left: 0, right: 0, borderRadius: 10 },
+  raisedFace: { top: 0, bottom: 0, left: 0, right: 0, borderRadius: radius.button, borderColor: colors.primaryBorder },
   raisedTarget: { minHeight: 40 },
   qtyBox: { flexGrow: 1, minWidth: space.lg, alignItems: "center", justifyContent: "center" },
-  qty: { fontSize: type.label.fontSize, fontWeight: "700", color: colors.primary },
+  qty: { fontSize: type.label.fontSize, fontWeight: "600", color: colors.primary },
 
   compactWrap: { minHeight: layout.cardButtonHeight },
   compactFace: { left: 0, right: 0, top: 0, bottom: 0, borderRadius: layout.cardButtonHeight / 2, borderColor: colors.goldAccent },

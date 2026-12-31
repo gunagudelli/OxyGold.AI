@@ -145,9 +145,7 @@ const styles = StyleSheet.create({
     paddingVertical: space.md,
     paddingHorizontal: space.sm,
     borderRadius: radius.lg,
-    backgroundColor: colors.bgSubtle,
-    borderWidth: 1,
-    borderColor: colors.cardBorder,
+    backgroundColor: "transparent", // sits on the Home page background
   },
   cardPressed: { backgroundColor: colors.primaryTint },
   ring: {

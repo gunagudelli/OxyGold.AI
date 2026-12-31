@@ -72,6 +72,10 @@ export default function PrizeClaimSheet({ prize, userId, onClose, onClaimed, onA
   const [winnerMobile, setWinnerMobile] = useState("");
   const [winnerEmail, setWinnerEmail] = useState("");
   const [consent, setConsent] = useState(false);
+  // Compact view: prefilled name/mobile/email show as one line with "Edit".
+  const [editWinner, setEditWinner] = useState(false);
+  // Delivery address: one selected row; the full list opens like a dropdown.
+  const [addrOpen, setAddrOpen] = useState(false);
   const [error, setError] = useState("");
   const [done, setDone] = useState(null);
   // One key per (prize, method): a retry after a timeout can never create a second claim.
@@ -98,6 +102,8 @@ export default function PrizeClaimSheet({ prize, userId, onClose, onClaimed, onA
       hide.remove();
     };
   }, []);
+  // The Confirm button sits in a fixed footer: bring any error message into view.
+  useEffect(() => { if (error) scrollRef.current?.scrollTo({ y: 0, animated: true }); }, [error]);
   const focusField = (ref) => {
     // After the sheet has lifted, bring the field to just below the top.
     setTimeout(() => {
@@ -167,7 +173,6 @@ export default function PrizeClaimSheet({ prize, userId, onClose, onClaimed, onA
   const allIndia = coverage === "ALL_INDIA";
   const methods = METHODS.filter((m) => opts?.[m.flag]);
   const pickupLocations = opts?.pickupLocations ?? [];
-  const selectedPickup = pickupLocations.find((l) => l.id === pickupId);
   const gifts = useMemo(
     () => (detail?.pickupGifts ?? []).filter((g) => !pickupId || g.pickupLocationId == null || g.pickupLocationId === pickupId),
     [detail, pickupId],
@@ -175,12 +180,14 @@ export default function PrizeClaimSheet({ prize, userId, onClose, onClaimed, onA
   const methodEnabled = Boolean(methods.find((m) => m.key === method));
   const unserviceable = needsAddress && Boolean(quote && !quote.serviceable);
   const winnerDetailsOk = Boolean(winnerName.trim() && winnerCity.trim() && winnerMobile.trim());
+  // Name and mobile were prefilled and the customer hasn't asked to edit: show them as one line.
+  const compactWinner = !editWinner && Boolean(winnerName.trim() && winnerMobile.trim());
   const canSubmit = !claiming && !quoting && consent && winnerDetailsOk && prize?.claimAvailable && detail && methodEnabled && !unserviceable;
 
   const submit = async () => {
     setError("");
     if (!prize?.claimAvailable || !detail) return setError("Prize claim is not available.");
-    if (!winnerDetailsOk) return setError("Please enter your name, city, and mobile number to claim the prize.");
+    if (!winnerDetailsOk) { setEditWinner(true); return setError("Please enter your name, city, and mobile number to claim the prize."); }
     if (!consent) return setError("Please agree to the winner display consent to claim your prize.");
     if (needsAddress && !addressId) return setError("Please select a delivery address.");
     if (unserviceable) return setError("Home delivery is not available for this address. Choose another address or switch to Self-Pickup.");
@@ -273,7 +280,7 @@ export default function PrizeClaimSheet({ prize, userId, onClose, onClaimed, onA
   };
 
   const renderClaimForm = () => (
-    <View style={{ gap: 16 }}>
+    <View style={{ gap: 14 }}>
       {error ? (
         <View style={[styles.notice, styles.noticeError]}>
           <Ionicons name="alert-circle" size={16} color={UI.danger} />
@@ -328,18 +335,48 @@ export default function PrizeClaimSheet({ prize, userId, onClose, onClaimed, onA
               <Ionicons name="add-circle-outline" size={18} color={UI.brown} />
               <Text style={styles.addAddressText}>Add a delivery address</Text>
             </TouchableOpacity>
-          ) : (
-            addresses.map((a) => {
-              const aid = Number(a.id ?? a.addressId);
-              const active = aid === addressId;
-              return (
-                <TouchableOpacity key={String(aid)} style={[styles.option, active && styles.optionActive]} onPress={() => setAddressId(aid)} activeOpacity={0.8}>
-                  <Ionicons name={active ? "radio-button-on" : "radio-button-off"} size={18} color={active ? UI.brown : UI.muted} />
-                  <Text style={styles.optionText} numberOfLines={2}>{addressLine(a)}</Text>
+          ) : (() => {
+            const selected = addresses.find((a) => Number(a.id ?? a.addressId) === addressId) || addresses[0];
+            const many = addresses.length > 1;
+            return (
+              <View style={styles.dropdown}>
+                <TouchableOpacity
+                  style={styles.dropdownHead}
+                  onPress={() => many && setAddrOpen((v) => !v)}
+                  activeOpacity={many ? 0.7 : 1}
+                  accessibilityRole="button"
+                  accessibilityState={{ expanded: addrOpen }}
+                  accessibilityLabel="Delivery address"
+                >
+                  <Ionicons name="location-outline" size={18} color={UI.gold} />
+                  <Text style={styles.optionText} numberOfLines={2}>{addressLine(selected)}</Text>
+                  {many ? (
+                    <View style={styles.dropdownAction}>
+                      <Text style={styles.editLink}>{addrOpen ? "Close" : "Change"}</Text>
+                      <Ionicons name={addrOpen ? "chevron-up" : "chevron-down"} size={16} color={UI.brown} />
+                    </View>
+                  ) : null}
                 </TouchableOpacity>
-              );
-            })
-          )}
+                {many && addrOpen ? addresses.map((a) => {
+                  const aid = Number(a.id ?? a.addressId);
+                  const active = aid === addressId;
+                  return (
+                    <TouchableOpacity
+                      key={String(aid)}
+                      style={[styles.dropdownItem, active && styles.dropdownItemActive]}
+                      onPress={() => { setAddressId(aid); setAddrOpen(false); }}
+                      activeOpacity={0.8}
+                      accessibilityRole="radio"
+                      accessibilityState={{ selected: active }}
+                    >
+                      <Ionicons name={active ? "radio-button-on" : "radio-button-off"} size={18} color={active ? UI.brown : UI.muted} />
+                      <Text style={styles.optionText} numberOfLines={2}>{addressLine(a)}</Text>
+                    </TouchableOpacity>
+                  );
+                }) : null}
+              </View>
+            );
+          })()}
           {quoting ? (
             <View style={styles.quoteRow}>
               <ActivityIndicator size="small" color={UI.gold} />
@@ -390,26 +427,18 @@ export default function PrizeClaimSheet({ prize, userId, onClose, onClaimed, onA
             return (
               <TouchableOpacity key={String(loc.id)} style={[styles.option, active && styles.optionActive]} onPress={() => setPickupId(loc.id)} activeOpacity={0.8}>
                 <Ionicons name={active ? "radio-button-on" : "radio-button-off"} size={18} color={active ? UI.brown : UI.muted} />
-                <View style={{ flex: 1 }}>
+                <View style={{ flex: 1, gap: 2 }}>
                   <Text style={styles.optionTitle}>{loc.locationName}</Text>
-                  <Text style={styles.optionText}>{[loc.city, loc.state, loc.postalCode].filter(Boolean).join(", ")}</Text>
+                  <Text style={styles.optionText}>{[active ? loc.addressLine : null, loc.city, loc.state, loc.postalCode].filter(Boolean).join(", ")}</Text>
+                  {active && loc.operatingHours ? <Text style={styles.muted}>Hours: {loc.operatingHours}</Text> : null}
+                  {active && loc.contactNumber ? (
+                    <Text style={styles.link} onPress={() => Linking.openURL(`tel:${loc.contactNumber}`).catch(() => {})}>Call {loc.contactNumber}</Text>
+                  ) : null}
+                  {active && loc.pickupInstructions ? <Text style={styles.muted}>{loc.pickupInstructions}</Text> : null}
                 </View>
               </TouchableOpacity>
             );
           })}
-          {selectedPickup ? (
-            <View style={styles.pickupCard}>
-              <Text style={styles.optionTitle}>{selectedPickup.locationName}</Text>
-              <Text style={styles.optionText}>{[selectedPickup.addressLine, selectedPickup.city, selectedPickup.state, selectedPickup.postalCode].filter(Boolean).join(", ")}</Text>
-              {selectedPickup.operatingHours ? <Text style={styles.muted}>Hours: {selectedPickup.operatingHours}</Text> : null}
-              {selectedPickup.contactNumber ? (
-                <TouchableOpacity onPress={() => Linking.openURL(`tel:${selectedPickup.contactNumber}`).catch(() => {})}>
-                  <Text style={styles.link}>Call {selectedPickup.contactNumber}</Text>
-                </TouchableOpacity>
-              ) : null}
-              {selectedPickup.pickupInstructions ? <Text style={styles.muted}>{selectedPickup.pickupInstructions}</Text> : null}
-            </View>
-          ) : null}
           {gifts.length > 0 && (
             <View style={{ gap: 8 }}>
               <Text style={styles.fieldLabel}>Complimentary gift on pickup</Text>
@@ -418,13 +447,12 @@ export default function PrizeClaimSheet({ prize, userId, onClose, onClaimed, onA
                 return (
                   <View key={String(g.pickupGiftId ?? g.giftId)} style={styles.gift}>
                     <View style={styles.giftImg}>
-                      <ProductImage uri={raw ? resolveImageUrl(raw) : null} style={{ width: 44, height: 44 }} />
+                      <ProductImage uri={raw ? resolveImageUrl(raw) : null} style={{ width: 34, height: 34 }} />
                     </View>
-                    <View style={{ flex: 1, gap: 2 }}>
-                      <Text style={styles.optionTitle}>{g.giftName || g.productName || `Gift #${g.giftId}`}</Text>
-                      <Text style={styles.muted}>FREE · Qty {g.quantityPerWinner}</Text>
-                      <Text style={[styles.muted, !g.available && { color: UI.upcoming }]}>
-                        {g.availabilityMessage || (g.available ? "Guaranteed on self-pickup" : "Currently unavailable")}
+                    <View style={{ flex: 1, gap: 1 }}>
+                      <Text style={styles.optionTitle} numberOfLines={1}>{g.giftName || g.productName || `Gift #${g.giftId}`}</Text>
+                      <Text style={[styles.muted, !g.available && { color: UI.upcoming }]} numberOfLines={1}>
+                        FREE · Qty {g.quantityPerWinner} · {g.availabilityMessage || (g.available ? "Guaranteed on self-pickup" : "Currently unavailable")}
                       </Text>
                     </View>
                   </View>
@@ -437,25 +465,32 @@ export default function PrizeClaimSheet({ prize, userId, onClose, onClaimed, onA
 
       <View style={{ gap: 8 }}>
         <Text style={styles.fieldLabel}>Winner details & consent</Text>
+        {compactWinner ? (
+          <View style={styles.summary}>
+            <Ionicons name="person-circle-outline" size={20} color={UI.gold} />
+            <View style={{ flex: 1 }}>
+              <Text style={styles.optionTitle} numberOfLines={1}>{winnerName}</Text>
+              <Text style={styles.muted} numberOfLines={1}>{[winnerMobile, winnerEmail].filter((v) => String(v).trim()).join(" · ")}</Text>
+            </View>
+            <TouchableOpacity onPress={() => setEditWinner(true)} hitSlop={10} accessibilityRole="button" accessibilityLabel="Edit winner details">
+              <Text style={styles.editLink}>Edit</Text>
+            </TouchableOpacity>
+          </View>
+        ) : null}
         <View style={styles.inputs}>
-          <Field onFocusField={focusField} style={styles.input} value={winnerName} onChangeText={setWinnerName} placeholder="Full name *" placeholderTextColor={UI.muted} autoComplete="name" textContentType="name" />
+          {compactWinner ? null : <Field onFocusField={focusField} style={styles.input} value={winnerName} onChangeText={setWinnerName} placeholder="Full name *" placeholderTextColor={UI.muted} autoComplete="name" textContentType="name" />}
           <Field onFocusField={focusField} style={styles.input} value={winnerCity} onChangeText={setWinnerCity} placeholder="City *" placeholderTextColor={UI.muted} textContentType="addressCity" />
-          <Field onFocusField={focusField} style={styles.input} value={winnerMobile} onChangeText={setWinnerMobile} keyboardType="phone-pad" placeholder="Mobile number *" placeholderTextColor={UI.muted} autoComplete="tel" textContentType="telephoneNumber" />
-          <Field onFocusField={focusField} style={styles.input} value={winnerEmail} onChangeText={setWinnerEmail} keyboardType="email-address" autoCapitalize="none" placeholder="Email (optional)" placeholderTextColor={UI.muted} autoComplete="email" textContentType="emailAddress" />
+          {compactWinner ? null : <Field onFocusField={focusField} style={styles.input} value={winnerMobile} onChangeText={setWinnerMobile} keyboardType="phone-pad" placeholder="Mobile number *" placeholderTextColor={UI.muted} autoComplete="tel" textContentType="telephoneNumber" />}
+          {compactWinner ? null : <Field onFocusField={focusField} style={styles.input} value={winnerEmail} onChangeText={setWinnerEmail} keyboardType="email-address" autoCapitalize="none" placeholder="Email (optional)" placeholderTextColor={UI.muted} autoComplete="email" textContentType="emailAddress" />}
         </View>
         <TouchableOpacity style={styles.consent} onPress={() => setConsent((v) => !v)} activeOpacity={0.8} accessibilityRole="checkbox" accessibilityState={{ checked: consent }}>
           <Ionicons name={consent ? "checkbox" : "square-outline"} size={20} color={consent ? UI.brown : UI.muted} />
           <Text style={styles.consentText}>
-            I consent to claim this prize. We'll show your name and city on the winners list; your mobile/email are used only to deliver your prize.
+            I agree to show my name and city on the winners list. Mobile and email are used only to deliver my prize.
           </Text>
         </TouchableOpacity>
       </View>
 
-      <PressableScale style={[styles.submit, !canSubmit && styles.submitDisabled]} disabled={!canSubmit} onPress={submit} accessibilityRole="button">
-        {claiming ? <ActivityIndicator size="small" color="#FFFFFF" /> : (
-          <Text style={[styles.submitText, !canSubmit && styles.submitTextDisabled]}>Confirm Prize Claim</Text>
-        )}
-      </PressableScale>
     </View>
   );
 
@@ -511,6 +546,15 @@ export default function PrizeClaimSheet({ prize, userId, onClose, onClaimed, onA
             ) : statusOnly ? renderStatus() : renderClaimForm()}
             </View>
           </ScrollView>
+          {!loading && !done && !statusOnly ? (
+            <View style={styles.footer}>
+            <PressableScale style={[styles.submit, !canSubmit && styles.submitDisabled]} disabled={!canSubmit} onPress={submit} accessibilityRole="button">
+              {claiming ? <ActivityIndicator size="small" color="#FFFFFF" /> : (
+                <Text style={[styles.submitText, !canSubmit && styles.submitTextDisabled]}>Confirm Prize Claim</Text>
+              )}
+            </PressableScale>
+            </View>
+          ) : null}
         </View>
       </KeyboardAvoidingView>
     </Modal>
@@ -525,17 +569,17 @@ const styles = StyleSheet.create({
   title: TEXT.title,
   sub: { fontSize: 12, color: UI.body, lineHeight: 17 },
   close: { width: 32, height: 32, borderRadius: 16, backgroundColor: UI.soft, alignItems: "center", justifyContent: "center" },
-  body: { padding: 18, paddingBottom: 32 },
+  body: { padding: 18, paddingBottom: 18 },
   loading: { alignItems: "center", gap: 8, paddingVertical: 30 },
   fieldLabel: { fontSize: 13, fontWeight: "600", color: UI.ink },
   muted: { fontSize: 12, color: UI.muted, lineHeight: 17 },
   link: { fontSize: 12, fontWeight: "600", color: UI.brown, textDecorationLine: "underline" },
   methods: { flexDirection: "row", gap: 8 },
-  method: { alignItems: "center", gap: 6, paddingVertical: 12, borderRadius: 12, borderWidth: 1, borderColor: UI.line, backgroundColor: "#FFFFFF" },
+  method: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, height: 40, borderRadius: 10, borderWidth: StyleSheet.hairlineWidth, borderColor: UI.line, backgroundColor: "#FFFFFF" },
   methodActive: { borderColor: "#C9A04A", backgroundColor: UI.goldSoft },
   methodText: { fontSize: 12, fontWeight: "600", color: UI.body },
   methodTextActive: { color: UI.brown },
-  option: { flexDirection: "row", alignItems: "center", gap: 10, padding: 12, borderRadius: 12, borderWidth: 1, borderColor: UI.line },
+  option: { flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 12, paddingVertical: 10, borderRadius: 10, borderWidth: StyleSheet.hairlineWidth, borderColor: UI.line },
   optionActive: { borderColor: "#C9A04A", backgroundColor: UI.cream },
   optionTitle: { fontSize: 13, fontWeight: "600", color: UI.ink },
   optionText: { flex: 1, fontSize: 12, color: UI.body, lineHeight: 17 },
@@ -547,11 +591,18 @@ const styles = StyleSheet.create({
   noticeError: { backgroundColor: "#FDECEA" },
   noticeText: { flex: 1, fontSize: 12, lineHeight: 17, color: UI.body },
   inputs: { gap: 8 },
-  input: { borderWidth: 1, borderColor: UI.line, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 11, fontSize: 14, color: UI.ink, backgroundColor: UI.soft },
-  pickupCard: { padding: 12, gap: 4, borderRadius: 12, backgroundColor: UI.cream, borderWidth: 1, borderColor: UI.creamLine },
-  gift: { flexDirection: "row", alignItems: "center", gap: 10, padding: 10, borderRadius: 12, borderWidth: 1, borderColor: UI.line },
-  giftImg: { width: 52, height: 52, borderRadius: 10, backgroundColor: UI.goldSoft, alignItems: "center", justifyContent: "center" },
-  consent: { flexDirection: "row", alignItems: "flex-start", gap: 10, padding: 12, borderRadius: 12, backgroundColor: UI.soft },
+  input: { height: 44, borderWidth: StyleSheet.hairlineWidth, borderColor: "#D9D3C7", borderRadius: 10, paddingHorizontal: 12, paddingVertical: 0, fontSize: 14, color: UI.ink, backgroundColor: "#FFFFFF" },
+  summary: { flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 12, paddingVertical: 9, borderRadius: 10, borderWidth: StyleSheet.hairlineWidth, borderColor: UI.line },
+  dropdown: { borderRadius: 10, borderWidth: StyleSheet.hairlineWidth, borderColor: UI.line, overflow: "hidden" },
+  dropdownHead: { flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 12, paddingVertical: 10 },
+  dropdownAction: { flexDirection: "row", alignItems: "center", gap: 2 },
+  dropdownItem: { flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 12, paddingVertical: 10, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: UI.line },
+  dropdownItemActive: { backgroundColor: UI.cream },
+  editLink: { fontSize: 13, fontWeight: "600", color: UI.brown },
+  footer: { paddingHorizontal: 18, paddingTop: 10, paddingBottom: 14, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: UI.line, backgroundColor: "#FFFFFF" },
+  gift: { flexDirection: "row", alignItems: "center", gap: 10, padding: 8, borderRadius: 10, borderWidth: StyleSheet.hairlineWidth, borderColor: UI.line },
+  giftImg: { width: 40, height: 40, borderRadius: 8, backgroundColor: UI.goldSoft, alignItems: "center", justifyContent: "center" },
+  consent: { flexDirection: "row", alignItems: "flex-start", gap: 10, paddingVertical: 4 },
   consentText: { flex: 1, fontSize: 12, lineHeight: 17, color: UI.body },
   submit: { height: 46,
     borderRadius: 10, alignItems: "center", justifyContent: "center", backgroundColor: UI.green },

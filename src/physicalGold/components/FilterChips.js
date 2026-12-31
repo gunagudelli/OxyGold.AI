@@ -53,7 +53,7 @@ const styles = StyleSheet.create({
   },
   chipActive: { backgroundColor: colors.primary, borderColor: colors.primary },
   // Home ("light"): smaller, quieter chips.
-  lightChip: { minHeight: 30, paddingHorizontal: 12, paddingVertical: 3, borderRadius: 15, borderColor: "#EAE3D7" },
+  lightChip: { minHeight: 30, paddingHorizontal: 12, paddingVertical: 3, borderRadius: 15, borderWidth: 0, backgroundColor: "#F3F1EC" }, // flat light-grey chips on the white Home page
   lightChipLabel: { fontSize: 13, color: colors.textSecondary },
   lightActive: { backgroundColor: colors.pillBg, borderColor: "#E2CB98" },
   chipPressed: { backgroundColor: colors.imageTile },

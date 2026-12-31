@@ -625,9 +625,6 @@ const PgProductDetailsScreen = ({ navigation, route }) => {
     breakupWaiver > 0 && Math.abs((Number(priceBreakup?.totalAmount) || 0) - breakupGross) < 1
       ? breakupGross - breakupWaiver
       : Number(priceBreakup?.totalAmount) || 0;
-  // The shown price is before GST / making charges; say so when the
-  // breakup total is higher, so ₹908 vs ₹966.14 isn't a surprise.
-  const priceExclTaxes = breakupTotal > price + 0.5;
 
   const currentView = availableViews[selectedViewIdx];
   const metadata = [
@@ -762,11 +759,6 @@ const PgProductDetailsScreen = ({ navigation, route }) => {
                   </View>
                 )}
               </View>
-              {priceExclTaxes && (
-                <Text style={s.taxNote}>
-                  + GST{Number(priceBreakup?.makingAmount) > 0 ? " & making charges" : ""} · ₹{fmt(breakupTotal)} total
-                </Text>
-              )}
               {!!metadata && <Text style={s.productMetadata}>{metadata}</Text>}
             </View>
 
@@ -1180,9 +1172,9 @@ const PgProductDetailsScreen = ({ navigation, route }) => {
             <View style={s.footerActions}>
               {/* Buy Now on the left, Add to Cart on the right. */}
               <PgActionButton
+                kind="primary"
                 size="lg"
-                faceStyle={s.actionFace}
-                tone="checkout"
+                style={s.footerBtn}
                 icon="bag-handle"
                 label="Buy Now"
                 onPress={handleBuyNow}
@@ -1191,9 +1183,9 @@ const PgProductDetailsScreen = ({ navigation, route }) => {
               />
 
               <PgActionButton
+                kind="outline"
                 size="lg"
-                faceStyle={s.actionFace}
-                variant="outline"
+                style={s.footerBtn}
                 icon={cartQuantity > 0 ? "checkmark-circle-outline" : "cart-outline"}
                 label={cartQuantity > 0 ? `In Cart (${cartQuantity})` : "Add to Cart"}
                 onPress={cartQuantity > 0 ? () => navigation.navigate("PgCart") : handleAddToCart}
@@ -1334,21 +1326,18 @@ const PgProductDetailsScreen = ({ navigation, route }) => {
 
 // ─── Styles ───────────────────────────────────────────────────────────────────
 const s = StyleSheet.create({
-  root: { flex: 1, backgroundColor: pgTheme.colors.page },
+  root: { flex: 1, backgroundColor: "transparent" }, // cream paper page (from PgLayout)
   scroll: { paddingTop: pgTheme.space.sm, paddingBottom: pgTheme.space.xl },
 
   hero: {
     alignSelf: "center",
     aspectRatio: 1.12,
-    backgroundColor: pgTheme.colors.bg,
-    borderRadius: pgTheme.radius.lg,
+    backgroundColor: pgTheme.colors.cardBg,
+    borderRadius: pgTheme.radius.card,
     alignItems: "center",
     justifyContent: "center",
-    shadowColor: pgTheme.colors.shadow,
-    shadowOpacity: 0.08,
-    shadowRadius: 5,
-    shadowOffset: { width: 0, height: 2 },
-    elevation: 2,
+    borderWidth: StyleSheet.hairlineWidth, // flat: hairline instead of a shadow
+    borderColor: pgTheme.colors.dividerLine,
   },
   heroImageWrap: {
     position: "absolute",
@@ -1388,11 +1377,6 @@ const s = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     zIndex: 5,
-    shadowColor: pgTheme.colors.shadow,
-    shadowOpacity: 0.08,
-    shadowRadius: 3,
-    shadowOffset: { width: 0, height: 1 },
-    elevation: 2,
   },
 
   // Dots
@@ -1440,40 +1424,40 @@ const s = StyleSheet.create({
   // ── Body ─────────────────────────────────────────────────────────────────
   body: { width: "100%", maxWidth: 592, alignSelf: "center", paddingHorizontal: pgTheme.layout.gutter, paddingTop: pgTheme.space.lg },
   name: {
-    fontSize: pgTheme.type.priceLarge.fontSize,
-    fontWeight: "700",
-    color: C.navy,
-    lineHeight: 25,
+    fontSize: pgTheme.font.section,
+    fontWeight: pgTheme.weight.bold,
+    color: pgTheme.colors.textTitle,
+    lineHeight: 24,
     letterSpacing: -0.3,
     marginBottom: pgTheme.space.xs,
   },
-  desc: { fontSize: pgTheme.type.body.fontSize, color: C.navyLight, lineHeight: 21 },
-  productMetadata: { fontSize: pgTheme.type.small.fontSize, color: C.navyLight, marginTop: pgTheme.space.xs },
+  desc: { ...pgTheme.textStyles.body, lineHeight: 21 },
+  productMetadata: { ...pgTheme.textStyles.caption, marginTop: pgTheme.space.xs },
   infoCard: { paddingTop: pgTheme.space.xs },
   infoTabs: { marginBottom: pgTheme.space.sm },
   infoBody: { paddingTop: pgTheme.space.xs },
   infoDescription: { marginTop: pgTheme.space.md, gap: 6 },
-  infoHeading: { fontSize: 14, fontWeight: "600", color: C.navy },
+  infoHeading: pgTheme.textStyles.headline,
   shipList: { gap: 10 },
   shipItem: {
     flexDirection: "row",
     gap: 12,
-    padding: 12,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: pgTheme.colors.cardBorder,
+    padding: pgTheme.spacing.cardPadding,
+    borderRadius: pgTheme.radius.card,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: pgTheme.colors.dividerLine,
   },
   shipIcon: {
     width: 32,
     height: 32,
-    borderRadius: 8,
+    borderRadius: pgTheme.radius.round, // icon circle
     alignItems: "center",
     justifyContent: "center",
     backgroundColor: pgTheme.colors.goldWash,
   },
   shipText: { flex: 1, gap: 3 },
-  shipTitle: { fontSize: 14, fontWeight: "600", color: C.navy },
-  shipDesc: { fontSize: 13, lineHeight: 18, color: C.navyLight },
+  shipTitle: pgTheme.textStyles.headline,
+  shipDesc: { ...pgTheme.textStyles.body, lineHeight: 20 },
 
   // ── Title + Price row ──────────────────────────────────────────────────────
   titleRow: {
@@ -1487,13 +1471,12 @@ const s = StyleSheet.create({
     marginTop: pgTheme.space.xs,
   },
   priceValue: {
-    fontSize: pgTheme.type.display.fontSize,
-    fontWeight: "700",
-    color: pgTheme.colors.checkoutCta,
+    fontSize: pgTheme.font.display,
+    fontWeight: pgTheme.weight.bold,
+    color: pgTheme.colors.actionPrimary,
     fontVariant: ["tabular-nums"],
     letterSpacing: -0.5,
   },
-  taxNote: { marginTop: 2, fontSize: pgTheme.type.small.fontSize, color: C.navyLight },
   priceStrikeRow: {
     flexDirection: "row",
     flexWrap: "wrap",
@@ -1512,15 +1495,15 @@ const s = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     backgroundColor: pgTheme.colors.bgSubtle,
-    borderRadius: pgTheme.radius.md,
+    borderRadius: pgTheme.radius.card,
     paddingVertical: pgTheme.space.md,
     marginBottom: pgTheme.space.md,
   },
   trustGridItem: { flex: 1, alignItems: "center", gap: 6, paddingHorizontal: pgTheme.space.xs },
   trustGridLabel: {
-    fontSize: pgTheme.type.caption.fontSize,
-    fontWeight: "500",
-    color: C.navyMid,
+    fontSize: pgTheme.font.caption,
+    fontWeight: pgTheme.weight.medium,
+    color: pgTheme.colors.textBody,
     textAlign: "center",
     lineHeight: 16,
   },
@@ -1552,12 +1535,14 @@ const s = StyleSheet.create({
   // Total charges row
 
   // ── Card ─────────────────────────────────────────────────────────────────
+  // Flat card on the white page: hairline outline, no shadow.
   card: {
-    backgroundColor: C.card,
-    borderRadius: pgTheme.radius.lg,
-    padding: pgTheme.space.md,
-    ...pgTheme.shadow.card,
-    marginBottom: pgTheme.space.sm,
+    backgroundColor: pgTheme.colors.cardBg,
+    borderRadius: pgTheme.radius.card,
+    padding: pgTheme.spacing.cardPadding,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: pgTheme.colors.dividerLine,
+    marginBottom: pgTheme.spacing.betweenCards,
   },
   disclosureCard: { padding: 0, marginBottom: pgTheme.space.md },
 
@@ -1568,11 +1553,7 @@ const s = StyleSheet.create({
     gap: pgTheme.space.sm,
     marginBottom: pgTheme.space.sm,
   },
-  secTitle: {
-    fontSize: pgTheme.type.label.fontSize,
-    fontWeight: "700",
-    color: C.navy,
-  },
+  secTitle: pgTheme.textStyles.headline,
 
   // ── Similar Products — horizontal scroll, Flipkart-style ──
   // ── Compact Similar Product card — image + name + price only ──
@@ -1585,17 +1566,12 @@ const s = StyleSheet.create({
     padding: pgTheme.space.md,
     gap: pgTheme.space.sm,
   },
-  specDropdownTitle: {
-    fontSize: pgTheme.type.label.fontSize,
-    fontWeight: "700",
-    flexShrink: 1,
-    color: C.navy,
-  },
+  specDropdownTitle: { ...pgTheme.textStyles.headline, flexShrink: 1 },
   specViewMoreWrap: { flexDirection: "row", alignItems: "center", gap: 3 },
   specViewMoreText: { fontSize: pgTheme.type.body.fontSize, fontWeight: "500", color: C.navyMid },
   specDropdownContent: {
-    padding: pgTheme.space.md,
-    borderTopWidth: 1,
+    padding: pgTheme.spacing.cardPadding,
+    borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: C.divider,
   },
   priceBreakupRetry: { fontSize: pgTheme.type.small.fontSize, fontWeight: "600", color: C.gold },
@@ -1614,8 +1590,8 @@ const s = StyleSheet.create({
   chipScroll: { paddingRight: pgTheme.space.xs, paddingTop: 2, paddingBottom: pgTheme.space.xs },
   chip: {
     borderWidth: 1,
-    borderColor: C.border,
-    borderRadius: pgTheme.radius.md,
+    borderColor: pgTheme.colors.dividerLine,
+    borderRadius: pgTheme.radius.button,
     paddingHorizontal: pgTheme.space.md,
     paddingVertical: pgTheme.space.sm,
     marginRight: pgTheme.space.sm,
@@ -1624,9 +1600,9 @@ const s = StyleSheet.create({
     backgroundColor: C.bg,
     overflow: "hidden",
   },
-  chipActive: { borderColor: pgTheme.colors.primaryBorder, backgroundColor: pgTheme.colors.primaryTint },
+  chipActive: { borderColor: pgTheme.colors.actionOutline, backgroundColor: pgTheme.colors.accentTint },
   chipOos: { opacity: 0.45 },
-  chipWeight: { fontSize: pgTheme.type.price.fontSize, fontWeight: "600", color: C.navy },
+  chipWeight: pgTheme.textStyles.headline,
   chipWeightActive: { color: C.navy },
   chipPurity: { fontSize: pgTheme.type.caption.fontSize, color: C.navyLight, marginTop: 1 },
   chipPurityActive: { color: C.gold },
@@ -1646,11 +1622,11 @@ const s = StyleSheet.create({
     alignItems: "baseline",
     gap: pgTheme.space.sm,
     paddingVertical: 9,
-    borderBottomWidth: 1,
-    borderBottomColor: C.divider,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: pgTheme.colors.dividerLine,
   },
   specLast: { borderBottomWidth: 0, paddingBottom: 0 },
-  specLabel: { fontSize: pgTheme.type.body.fontSize, color: C.navyLight, flexShrink: 1 },
+  specLabel: { fontSize: pgTheme.font.body, color: pgTheme.colors.textCaption, flexShrink: 1 },
   specVal: {
     fontSize: pgTheme.type.body.fontSize,
     fontWeight: "600",
@@ -1660,12 +1636,12 @@ const s = StyleSheet.create({
   },
   specAccent: { color: C.gold },
   breakupTotalRow: { paddingVertical: pgTheme.space.sm },
-  breakupTotalValue: { fontSize: pgTheme.type.heading.fontSize, fontWeight: "700", fontVariant: ["tabular-nums"] },
+  breakupTotalValue: { fontSize: pgTheme.font.title, fontWeight: pgTheme.weight.bold, fontVariant: ["tabular-nums"] },
 
   // ── Cart Message ──────────────────────────────────────────────────────────
-  cartMsg: { flexDirection: "row", alignItems: "center", borderRadius: pgTheme.radius.md, padding: pgTheme.space.md, marginBottom: pgTheme.space.sm, borderWidth: 1 },
-  cartMsgOk: { backgroundColor: pgTheme.colors.successTint, borderColor: pgTheme.colors.successTint },
-  cartMsgErr: { backgroundColor: pgTheme.colors.dangerTint, borderColor: pgTheme.colors.dangerTint },
+  cartMsg: { flexDirection: "row", alignItems: "center", borderRadius: pgTheme.radius.md, padding: pgTheme.space.md, marginBottom: pgTheme.space.sm },
+  cartMsgOk: { backgroundColor: pgTheme.colors.positiveTint },
+  cartMsgErr: { backgroundColor: pgTheme.colors.negativeTint },
   cartMsgText: { flex: 1, fontSize: pgTheme.type.body.fontSize, fontWeight: "500" },
   cartMsgOkText: { color: C.green },
   cartMsgErrText: { color: C.red },
@@ -1683,20 +1659,18 @@ const s = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     gap: 10,
-    backgroundColor: C.goldLight,
-    borderWidth: 1,
-    borderColor: C.border,
-    borderRadius: pgTheme.radius.md,
-    paddingVertical: 14,
-    paddingHorizontal: pgTheme.space.lg,
+    backgroundColor: pgTheme.colors.actionSecondaryBg, // secondary button, flat
+    borderRadius: pgTheme.button.radius,
+    height: pgTheme.button.height.md,
+    paddingHorizontal: pgTheme.button.paddingX.md,
   },
   previewBtnLoading: {
     opacity: 0.6,
   },
   previewBtnText: {
-    fontSize: pgTheme.type.label.fontSize,
-    fontWeight: "500",
-    color: C.navy,
+    fontSize: pgTheme.button.fontSize.md,
+    fontWeight: pgTheme.button.fontWeight,
+    color: pgTheme.colors.onActionSecondary,
   },
   previewNoteRow: {
     flexDirection: "row",
@@ -1713,14 +1687,9 @@ const s = StyleSheet.create({
   // ── Footer ────────────────────────────────────────────────────────────────
   footer: {
     backgroundColor: pgTheme.colors.footerBg,
-    borderTopWidth: 1,
-    borderTopColor: C.border,
+    borderTopWidth: StyleSheet.hairlineWidth, // flat bar: hairline, no shadow
+    borderTopColor: pgTheme.colors.dividerLine,
     paddingBottom: pgTheme.space.md,
-    shadowColor: pgTheme.colors.shadow,
-    shadowOpacity: 0.08,
-    shadowRadius: 5,
-    shadowOffset: { width: 0, height: -2 },
-    elevation: 3,
   },
   footerPriceRow: {
     flexDirection: "row",
@@ -1730,15 +1699,15 @@ const s = StyleSheet.create({
     paddingTop: pgTheme.space.sm,
   },
   footerLabel: {
-    fontSize: pgTheme.type.caption.fontSize,
-    fontWeight: "500",
-    color: C.navyLight,
+    fontSize: pgTheme.font.caption,
+    fontWeight: pgTheme.weight.medium,
+    color: pgTheme.colors.textCaption,
     letterSpacing: 0.3,
   },
   footerPrice: {
-    fontSize: pgTheme.type.priceLarge.fontSize,
-    fontWeight: "700",
-    color: pgTheme.colors.checkoutCta,
+    fontSize: pgTheme.font.section,
+    fontWeight: pgTheme.weight.bold,
+    color: pgTheme.colors.actionPrimary,
     letterSpacing: -0.5,
   },
 
@@ -1748,33 +1717,24 @@ const s = StyleSheet.create({
     paddingTop: pgTheme.space.sm,
     gap: pgTheme.space.sm,
   },
-  actionFace: {
-    minHeight: pgTheme.layout.cardActionHeight,
-    borderRadius: 10,
-    shadowColor: pgTheme.colors.shadow,
-    shadowOpacity: 0.08,
-    shadowRadius: 3,
-    shadowOffset: { width: 0, height: 2 },
-    elevation: 2,
-  },
+  footerBtn: { flex: 1 },
 
   outOfStockBtn: {
     flexDirection: "row",
-    backgroundColor: C.border,
-    borderRadius: 10,
-    height: 46,
+    backgroundColor: pgTheme.colors.actionDisabledBg,
+    borderRadius: pgTheme.button.radius,
+    height: pgTheme.button.height.lg,
     marginHorizontal: pgTheme.space.lg,
     marginTop: 10,
     justifyContent: "center",
     alignItems: "center",
   },
   cartBtnText: {
-    fontSize: pgTheme.type.label.fontSize,
-    fontWeight: "600",
+    fontSize: pgTheme.button.fontSize.lg,
+    fontWeight: pgTheme.button.fontWeight,
     color: pgTheme.colors.onPrimary,
-    letterSpacing: 0.2,
   },
-  cartBtnTextDis: { color: C.navyLight },
+  cartBtnTextDis: { color: pgTheme.colors.onActionDisabled },
 
   // ── Empty State ───────────────────────────────────────────────────────────
   empty: {
@@ -1788,17 +1748,15 @@ const s = StyleSheet.create({
     width: 80,
     height: 80,
     borderRadius: 40,
-    backgroundColor: C.goldLight,
-    borderWidth: 1,
-    borderColor: C.goldMid,
+    backgroundColor: pgTheme.colors.accentTint,
     justifyContent: "center",
     alignItems: "center",
     marginBottom: 18,
   },
   emptyTitle: {
-    fontSize: pgTheme.type.heading.fontSize,
-    fontWeight: "500",
-    color: C.navy,
+    fontSize: pgTheme.font.section,
+    fontWeight: pgTheme.weight.bold,
+    color: pgTheme.colors.textTitle,
     marginBottom: 6,
   },
   emptySub: {
@@ -1810,13 +1768,13 @@ const s = StyleSheet.create({
   emptyBtn: {
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: pgTheme.colors.buyNowBg,
-    borderRadius: 10,
+    backgroundColor: pgTheme.colors.actionPrimary,
+    borderRadius: pgTheme.button.radius,
     paddingHorizontal: 28,
-    minHeight: pgTheme.layout.buttonHeight,
+    height: pgTheme.button.height.lg,
     justifyContent: "center",
   },
-  emptyBtnText: { fontSize: pgTheme.type.label.fontSize, fontWeight: "500", color: pgTheme.colors.buyNowInk},
+  emptyBtnText: { fontSize: pgTheme.button.fontSize.lg, fontWeight: pgTheme.button.fontWeight, color: pgTheme.colors.onActionPrimary },
 
   // ── Fullscreen Modal ──────────────────────────────────────────────────────
   modal: {
@@ -1882,53 +1840,52 @@ const s = StyleSheet.create({
   pincodeInput: {
     flex: 1,
     borderWidth: 1,
-    borderColor: pgTheme.colors.border,
-    borderRadius: pgTheme.radius.sm,
-    paddingHorizontal: 10,
-    paddingVertical: 7,
-    fontSize: 13,
-    color: pgTheme.colors.text,
-    backgroundColor: pgTheme.colors.bg,
+    borderColor: pgTheme.colors.dividerLine,
+    borderRadius: pgTheme.radius.input,
+    height: pgTheme.button.height.md,
+    paddingHorizontal: pgTheme.space.md,
+    paddingVertical: 0,
+    fontSize: pgTheme.font.body,
+    color: pgTheme.colors.textTitle,
+    backgroundColor: pgTheme.colors.cardBg,
   },
+  // "Check": primary button, same height as the input.
   pincodeBtn: {
-    backgroundColor: pgTheme.colors.primary,
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: pgTheme.radius.sm,
+    backgroundColor: pgTheme.colors.actionPrimary,
+    paddingHorizontal: pgTheme.button.paddingX.md,
+    height: pgTheme.button.height.md,
+    borderRadius: pgTheme.button.radius,
     alignItems: "center",
     justifyContent: "center",
   },
-  pincodeBtnText: { fontSize: 12, fontWeight: "700", color: pgTheme.colors.onPrimary },
-  pincodeStatus: { fontSize: 12, fontWeight: "500", marginTop: 5 },
+  pincodeBtnText: { fontSize: pgTheme.button.fontSize.md, fontWeight: pgTheme.button.fontWeight, color: pgTheme.colors.onActionPrimary },
+  pincodeStatus: { fontSize: pgTheme.font.caption, fontWeight: pgTheme.weight.medium, marginTop: 5 },
   reviewFilterChip: {
     paddingHorizontal: 12,
     paddingVertical: 6,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: pgTheme.colors.border,
+    borderRadius: pgTheme.radius.round, // chip
     backgroundColor: pgTheme.colors.bgSubtle,
   },
   reviewFilterChipActive: {
-    backgroundColor: pgTheme.colors.primary,
-    borderColor: pgTheme.colors.primary,
+    backgroundColor: pgTheme.colors.accentTint,
   },
   reviewFilterText: { fontSize: 12, fontWeight: "600", color: pgTheme.colors.textMuted },
-  reviewFilterTextActive: { color: pgTheme.colors.onPrimary },
+  reviewFilterTextActive: { color: pgTheme.colors.accentGoldInk },
   reviewCard: { paddingVertical: 10, gap: 4 },
-  reviewCardBorder: { borderTopWidth: 1, borderTopColor: pgTheme.colors.divider },
+  reviewCardBorder: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: pgTheme.colors.dividerLine },
   ratingBadge: {
     backgroundColor: pgTheme.colors.success,
     paddingHorizontal: 6,
     paddingVertical: 2,
-    borderRadius: 4,
+    borderRadius: pgTheme.radius.badge,
   },
   ratingBadgeText: { fontSize: 11, fontWeight: "700", color: pgTheme.colors.onPrimary },
-  reviewTitle: { fontSize: 13, fontWeight: "600", color: pgTheme.colors.text, flexShrink: 1 },
+  reviewTitle: { ...pgTheme.textStyles.label, flexShrink: 1 },
   verifiedTag: { fontSize: 11, fontWeight: "600", color: pgTheme.colors.success },
-  reviewBody: { fontSize: 13, color: pgTheme.colors.textSecondary, lineHeight: 18 },
+  reviewBody: { ...pgTheme.textStyles.body, lineHeight: 20 },
   reviewAuthor: { fontSize: 11, color: pgTheme.colors.textMuted },
   helpfulBtn: { flexDirection: "row", alignItems: "center", gap: 4 },
-  helpfulText: { fontSize: 11, fontWeight: "600", color: pgTheme.colors.primary },
+  helpfulText: { fontSize: pgTheme.font.micro, fontWeight: pgTheme.weight.semibold, color: pgTheme.colors.accentGoldInk },
 });
 
 export default PgProductDetailsScreen;

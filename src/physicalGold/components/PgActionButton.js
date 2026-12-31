@@ -1,4 +1,4 @@
-import { colors, layout, radius, space } from "../theme";
+import { colors, layout, radius, space, button as BTN } from "../theme";
 import React, { memo } from "react";
 import { Text, TouchableOpacity, ActivityIndicator, StyleSheet, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
@@ -16,7 +16,63 @@ const COMPACT_HIT_SLOP = { top: COMPACT_SLOP, bottom: COMPACT_SLOP, left: 0, rig
  *   tone="checkout" → solid orange, white text (any size)
  *   tone="addCart"  → solid gold (colors.addToCart), white text (any size)
  */
-function PgActionButton({ label, onPress, disabled, loading, size = "sm", variant, icon, style, faceStyle, compact, tone }) {
+/**
+ * Design-standard button (approved 31 Dec 2026). Opt in with `kind`:
+ *   kind="primary"   → solid maroon, white text (every main action)
+ *   kind="secondary" → champagne fill, brown text
+ *   kind="outline"   → white with gold outline (Add to Cart)
+ *   kind="text"      → no background (links)
+ *   size="sm" (34, inside cards) | "md" (40, forms & sheets, default) | "lg" (46, main screen action)
+ *   fullWidth        → stretches to the row width
+ * Flat: no shadow, no border except the outline style. Touch area is kept at
+ * least 48dp with hitSlop.
+ */
+function DsButton({ label, onPress, disabled, loading, kind, size, icon, iconRight, fullWidth, style, accessibilityLabel }) {
+  const sz = size === "sm" || size === "lg" ? size : "md";
+  const height = BTN.height[sz];
+  const inactive = Boolean(disabled || loading);
+  const off = disabled && !loading;
+  const look = off ? ds.disabled : ds[kind] || ds.primary;
+  const ink = off ? colors.onActionDisabled
+    : kind === "secondary" ? colors.onActionSecondary
+    : kind === "outline" ? colors.onActionOutline
+    : kind === "text" ? colors.actionPrimary
+    : colors.onActionPrimary;
+  const slop = Math.max(0, (layout.touchTarget - height) / 2);
+  return (
+    <TouchableOpacity
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel || label}
+      accessibilityState={{ disabled: inactive, busy: Boolean(loading) }}
+      onPress={onPress}
+      disabled={inactive}
+      activeOpacity={0.8}
+      hitSlop={{ top: slop, bottom: slop, left: 0, right: 0 }}
+      style={[
+        ds.base,
+        { height, paddingHorizontal: kind === "text" ? 0 : BTN.paddingX[sz] },
+        look,
+        fullWidth && ds.full,
+        style,
+      ]}
+    >
+      {loading ? <ActivityIndicator size="small" color={ink} /> : (
+        <View style={ds.content}>
+          {!!icon && <Ionicons name={icon} size={BTN.iconSize[sz]} color={ink} importantForAccessibility="no" />}
+          <Text numberOfLines={1} style={[ds.label, { fontSize: BTN.fontSize[sz], color: ink }]}>{label}</Text>
+          {!!iconRight && <Ionicons name={iconRight} size={BTN.iconSize[sz]} color={ink} importantForAccessibility="no" />}
+        </View>
+      )}
+    </TouchableOpacity>
+  );
+}
+
+function PgActionButton(props) {
+  if (props.kind) return <DsButton {...props} />;
+  return <LegacyActionButton {...props} />;
+}
+
+function LegacyActionButton({ label, onPress, disabled, loading, size = "sm", variant, icon, style, faceStyle, compact, tone }) {
   const large = size === "lg";
   const outline = variant === "outline";
   const success = variant === "success";
@@ -103,6 +159,19 @@ const styles = StyleSheet.create({
   toneCart: { backgroundColor: colors.bg, borderColor: colors.goldAccent },
   toneCheckout: { backgroundColor: colors.buyNow, borderColor: colors.buyNow },
   toneAddCart: { backgroundColor: colors.addToCart, borderColor: colors.addToCart },
+});
+
+// Design-standard styles (used only when `kind` is set).
+const ds = StyleSheet.create({
+  base: { alignItems: "center", justifyContent: "center", borderRadius: BTN.radius, borderWidth: 0 },
+  full: { alignSelf: "stretch" },
+  content: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: BTN.gap },
+  label: { fontWeight: BTN.fontWeight, textAlign: "center", flexShrink: 1 },
+  primary: { backgroundColor: colors.actionPrimary },
+  secondary: { backgroundColor: colors.actionSecondaryBg },
+  outline: { backgroundColor: colors.cardBg, borderWidth: 1, borderColor: colors.actionOutline },
+  text: { backgroundColor: "transparent" },
+  disabled: { backgroundColor: colors.actionDisabledBg },
 });
 
 export default memo(PgActionButton);

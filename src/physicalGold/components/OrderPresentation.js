@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { ActivityIndicator, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
-import { colors, layout, radius, space, type } from "../theme";
+import { colors, layout, radius, space, type, font, weight, textStyles, button } from "../theme";
 import { getProductImages } from "../api/sharedCatalogReads";
 import { resolveImageUrl } from "../utils/resolveImageUrl";
 import ProductImage from "./ProductImage";
@@ -26,7 +26,7 @@ export function OrderAction({
       {loading ? <ActivityIndicator size="small" color={ink} /> : (
         <>
           {icon && <Ionicons name={icon} size={17} color={ink} importantForAccessibility="no" />}
-          {label && <Text style={[styles.actionLabel, { color: ink }]}>{label}</Text>}
+          {label && <Text style={[styles.actionLabel, pill && styles.pillLabel, { color: ink }]}>{label}</Text>}
         </>
       )}
     </TouchableOpacity>
@@ -203,16 +203,18 @@ export function OrderField({ label, value }) {
   );
 }
 
+// Order-list buttons: design-standard small buttons (secondary / primary / danger tint).
 const PILL = {
-  pill: { ink: colors.text, box: { borderColor: colors.border, backgroundColor: colors.bg } },
-  pillPrimary: { ink: colors.onPrimary, box: { borderColor: colors.primary, backgroundColor: colors.primary } },
-  pillDanger: { ink: colors.danger, box: { borderColor: colors.dangerTint, backgroundColor: colors.bg } },
+  pill: { ink: colors.onActionSecondary, box: { backgroundColor: colors.actionSecondaryBg } },
+  pillPrimary: { ink: colors.onActionPrimary, box: { backgroundColor: colors.actionPrimary } },
+  pillDanger: { ink: colors.negative, box: { backgroundColor: colors.negativeTint } },
 };
 
 const styles = StyleSheet.create({
   pill: {
-    minHeight: 34, paddingHorizontal: 14, borderRadius: radius.pill, borderWidth: 1,
+    minHeight: button.height.sm, paddingHorizontal: button.paddingX.sm, borderRadius: button.radius, borderWidth: 0,
   },
+  pillLabel: { fontSize: button.fontSize.sm, fontWeight: button.fontWeight },
   action: {
     flexDirection: "row", alignItems: "center", justifyContent: "center",
     gap: space.xs, minHeight: layout.touchTarget,
@@ -234,16 +236,16 @@ const styles = StyleSheet.create({
   pillTag: { borderRadius: radius.pill, paddingHorizontal: 8, paddingVertical: 3 },
   pillTagText: { fontSize: 11, fontWeight: "600", letterSpacing: 0.2 },
   imageTile: {
-    width: 58, height: 58, borderRadius: radius.md, overflow: "hidden",
+    width: 58, height: 58, borderRadius: radius.sm, overflow: "hidden",
     backgroundColor: colors.imageTile, alignItems: "center", justifyContent: "center",
   },
   compactImage: { width: 44, height: 44, borderRadius: radius.sm },
   image: { width: "100%", height: "100%" },
   section: {
-    borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border,
+    borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.dividerLine,
     paddingTop: space.lg, marginTop: space.md,
   },
-  heading: { ...type.cardTitle, marginBottom: space.sm },
+  heading: { ...textStyles.title, marginBottom: space.sm },
   field: {
     flexDirection: "row", justifyContent: "space-between", alignItems: "baseline",
     gap: space.md, paddingVertical: space.xs,

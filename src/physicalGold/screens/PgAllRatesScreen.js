@@ -493,7 +493,7 @@ const styles = StyleSheet.create({
   scroll: {
     padding: pgTheme.space.lg,
     paddingBottom: 40,
-    backgroundColor: C.bg,
+    backgroundColor: "transparent",
     flexGrow: 1,
   },
 

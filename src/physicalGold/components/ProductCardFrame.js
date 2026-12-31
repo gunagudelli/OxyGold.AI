@@ -2,7 +2,7 @@ import React from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import ProductImage from "./ProductImage";
-import { colors, radius, space } from "../theme";
+import { colors, radius, space, font, weight } from "../theme";
 import { discountBadgeStyle, discountTextStyle } from "./DiscountBadge";
 import { getProductCardCopy } from "../utils/productCardContent";
 
@@ -120,15 +120,13 @@ const MAX_FONT_SCALE = 1.2;
 
 const styles = StyleSheet.create({
   card: { flex: 1 },
+  // Flat card on the white page: one hairline instead of a shadow.
   homeCard: {
-    backgroundColor: colors.bg,
-    borderRadius: radius.lg,
+    backgroundColor: colors.cardBg,
+    borderRadius: radius.card,
     padding: space.sm,
-    shadowColor: colors.shadow,
-    shadowOpacity: 0.06,
-    shadowRadius: 4,
-    shadowOffset: { width: 0, height: 1 },
-    elevation: 1,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.dividerLine,
   },
   // flex: 1 pushes the action row to the bottom of equal-height grid cells.
   details: { flex: 1 },
@@ -151,10 +149,10 @@ const styles = StyleSheet.create({
     paddingTop: 8,
     paddingHorizontal: 2,
   },
-  homeName: { fontSize: 13.5, lineHeight: HOME_NAME_LINE, fontWeight: "600", includeFontPadding: false },
+  homeName: { fontSize: font.label, lineHeight: HOME_NAME_LINE, fontWeight: weight.semibold, color: colors.textTitle, includeFontPadding: false },
   homePrices: { marginTop: 6 },
   homePricesInline: { flexDirection: "row", alignItems: "baseline", gap: 6 },
-  homeSellingPrice: { flexShrink: 1, fontSize: 15, color: colors.checkoutCta }, // maroon price, same as Lucky Draw eligible products
+  homeSellingPrice: { flexShrink: 1, fontSize: font.title, color: colors.actionPrimary }, // maroon price, same as Lucky Draw eligible products
   mrpSpacer: { fontSize: 12 },
   homeMeta: { height: undefined, marginTop: 2 },
   description: {
@@ -193,10 +191,9 @@ const styles = StyleSheet.create({
     alignItems: "center", justifyContent: "center",
   },
   homeWishlistIcon: {
-    shadowColor: colors.shadow,
-    shadowOpacity: 0.08,
-    shadowRadius: 3,
-    shadowOffset: { width: 0, height: 1 },
-    elevation: 2,
+    shadowOpacity: 0,
+    elevation: 0,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.dividerLine,
   },
 });

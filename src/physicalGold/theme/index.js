@@ -1,11 +1,3 @@
-// ─── OXYGOLD Physical Gold — design system ──────────────────────────────────
-// One source of truth for colours, type, spacing and corners. Every screen's
-// palette has been normalised to these values; new UI should import from here
-// instead of hard-coding hex values or sizes.
-//
-//   import { colors, type, space, radius } from "../theme";
-//
-// Dark brown anchors actions and navigation. Pale gold highlights offers.
 
 export const colors = {
   // Brand
@@ -107,6 +99,43 @@ export const colors = {
   checkoutCta: "#8A2F2B", // maroon: buy / checkout / place order — white text 8.6:1
   maroonTint: "#F7E8E6", // light maroon wash (active bottom tab)
   onCheckoutCta: "#FFFFFF",
+
+  // ── Design standards (approved 31 Dec 2026) — use these in new / migrated UI ──
+  // Actions: maroon is the one primary button colour app-wide.
+  actionPrimary: "#8A2F2B",
+  onActionPrimary: "#FFFFFF",
+  // Green action (owner's choice, 31 Dec 2026): Load Wallet and Lucky Draw Join now only.
+  actionGreen: "#17653D",
+  onActionGreen: "#FFFFFF",
+  actionSecondaryBg: "#F7EDD6", // champagne
+  onActionSecondary: "#38271B",
+  actionOutline: "#9C7A32", // Add to Cart outline
+  onActionOutline: "#6E4C12",
+  actionDisabledBg: "#F7F6F3",
+  onActionDisabled: "#8C7D69",
+  // Chrome & surfaces
+  headerBg: "#38271B",
+  headerSoft: "#59402D",
+  pageBg: "#FBF7F0",
+  appBg: "#f9f5ef", // app page background: very light cream (cream + white); cards stay white
+  cardBg: "#FFFFFF",
+  // Accent
+  accentGold: "#B8860B",
+  accentGoldInk: "#76520C",
+  accentTint: "#F7EDD6",
+  // Text — three levels only
+  textTitle: "#30271D",
+  textBody: "#5C4A3A",
+  textCaption: "#786A58",
+  // Status — green only for live / success / positive
+  positive: "#15803D",
+  positiveTint: "#ECF6EE",
+  live: "#15803D",
+  negative: "#AF3028",
+  negativeTint: "#FDECEA",
+  caution: "#855709",
+  cautionTint: "#FFF1CE",
+  dividerLine: "#EDEBE6",
 };
 
 // Type scale — use only these sizes.
@@ -121,7 +150,12 @@ export const type = {
   price: { fontSize: 15, fontWeight: "600", color: colors.text },
   priceLarge: { fontSize: 20, fontWeight: "600", color: colors.text },
   display: { fontSize: 24, fontWeight: "600", color: colors.text },
-  section: { fontSize: 18, fontWeight: "700", letterSpacing: -0.2, color: colors.text }, // section headings app-wide
+  section: {
+    fontSize: 18,
+    fontWeight: "700",
+    letterSpacing: -0.2,
+    color: colors.text,
+  }, // section headings app-wide
   sub: { fontSize: 13, color: colors.textSecondary }, // secondary lines, list meta
   cardTitle: { fontSize: 16, fontWeight: "600", color: colors.text }, // heading inside a card
   hero: { fontSize: 28, fontWeight: "700", color: colors.text },
@@ -132,12 +166,47 @@ export const type = {
 export const space = { xs: 4, sm: 8, md: 12, lg: 16, xl: 24, xxl: 32 };
 
 // Corners: 10 for buttons and inputs, 12 for cards, 16 only for sheets.
-export const radius = { xs: 6, sm: 8, md: 10, lg: 12, xl: 16, pill: 999 };
+export const radius = {
+  xs: 6,
+  sm: 8,
+  md: 10,
+  lg: 12,
+  xl: 16,
+  pill: 999,
+  // Design standards: badges 6 · buttons & inputs 10 · cards & banners 12 · sheets & modals 16.
+  // Fully round (pill) only for chips, avatars and icon circles.
+  badge: 6,
+  button: 10,
+  input: 10,
+  card: 12,
+  sheet: 16,
+  round: 999,
+};
 
 // Two shadow levels only: resting cards, and floating bars / sheets.
 export const shadow = {
-  card: { shadowColor: colors.shadow, shadowOpacity: 0.05, shadowRadius: 6, shadowOffset: { width: 0, height: 2 }, elevation: 1 },
-  float: { shadowColor: colors.shadow, shadowOpacity: 0.08, shadowRadius: 12, shadowOffset: { width: 0, height: 4 }, elevation: 3 },
+  card: {
+    shadowColor: colors.shadow,
+    shadowOpacity: 0.05,
+    shadowRadius: 6,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 1,
+  },
+  float: {
+    shadowColor: colors.shadow,
+    shadowOpacity: 0.08,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 3,
+  },
+  // Design standards: cards and buttons are flat. Only floating items (tab bar,
+  // bottom sheets, toasts) use `float`.
+  none: {
+    shadowOpacity: 0,
+    shadowRadius: 0,
+    shadowOffset: { width: 0, height: 0 },
+    elevation: 0,
+  },
 };
 
 export const layout = {
@@ -156,4 +225,104 @@ export const layout = {
   compactGridWidth: 330,
 };
 
-export default { colors, type, space, radius, shadow, layout };
+// ─── Design standards (approved 31 Dec 2026) ────────────────────────────────
+// The single reference for migrated screens. Existing tokens above stay as they
+// are until each screen is moved over.
+
+// Typography — 7 sizes only. Bold only for headings, prices and key numbers.
+export const font = {
+  display: 24,
+  section: 18,
+  title: 16,
+  body: 14,
+  label: 13,
+  caption: 12,
+  micro: 11,
+};
+export const weight = {
+  regular: "400",
+  medium: "500",
+  semibold: "600",
+  bold: "700",
+};
+export const textStyles = {
+  display: {
+    fontSize: font.display,
+    fontWeight: weight.bold,
+    color: colors.textTitle,
+  }, // big amounts
+  section: {
+    fontSize: font.section,
+    fontWeight: weight.bold,
+    color: colors.textTitle,
+  }, // section headings
+  title: {
+    fontSize: font.title,
+    fontWeight: weight.semibold,
+    color: colors.textTitle,
+  }, // screen / card titles
+  headline: {
+    fontSize: font.body,
+    fontWeight: weight.semibold,
+    color: colors.textTitle,
+  }, // headings inside compact cards / strips
+  body: {
+    fontSize: font.body,
+    fontWeight: weight.regular,
+    color: colors.textBody,
+  }, // normal text
+  label: {
+    fontSize: font.label,
+    fontWeight: weight.semibold,
+    color: colors.textTitle,
+  }, // buttons, links, chips, product names
+  caption: {
+    fontSize: font.caption,
+    fontWeight: weight.regular,
+    color: colors.textCaption,
+  }, // descriptions, meta
+  micro: {
+    fontSize: font.micro,
+    fontWeight: weight.medium,
+    color: colors.textCaption,
+  }, // badges, timestamps (smallest)
+  price: {
+    fontSize: font.title,
+    fontWeight: weight.bold,
+    color: colors.actionPrimary,
+  },
+};
+
+// Spacing — where each step of the 4-based scale is used.
+export const spacing = {
+  screen: space.lg, // left / right page padding
+  cardPadding: space.md, // inside cards
+  betweenCards: space.sm, // gap between cards in a section
+  betweenSections: space.lg, // gap between sections
+  headingToContent: space.sm, // section heading → its content
+};
+
+// Buttons — one component (PgActionButton with `kind`), 3 sizes, 4 styles.
+export const button = {
+  height: { sm: 34, md: 40, lg: 46 }, // sm: inside cards · md: forms & sheets · lg: main screen action
+  paddingX: { sm: space.md, md: space.lg, lg: space.lg },
+  fontSize: { sm: font.label, md: font.label, lg: 15 },
+  fontWeight: weight.semibold,
+  radius: radius.button,
+  iconSize: { sm: 14, md: 16, lg: 18 },
+  gap: 6,
+};
+
+export default {
+  colors,
+  type,
+  space,
+  radius,
+  shadow,
+  layout,
+  font,
+  weight,
+  textStyles,
+  spacing,
+  button,
+};

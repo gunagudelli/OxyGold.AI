@@ -350,7 +350,7 @@ const PgWishlistScreen = ({ navigation }) => {
 // ─── Styles ───────────────────────────────────────────────────────────────────
 const s = StyleSheet.create({
   emptyFill: { flex: 1 },
-  container: { flex: 1, backgroundColor: pgTheme.colors.page },
+  container: { flex: 1, backgroundColor: "transparent" },
   listContent: {
     paddingHorizontal: pgTheme.layout.gutter,
     paddingTop: pgTheme.space.lg,

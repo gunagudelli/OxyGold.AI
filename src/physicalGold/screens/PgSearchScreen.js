@@ -558,7 +558,7 @@ const PgSearchScreen = ({ navigation }) => {
 };
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: pgTheme.colors.background },
+  container: { flex: 1, backgroundColor: "transparent" },
   searchSection: {
     flexDirection: "row",
     alignItems: "center",

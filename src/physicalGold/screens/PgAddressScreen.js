@@ -80,10 +80,12 @@ const AddressCard = ({ address, onEdit, onDelete, deleting }) => (
       </View>
       <View style={styles.addressActions}>
         <TouchableOpacity accessibilityRole="button"
+          accessibilityLabel="Edit address"
           onPress={() => onEdit(address)}
           style={styles.iconBtn}
+          hitSlop={{ top: 8, bottom: 8, left: 8, right: 4 }}
         >
-          <Ionicons name="pencil" size={18} color={C.gold} />
+          <Text style={styles.editLink}>Edit</Text>
         </TouchableOpacity>
         <TouchableOpacity accessibilityRole="button"
           onPress={() => onDelete(address.id)}
@@ -603,13 +605,16 @@ const PgAddressScreen = ({ navigation, route }) => {
               />
             </>
           )}
-
-          <PgActionButton
-            compact variant="outline" icon="add-outline" label="Add New Address"
-            onPress={handleAddNewAddress} style={styles.addBtn} faceStyle={styles.addFace}
-          />
         </FadeSlideIn>
       </ScrollView>
+
+      {/* Always visible, however many addresses are saved. */}
+      <View style={styles.addBar}>
+        <PgActionButton
+          kind="primary" size="lg" icon="add-outline" label="Add New Address"
+          onPress={handleAddNewAddress} fullWidth
+        />
+      </View>
 
       {/* Address Modal */}
       <Modal
@@ -878,9 +883,8 @@ const PgAddressScreen = ({ navigation, route }) => {
             </ScrollView>
             <View style={[styles.modalFooter, { paddingBottom: keyboardOpen ? pgTheme.space.sm : Math.max(insets.bottom, pgTheme.space.md) }]}>
               <PgActionButton
-                compact variant="outline" icon="checkmark-outline"
+                kind="primary" size="lg" fullWidth icon="checkmark-outline"
                 label={editingAddress ? "Update Address" : "Save Address"}
-                style={styles.confirmBtn} faceStyle={styles.confirmFace}
                 onPress={handleSaveAddress}
                 loading={saving}
               />
@@ -937,18 +941,25 @@ const styles = StyleSheet.create({
   scroll: { padding: pgTheme.space.lg, paddingBottom: 100 },
 
   sectionHeader: { marginBottom: pgTheme.space.md },
-  sectionTitle: { ...pgTheme.type.cardTitle },
+  sectionTitle: pgTheme.textStyles.title,
 
-  addBtn: { alignSelf: "center", marginVertical: pgTheme.space.lg },
-  addFace: { borderWidth: StyleSheet.hairlineWidth, paddingHorizontal: pgTheme.space.md },
+  addBar: {
+    paddingHorizontal: pgTheme.spacing.screen,
+    paddingTop: pgTheme.space.sm,
+    paddingBottom: pgTheme.space.md,
+    backgroundColor: pgTheme.colors.cardBg,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: pgTheme.colors.dividerLine,
+  },
 
-  addressesList: { gap: pgTheme.space.md },
+  addressesList: { gap: pgTheme.spacing.betweenCards },
+  // Flat card: hairline outline, no shadow.
   addressCard: {
-    backgroundColor: C.surface,
-    borderRadius: 12,
-    padding: 14,
-    borderWidth: 1,
-    borderColor: C.border,
+    backgroundColor: pgTheme.colors.cardBg,
+    borderRadius: pgTheme.radius.card,
+    padding: pgTheme.spacing.cardPadding,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: pgTheme.colors.dividerLine,
   },
   addressHeader: {
     flexDirection: "row",
@@ -960,27 +971,28 @@ const styles = StyleSheet.create({
     backgroundColor: C.goldDim,
     paddingHorizontal: 10,
     paddingVertical: 5,
-    borderRadius: pgTheme.radius.sm,
+    borderRadius: pgTheme.radius.badge,
   },
-  addressTypeText: { fontSize: pgTheme.type.caption.fontSize, fontWeight: "600", color: C.textPri },
+  addressTypeText: { fontSize: pgTheme.font.caption, fontWeight: pgTheme.weight.semibold, color: pgTheme.colors.textTitle },
   addressActions: { flexDirection: "row", gap: pgTheme.space.sm },
-  iconBtn: { padding: 6 },
+  iconBtn: { padding: 6, justifyContent: "center" },
+  editLink: { fontSize: pgTheme.font.label, fontWeight: pgTheme.weight.semibold, color: pgTheme.colors.accentGoldInk }, // text link (no pencil icon)
   addressBody: { flexDirection: "row", gap: pgTheme.space.sm },
   addressLine1: {
-    fontSize: pgTheme.type.label.fontSize,
-    fontWeight: "500",
-    color: C.textPri,
+    fontSize: pgTheme.font.body,
+    fontWeight: pgTheme.weight.semibold,
+    color: pgTheme.colors.textTitle,
     lineHeight: 19,
     marginBottom: 2,
   },
-  addressLine2: { fontSize: pgTheme.type.body.fontSize, color: C.textSec, lineHeight: 18 },
+  addressLine2: { ...pgTheme.textStyles.body, lineHeight: 20 },
   addressFooter: {
     marginTop: pgTheme.space.sm,
     paddingTop: pgTheme.space.sm,
-    borderTopWidth: 1,
-    borderTopColor: C.border,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: pgTheme.colors.dividerLine,
   },
-  addressMeta: { fontSize: pgTheme.type.small.fontSize, color: C.textTer },
+  addressMeta: pgTheme.textStyles.caption,
 
   emptyState: { alignItems: "center", paddingVertical: 48 },
   emptyText: {
@@ -1002,14 +1014,9 @@ const styles = StyleSheet.create({
     maxWidth: 560,
     alignSelf: "center",
     backgroundColor: C.surface,
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
+    borderTopLeftRadius: pgTheme.radius.sheet,
+    borderTopRightRadius: pgTheme.radius.sheet,
     maxHeight: "94%",
-    shadowColor: pgTheme.colors.shadow,
-    shadowOpacity: 0.08,
-    shadowRadius: 10,
-    shadowOffset: { width: 0, height: -3 },
-    elevation: 3,
     zIndex: 1001,
   },
   modalHeader: {
@@ -1021,8 +1028,8 @@ const styles = StyleSheet.create({
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: C.border,
   },
-  modalTitle: { flex: 1, fontSize: pgTheme.type.priceLarge.fontSize, fontWeight: "700", color: C.textPri },
-  modalTitleIcon: { width: 36, height: 36, borderRadius: 12, backgroundColor: C.goldDim, alignItems: "center", justifyContent: "center" },
+  modalTitle: { ...pgTheme.textStyles.section, flex: 1 },
+  modalTitleIcon: { width: 36, height: 36, borderRadius: pgTheme.radius.round, backgroundColor: C.goldDim, alignItems: "center", justifyContent: "center" },
   closeBtn: { width: 44, height: 44, borderRadius: 22, backgroundColor: pgTheme.colors.bgSubtle, alignItems: "center", justifyContent: "center" },
   modalScroll: { flexShrink: 1 },
   modalFields: { paddingHorizontal: pgTheme.space.lg, paddingVertical: pgTheme.space.md },
@@ -1033,98 +1040,81 @@ const styles = StyleSheet.create({
   fieldRowStacked: { flexDirection: "column", gap: 0 },
   fieldHalf: { flex: 1, minWidth: 0 },
   fieldLabel: {
-    fontSize: pgTheme.type.body.fontSize,
-    fontWeight: "600",
-    color: C.textSec,
+    fontSize: pgTheme.font.caption,
+    fontWeight: pgTheme.weight.semibold,
+    color: pgTheme.colors.textBody,
     marginBottom: pgTheme.space.xs,
   },
+  // Flat input: one outline, no shadow, 46dp (same as Profile).
   fieldInput: {
     backgroundColor: C.surface,
     borderWidth: 1,
     borderColor: C.border,
-    borderRadius: pgTheme.radius.md,
+    borderRadius: pgTheme.radius.input,
     paddingHorizontal: pgTheme.space.md,
     paddingVertical: pgTheme.space.sm,
-    fontSize: pgTheme.type.label.fontSize,
-    color: C.textPri,
-    minHeight: 44,
-    shadowColor: pgTheme.colors.shadow,
-    shadowOpacity: 0.06,
-    shadowRadius: 2,
-    shadowOffset: { width: 0, height: 1 },
-    elevation: 1,
+    fontSize: pgTheme.font.body,
+    color: pgTheme.colors.textTitle,
+    minHeight: pgTheme.button.height.lg,
   },
   fieldError: { borderColor: C.error },
 
-  errorText: { fontSize: pgTheme.type.small.fontSize, color: C.error, marginTop: pgTheme.space.xs },
-  infoText: { fontSize: pgTheme.type.small.fontSize, color: C.textSec, marginBottom: pgTheme.space.sm, fontWeight: "500" },
+  errorText: { fontSize: pgTheme.font.caption, color: pgTheme.colors.negative, marginTop: pgTheme.space.xs },
+  infoText: { fontSize: pgTheme.font.caption, color: pgTheme.colors.textBody, marginBottom: pgTheme.space.sm, fontWeight: pgTheme.weight.medium },
 
   typeSelector: { flexDirection: "row", gap: 10 },
   typeBtn: {
     flex: 1,
     minWidth: 0,
-    minHeight: 42,
+    minHeight: pgTheme.button.height.md,
     flexDirection: "row",
     gap: pgTheme.space.xs,
     justifyContent: "center",
     flexWrap: "wrap",
     paddingVertical: pgTheme.space.sm,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: C.border,
-    backgroundColor: C.surface,
+    borderRadius: pgTheme.button.radius,
+    backgroundColor: pgTheme.colors.bgSubtle, // flat, no outline
     alignItems: "center",
   },
-  typeBtnActive: { backgroundColor: C.goldDim, borderColor: C.gold },
-  typeBtnText: { fontSize: pgTheme.type.body.fontSize, fontWeight: "500", color: C.textSec },
-  typeBtnTextActive: { color: C.textPri, fontWeight: "600" },
+  typeBtnActive: { backgroundColor: pgTheme.colors.accentTint },
+  typeBtnText: { fontSize: pgTheme.font.body, fontWeight: pgTheme.weight.medium, color: pgTheme.colors.textBody },
+  typeBtnTextActive: { color: pgTheme.colors.accentGoldInk, fontWeight: pgTheme.weight.semibold },
 
   locationStatusRow: { flexDirection: "row", alignItems: "center", gap: pgTheme.space.xs },
-  locationStatusText: { flex: 1, fontSize: pgTheme.type.small.fontSize, color: C.textTer, fontWeight: "500" },
+  locationStatusText: { flex: 1, fontSize: pgTheme.font.caption, color: pgTheme.colors.textCaption, fontWeight: pgTheme.weight.medium },
 
   gpsIntroText: {
-    fontSize: pgTheme.type.small.fontSize, color: C.textSec, marginTop: 2,
+    fontSize: pgTheme.font.caption, color: pgTheme.colors.textBody, marginTop: 2,
   },
   gpsCopy: { flex: 1, minWidth: 0 },
   gpsBtn: {
     flexDirection: "row", alignItems: "center", gap: pgTheme.space.sm,
-    borderWidth: StyleSheet.hairlineWidth, borderColor: C.goldDimBorder, backgroundColor: C.goldDim,
-    borderRadius: pgTheme.radius.md, padding: pgTheme.space.md,
+    backgroundColor: pgTheme.colors.accentTint, // flat champagne, no outline
+    borderRadius: pgTheme.radius.card, padding: pgTheme.spacing.cardPadding,
   },
-  gpsBtnText: { fontSize: pgTheme.type.body.fontSize, fontWeight: "600", color: C.gold },
+  gpsBtnText: { ...pgTheme.textStyles.headline, color: pgTheme.colors.accentGoldInk },
 
   orDivider: {
     flexDirection: "row", alignItems: "center", gap: 10,
     marginVertical: pgTheme.space.md,
   },
-  orDividerLine: { flex: 1, height: 1, backgroundColor: C.border },
-  orDividerText: { fontSize: pgTheme.type.caption.fontSize, fontWeight: "600", color: C.textTer, letterSpacing: 0.5 },
-
-  confirmBtn: { alignSelf: "center" },
-  confirmFace: {
-    backgroundColor: pgTheme.colors.offerBg, borderColor: pgTheme.colors.primaryBorder,
-    borderWidth: StyleSheet.hairlineWidth, paddingHorizontal: pgTheme.space.md,
-  },
+  orDividerLine: { flex: 1, height: StyleSheet.hairlineWidth, backgroundColor: pgTheme.colors.dividerLine },
+  orDividerText: { fontSize: pgTheme.font.caption, fontWeight: pgTheme.weight.semibold, color: pgTheme.colors.textCaption, letterSpacing: 0.5 },
 
   dropdownBtn: {
     backgroundColor: C.surface,
     borderWidth: 1,
     borderColor: C.border,
-    borderRadius: pgTheme.radius.md,
+    borderRadius: pgTheme.radius.input,
     paddingHorizontal: pgTheme.space.md,
     paddingVertical: pgTheme.space.sm,
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
     gap: pgTheme.space.xs,
-    minHeight: 44,
-    shadowColor: pgTheme.colors.shadow,
-    shadowOpacity: 0.06,
-    shadowRadius: 2,
-    shadowOffset: { width: 0, height: 1 },
-    elevation: 1,
+    minHeight: pgTheme.button.height.lg,
   },
-  dropdownBtnText: { flexShrink: 1, fontSize: pgTheme.type.label.fontSize, color: C.textPri, fontWeight: "500" },
+  dropdownBtnText: { flexShrink: 1, fontSize: pgTheme.font.body, color: pgTheme.colors.textTitle, fontWeight: pgTheme.weight.medium },
   dropdownPlaceholder: { color: C.textTer },
   
   dropdownModal: {
@@ -1132,8 +1122,8 @@ const styles = StyleSheet.create({
     maxWidth: 560,
     alignSelf: "center",
     backgroundColor: C.surface,
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
+    borderTopLeftRadius: pgTheme.radius.sheet,
+    borderTopRightRadius: pgTheme.radius.sheet,
     maxHeight: "70%",
   },
   stateItem: {
@@ -1142,10 +1132,10 @@ const styles = StyleSheet.create({
     alignItems: "center",
     paddingHorizontal: 20,
     paddingVertical: 14,
-    borderBottomWidth: 1,
-    borderBottomColor: C.border,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: pgTheme.colors.dividerLine,
   },
-  stateItemText: { fontSize: pgTheme.type.label.fontSize, color: C.textPri, fontWeight: "500" },
+  stateItemText: { fontSize: pgTheme.font.body, color: pgTheme.colors.textTitle, fontWeight: pgTheme.weight.medium },
   
   pincodeRow: { flexDirection: "row", alignItems: "center" },
   pincodeSpinner: { position: "absolute", right: pgTheme.space.sm, zIndex: 2 },

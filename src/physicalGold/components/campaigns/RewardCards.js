@@ -231,7 +231,7 @@ const styles = StyleSheet.create({
     padding: 12,
     gap: 10,
     borderRadius: 12,
-    borderWidth: 1,
+    borderWidth: StyleSheet.hairlineWidth,
     borderColor: UI.line,
     backgroundColor: "#FFFFFF",
   },
@@ -239,7 +239,7 @@ const styles = StyleSheet.create({
   thumb: { width: 84, height: 46, borderRadius: 8, overflow: "hidden", backgroundColor: UI.soft, alignItems: "center", justifyContent: "center" },
   thumbImg: { width: 84, height: 46 },
   headText: { flex: 1, minWidth: 0, gap: 4 },
-  title: { fontSize: 15, fontWeight: "600", color: UI.ink, lineHeight: 20 },
+  title: { fontSize: 16, fontWeight: "600", color: UI.ink, lineHeight: 20 },
   meta: { fontSize: 12, color: UI.muted },
   pill: { alignSelf: "flex-start", marginTop: 2, maxWidth: 160, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999 },
   pillText: { fontSize: 11, fontWeight: "600" },
@@ -253,7 +253,7 @@ const styles = StyleSheet.create({
 
   rewardName: { fontSize: 13, fontWeight: "600", color: UI.ink, lineHeight: 18 },
 
-  prizeBox: { flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 12, paddingVertical: 10, borderRadius: 10, backgroundColor: UI.cream, borderWidth: 1, borderColor: UI.line },
+  prizeBox: { flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 12, paddingVertical: 10, borderRadius: 10, backgroundColor: UI.cream, borderWidth: StyleSheet.hairlineWidth, borderColor: UI.line },
   prizeWeight: { fontSize: 12, fontWeight: "600", color: "#7A5410", marginTop: 1 },
 
   footer: { flexDirection: "row", justifyContent: "flex-end", marginTop: -6, marginBottom: -4 },
@@ -272,7 +272,7 @@ const styles = StyleSheet.create({
   eStatus: { fontSize: 12, fontWeight: "700", lineHeight: 16 },
   eDrawRow: { flexDirection: "row", alignItems: "center", gap: 5 },
   eDrawLabel: { fontSize: 12, color: UI.muted },
-  eDrawTime: { flexShrink: 1, fontSize: 12.5, fontWeight: "600", color: UI.ink, fontVariant: ["tabular-nums"] },
+  eDrawTime: { flexShrink: 1, fontSize: 12, fontWeight: "600", color: UI.ink, fontVariant: ["tabular-nums"] },
   eMetaRow: { flexDirection: "row", alignItems: "center", gap: 10 },
   eMeta: { flexShrink: 0, fontSize: 12, color: UI.muted },
   eCodeLine: { flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: 6 },

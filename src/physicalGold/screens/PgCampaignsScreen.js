@@ -1512,7 +1512,7 @@ export default function PgCampaignsScreen({ navigation, route }) {
 const ListGap = () => <View style={{ height: 10 }} />;
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: UI.page },
+  root: { flex: 1, backgroundColor: "transparent" }, // cream paper page (from PgLayout)
   scroll: { paddingBottom: pgTheme.space.xxl + 8 },
   prizeDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: UI.danger },
   unclaimedWrap: { paddingHorizontal: pgTheme.space.lg, paddingTop: 12 },
@@ -1542,7 +1542,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 8,
     borderRadius: 10,
-    borderWidth: 1,
+    borderWidth: StyleSheet.hairlineWidth,
     borderColor: UI.line,
     backgroundColor: "#FFFFFF",
     gap: 3,
@@ -1553,28 +1553,27 @@ const styles = StyleSheet.create({
   detailWrap: { paddingHorizontal: pgTheme.space.lg, paddingTop: 14, gap: 24 },
   section: { gap: 12 },
   sectionCount: { fontSize: 12, color: UI.muted },
-  productList: { borderWidth: 1, borderColor: UI.line, borderRadius: 12, paddingHorizontal: 12, backgroundColor: "#FFFFFF" },
+  productList: { borderWidth: StyleSheet.hairlineWidth, borderColor: UI.line, borderRadius: 12, paddingHorizontal: 12, backgroundColor: "#FFFFFF" },
   inlineEmpty: {
     padding: 14,
     borderRadius: 12,
-    borderWidth: 1,
+    borderWidth: StyleSheet.hairlineWidth,
     borderColor: UI.line,
     alignItems: "center",
   },
+  // Secondary button: flat champagne, 40dp (design standards).
   outlineBtn: {
-    height: 40,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: pgTheme.colors.primaryBorder,
+    height: pgTheme.button.height.md,
+    borderRadius: pgTheme.button.radius,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: UI.card,
+    backgroundColor: pgTheme.colors.actionSecondaryBg,
   },
-  outlineBtnText: { fontSize: 13, fontWeight: "600", color: UI.brown },
+  outlineBtnText: { fontSize: pgTheme.button.fontSize.md, fontWeight: pgTheme.button.fontWeight, color: pgTheme.colors.onActionSecondary },
 
   collapsibles: { gap: 10 },
   // Good to know: one light container whose rows are split by hairlines.
-  groupBox: { borderWidth: 1, borderColor: UI.line, borderRadius: 12, paddingHorizontal: 14, overflow: "hidden" },
+  groupBox: { borderWidth: StyleSheet.hairlineWidth, borderColor: UI.line, borderRadius: 12, paddingHorizontal: 14, overflow: "hidden" },
   groupInner: { marginTop: -1 },
   groupLabel: { ...TEXT.title, marginBottom: 2 },
   steps: { gap: 10 },
@@ -1588,23 +1587,23 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   stepNumText: { fontSize: 12, fontWeight: "600", color: UI.gold },
-  stepText: { flex: 1, fontSize: 13, lineHeight: 18, color: UI.body },
-  rulesText: { fontSize: 13, lineHeight: 20, color: UI.body },
+  stepText: { flex: 1, fontSize: pgTheme.font.body, lineHeight: 20, color: UI.body },
+  rulesText: { fontSize: pgTheme.font.body, lineHeight: 21, color: UI.body },
 
   // States
   stateBox: { alignItems: "center", gap: 10, paddingVertical: 40, paddingHorizontal: 24 },
-  stateTitle: { fontSize: 15, fontWeight: "600", color: UI.ink, textAlign: "center" },
+  stateTitle: { fontSize: 16, fontWeight: "600", color: UI.ink, textAlign: "center" },
   mutedText: { fontSize: 13, color: UI.muted, textAlign: "center" },
   retryBtn: {
     marginTop: 4,
-    paddingHorizontal: 20,
-    height: 38,
-    borderRadius: 10,
+    paddingHorizontal: pgTheme.button.paddingX.md,
+    height: pgTheme.button.height.md,
+    borderRadius: pgTheme.button.radius,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: UI.green,
+    backgroundColor: pgTheme.colors.actionPrimary, // Retry: primary (maroon)
   },
-  retryText: { fontSize: 13, fontWeight: "600", color: "#FFFFFF" },
+  retryText: { fontSize: pgTheme.button.fontSize.md, fontWeight: pgTheme.button.fontWeight, color: pgTheme.colors.onActionPrimary },
   emptyBox: { alignItems: "center", padding: 40, gap: 8, marginTop: 30 },
   comingSoonWrap: {
     alignItems: "center",
@@ -1615,10 +1614,11 @@ const styles = StyleSheet.create({
   },
   comingSoonCard: {
     marginBottom: 10,
-    borderRadius: 16,
+    borderRadius: pgTheme.radius.card,
     overflow: "hidden",
     backgroundColor: "#FFFFFF",
-    ...pgTheme.shadow.card,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: pgTheme.colors.dividerLine,
   },
   emptyIcon: {
     width: 56,

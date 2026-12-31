@@ -83,14 +83,14 @@ function ParticipantsMarquee({ participants, total, active = true }) {
         <Text style={styles.title}>In this draw</Text>
         <Text style={styles.count}>{count} verified</Text>
       </View>
-      <View style={styles.box} onLayout={(e) => setBoxW(Math.round(e.nativeEvent.layout.width))}>
+      <View style={styles.box} onLayout={(e) => { const w = Math.round(e.nativeEvent.layout.width); setBoxW((p) => (Math.abs(p - w) > 1 ? w : p)); }}>
         {reduced ? (
           <ScrollView horizontal showsHorizontalScrollIndicator={false}>
             <Row items={items} />
           </ScrollView>
         ) : (
           <Animated.View style={[styles.track, moving && { transform: [{ translateX: x }] }]}>
-            <Row items={items} onLayout={(e) => setRowW(Math.round(e.nativeEvent.layout.width))} />
+            <Row items={items} onLayout={(e) => { const w = Math.round(e.nativeEvent.layout.width); setRowW((p) => (Math.abs(p - w) > 1 ? w : p)); }} />
             {moving ? <Row items={items} /> : null}
           </Animated.View>
         )}
@@ -130,7 +130,7 @@ const styles = StyleSheet.create({
   chipWinner: { backgroundColor: UI.goldSoft },
   avatar: { width: 22, height: 22, borderRadius: 11, alignItems: "center", justifyContent: "center", backgroundColor: UI.goldSoft },
   avatarWinner: { backgroundColor: "#FFFFFF" },
-  avatarText: { fontSize: 10, fontWeight: "700", color: UI.gold },
+  avatarText: { fontSize: 11, fontWeight: "700", color: UI.gold },
   name: { fontSize: 12, fontWeight: "600", color: UI.ink, maxWidth: 200 },
   code: { fontSize: 11, fontWeight: "500", color: UI.muted },
   fade: { position: "absolute", top: 0, bottom: 0, width: 18 },

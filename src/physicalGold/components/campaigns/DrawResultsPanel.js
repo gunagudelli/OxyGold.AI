@@ -258,7 +258,7 @@ function DrawResultsPanel({
 
 const styles = StyleSheet.create({
   wrap: { gap: 12 },
-  card: { gap: 6, borderWidth: 1, borderColor: UI.line, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 12 },
+  card: { gap: 6, borderWidth: StyleSheet.hairlineWidth, borderColor: UI.line, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 12 },
   winnerCard: {},
   // Maroon satin gradient (same family as the GRAND PRIZE ribbon).
   banner: {
@@ -268,7 +268,7 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     paddingVertical: 14,
     paddingHorizontal: 14,
-    borderWidth: 1,
+    borderWidth: StyleSheet.hairlineWidth,
     borderColor: "rgba(241, 221, 164, 0.45)", // fine champagne edge
   },
   bannerTrophy: {
@@ -278,7 +278,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     backgroundColor: "rgba(241, 221, 164, 0.14)",
-    borderWidth: 1,
+    borderWidth: StyleSheet.hairlineWidth,
     borderColor: "rgba(241, 221, 164, 0.35)",
   },
   bannerText: { flex: 1, gap: 2 },
@@ -298,7 +298,7 @@ const styles = StyleSheet.create({
   muted: { fontSize: 11, color: UI.muted },
   row: { flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 9 },
   rowBorder: { borderTopWidth: 1, borderTopColor: UI.line },
-  rank: { width: 26, height: 26, borderRadius: 13, alignItems: "center", justifyContent: "center" },
+  rank: { width: 26, height: 26, borderRadius: 12, alignItems: "center", justifyContent: "center" },
   rankText: { fontSize: 12, fontWeight: "600", color: "#FFFFFF" },
   name: { fontSize: 13, fontWeight: "600", color: UI.ink, letterSpacing: 0.3 },
   prize: { fontSize: 11, color: UI.body },
@@ -306,7 +306,7 @@ const styles = StyleSheet.create({
     width: 32,
     height: 32,
     borderRadius: 16,
-    borderWidth: 1,
+    borderWidth: StyleSheet.hairlineWidth,
     borderColor: UI.line,
     backgroundColor: UI.soft,
     alignItems: "center",

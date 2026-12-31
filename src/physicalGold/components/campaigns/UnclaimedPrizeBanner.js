@@ -6,6 +6,7 @@ import { useFocusEffect, useIsFocused } from "@react-navigation/native";
 import { fetchMyPrizes } from "../../api/physicalGoldApi";
 import { FadeInView, PressableScale } from "./motion";
 import { BRAND, UI, formatShortDate } from "./campaignUi";
+import * as DS from "../../theme";
 
 const GIFT = require("../../../../assets/unclaimed-gift.png"); // 130×134, transparent
 
@@ -143,7 +144,7 @@ function CardShine({ active, width }) {
 }
 
 // The gold "Congratulations! You've won a prize!" banner (same on Home and Campaigns).
-function UnclaimedPrizeBanner({ prize, onPress, style }) {
+function UnclaimedPrizeBanner({ prize, onPress, style, cardStyle }) {
   const focused = useIsFocused();
   const reduce = useReduceMotion();
   const [cardW, setCardW] = useState(0);
@@ -156,7 +157,7 @@ function UnclaimedPrizeBanner({ prize, onPress, style }) {
   return (
     <FadeInView style={style}>
       <PressableScale
-        style={styles.unclaimed}
+        style={[styles.unclaimed, cardStyle]}
         onPress={onPress}
         accessibilityRole="button"
         onLayout={(e) => setCardW(Math.round(e.nativeEvent.layout.width))}
@@ -181,14 +182,13 @@ function UnclaimedPrizeBanner({ prize, onPress, style }) {
 export default memo(UnclaimedPrizeBanner);
 
 const styles = StyleSheet.create({
-  unclaimed: { flexDirection: "row", alignItems: "center", gap: 10, padding: 12, borderRadius: 12, borderWidth: 1, borderColor: UI.creamLine, backgroundColor: UI.goldSoft, overflow: "hidden" },
+  unclaimed: { flexDirection: "row", alignItems: "center", gap: 10, padding: DS.spacing.cardPadding, borderRadius: DS.radius.card, backgroundColor: UI.goldSoft, overflow: "hidden" },
   shine: { position: "absolute", top: -20, bottom: -20, left: 0, width: SHINE_W },
   unclaimedIcon: { width: 38, height: 39 },
-  unclaimedTitle: { fontSize: 14, fontWeight: "700", color: UI.maroon },
-  unclaimedWon: { fontSize: 12.5, fontWeight: "600", color: BRAND.deep, marginTop: 1 },
-  unclaimedSub: { fontSize: 11, color: UI.body, marginTop: 1 },
-  unclaimedBtn: { flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 12, height: 32, borderRadius: 10, backgroundColor: UI.maroon,
-    // Soft maroon glow (subtle, not a bright halo).
-    shadowColor: "#8A2F2B", shadowOpacity: 0.22, shadowRadius: 6, shadowOffset: { width: 0, height: 2 }, elevation: 3 },
-  unclaimedBtnText: { fontSize: 12, fontWeight: "600", color: "#FFFFFF" },
+  // One bold line (the headline); the two lines under it are regular.
+  unclaimedTitle: { ...DS.textStyles.headline, color: DS.colors.actionPrimary },
+  unclaimedWon: { fontSize: DS.font.caption, fontWeight: DS.weight.regular, color: DS.colors.textBody, marginTop: 1 },
+  unclaimedSub: { ...DS.textStyles.caption, marginTop: 1 },
+  unclaimedBtn: { flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: DS.button.paddingX.sm, height: DS.button.height.sm, borderRadius: DS.button.radius, backgroundColor: DS.colors.actionPrimary },
+  unclaimedBtnText: { fontSize: DS.button.fontSize.sm, fontWeight: DS.button.fontWeight, color: DS.colors.onActionPrimary },
 });

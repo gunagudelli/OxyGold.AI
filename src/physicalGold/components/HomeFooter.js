@@ -70,9 +70,7 @@ const styles = StyleSheet.create({
     paddingTop: space.xl,
     paddingBottom: space.xl,
     paddingHorizontal: layout.gutter,
-    backgroundColor: colors.footerBand,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: colors.cardBorder,
+    backgroundColor: "#FFFFFF", // white, same as Home below the Lucky Draw section
   },
   trustRow: { flexDirection: "row", justifyContent: "space-between", gap: space.sm },
   trustItem: { flex: 1, alignItems: "center", gap: 6 },

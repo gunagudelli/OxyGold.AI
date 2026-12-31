@@ -90,7 +90,7 @@ export default function CampaignEntryNotice({ entry, onPress, style }) {
 }
 
 const styles = StyleSheet.create({
-  card: { flexDirection: "row", alignItems: "center", gap: 12, padding: 14, borderRadius: 12, borderWidth: 1 },
+  card: { flexDirection: "row", alignItems: "center", gap: 12, padding: 14, borderRadius: 12, borderWidth: StyleSheet.hairlineWidth },
   cardGold: { backgroundColor: UI.cream, borderColor: UI.creamLine },
   cardAmber: { backgroundColor: UI.cream, borderColor: UI.line },
   icon: { width: 36, height: 36, borderRadius: 18, alignItems: "center", justifyContent: "center" },

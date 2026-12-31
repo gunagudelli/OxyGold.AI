@@ -93,17 +93,17 @@ const styles = StyleSheet.create({
     right: 3,
     width: 14,
     height: 14,
-    borderRadius: 7,
+    borderRadius: 8,
     backgroundColor: UI.live,
     alignItems: "center",
     justifyContent: "center",
   },
   info: { flex: 1, minWidth: 0, gap: 2 },
-  name: { fontSize: 13.5, fontWeight: "600", color: UI.ink, lineHeight: 18 },
+  name: { fontSize: 13, fontWeight: "600", color: UI.ink, lineHeight: 18 },
   metaRow: { flexDirection: "row", alignItems: "center", gap: 8 },
-  specs: { flexShrink: 1, fontSize: 11.5, color: UI.muted },
+  specs: { flexShrink: 1, fontSize: 12, color: UI.muted },
   footer: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10, marginTop: 3 },
-  price: { fontSize: 15, fontWeight: "700", color: pgColors.checkoutCta, fontVariant: ["tabular-nums"] }, // same maroon as Home product prices
+  price: { fontSize: 16, fontWeight: "700", color: pgColors.checkoutCta, fontVariant: ["tabular-nums"] }, // same maroon as Home product prices
   stockRow: { flexDirection: "row", alignItems: "center", gap: 4 },
   stockDot: { width: 6, height: 6, borderRadius: 3 },
   stock: { fontSize: 11, color: UI.muted },
@@ -111,7 +111,7 @@ const styles = StyleSheet.create({
     minWidth: 84,
     height: 32,
     paddingHorizontal: 12,
-    borderRadius: 9,
+    borderRadius: 10,
     flexDirection: "row",
     gap: 5,
     alignItems: "center",
@@ -119,7 +119,7 @@ const styles = StyleSheet.create({
     backgroundColor: UI.buy, // maroon, same as Buy Now across the app
   },
   btnDisabled: { backgroundColor: UI.soft },
-  btnText: { fontSize: 12.5, fontWeight: "600", color: "#FFFFFF" },
+  btnText: { fontSize: 12, fontWeight: "600", color: "#FFFFFF" },
   btnTextDisabled: { color: UI.muted },
 });
 

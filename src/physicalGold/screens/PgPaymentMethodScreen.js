@@ -186,7 +186,7 @@ const PgPaymentMethodScreen = ({ navigation, route }) => {
 };
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: pgTheme.colors.background },
+  root: { flex: 1, backgroundColor: pgTheme.colors.appBg },
   
   header: {
     flexDirection: 'row',

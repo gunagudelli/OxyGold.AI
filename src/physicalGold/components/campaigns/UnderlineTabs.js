@@ -92,7 +92,7 @@ const styles = StyleSheet.create({
   textOn: { fontWeight: "700", color: LD_TABS.title },
   count: { fontSize: 12, fontWeight: "700", color: LD_TABS.muted, fontVariant: ["tabular-nums"] },
   countOn: { color: LD_TABS.title },
-  chip: { minWidth: 20, paddingHorizontal: 6, height: 18, borderRadius: 9, alignItems: "center", justifyContent: "center", backgroundColor: "#F4EFE6" },
+  chip: { minWidth: 20, paddingHorizontal: 6, height: 18, borderRadius: 10, alignItems: "center", justifyContent: "center", backgroundColor: "#F4EFE6" },
   chipOn: { backgroundColor: colors.pillBg },
   chipText: { fontSize: 11, fontWeight: "600", color: LD_TABS.muted, fontVariant: ["tabular-nums"] },
   chipTextOn: { color: colors.pillInk },

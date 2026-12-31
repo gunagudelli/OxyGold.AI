@@ -102,8 +102,8 @@ function CampaignListCard({ campaign: c, now, onOpen }) {
 
 const styles = StyleSheet.create({
   card: {
-    borderRadius: 14,
-    borderWidth: 1,
+    borderRadius: 12,
+    borderWidth: StyleSheet.hairlineWidth,
     borderColor: UI.line,
     backgroundColor: "#FFFFFF",
     overflow: "hidden",
@@ -123,7 +123,7 @@ const styles = StyleSheet.create({
   dot: { width: 6, height: 6, borderRadius: 3 },
   status: { fontSize: 11, fontWeight: "600", flexShrink: 0 },
   type: { fontSize: 11, color: UI.muted, flexShrink: 1 },
-  name: { fontSize: 15, fontWeight: "600", lineHeight: 20, color: UI.ink },
+  name: { fontSize: 16, fontWeight: "600", lineHeight: 20, color: UI.ink },
   desc: { fontSize: 12, color: UI.muted },
   foot: {
     flexDirection: "row",

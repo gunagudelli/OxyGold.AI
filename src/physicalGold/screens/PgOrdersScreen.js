@@ -6,7 +6,7 @@ import { useSelector } from "react-redux";
 import { selectUserId } from "../../store/authSlice";
 import { canAccessOrderInvoice } from "../../utils/downloadInvoice";
 import { logger } from "../../utils/logger";
-import { colors, layout, radius, shadow, space, type } from "../theme";
+import { colors, layout, radius, shadow, space, type, font, weight, textStyles, spacing, button } from "../theme";
 import { getUserOrders, cancelOrder, retryOrderPayment, createRating, uploadRatingMedia } from "../api/physicalGoldApi";
 import PgLayout from "../components/PgLayout";
 import { OrdersSkeleton } from "../components/PgSkeleton";
@@ -441,52 +441,54 @@ const PgOrdersScreen = ({ navigation, route }) => {
 };
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: colors.page },
-  filterBar: { backgroundColor: colors.bg, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.divider },
+  root: { flex: 1, backgroundColor: "transparent" }, // cream paper page (from PgLayout)
+  filterBar: { backgroundColor: colors.bg, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.dividerLine },
   filterContent: { paddingHorizontal: space.lg, paddingVertical: 10, gap: 8 },
   filterChip: {
     flexDirection: "row", alignItems: "center", gap: 6,
-    paddingHorizontal: 14, height: 34,
-    borderRadius: radius.pill, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.bg,
+    paddingHorizontal: 14, height: button.height.sm,
+    borderRadius: radius.round, backgroundColor: colors.bgSubtle, // flat chip, no outline
   },
-  filterChipSelected: { backgroundColor: colors.primary, borderColor: colors.primary },
-  filterLabel: { fontSize: 13, fontWeight: "600", color: colors.text },
-  filterLabelSelected: { color: colors.onPrimary },
-  filterCount: { fontSize: 12, fontWeight: "600", color: colors.textSecondary },
-  filterCountSelected: { color: colors.goldSoft },
-  list: { paddingHorizontal: space.lg, paddingTop: 14, paddingBottom: space.xl, gap: 12 },
+  filterChipSelected: { backgroundColor: colors.accentTint },
+  filterLabel: { fontSize: font.label, fontWeight: weight.semibold, color: colors.textBody },
+  filterLabelSelected: { color: colors.accentGoldInk },
+  filterCount: { fontSize: font.caption, fontWeight: weight.semibold, color: colors.textCaption },
+  filterCountSelected: { color: colors.accentGoldInk },
+  list: { paddingHorizontal: space.lg, paddingTop: space.lg, paddingBottom: space.xl, gap: spacing.betweenCards },
+  // Flat card on the white page: hairline outline, no shadow.
   card: {
-    backgroundColor: colors.bg, borderRadius: 12, ...shadow.card,
-    paddingHorizontal: 14, paddingTop: 12, paddingBottom: 12,
+    backgroundColor: colors.cardBg, borderRadius: radius.card,
+    borderWidth: StyleSheet.hairlineWidth, borderColor: colors.dividerLine,
+    padding: spacing.cardPadding,
   },
   summary: { gap: 10, paddingBottom: 12 },
-  orderLine: { fontSize: 12, color: colors.textMuted, fontVariant: ["tabular-nums"] },
-  orderNumber: { fontWeight: "600", color: colors.textSecondary },
-  meta: { fontSize: 13, color: colors.textSecondary },
+  orderLine: { fontSize: font.caption, color: colors.textCaption, fontVariant: ["tabular-nums"] },
+  orderNumber: { fontWeight: weight.semibold, color: colors.textBody },
+  meta: { fontSize: font.caption, color: colors.textBody },
   products: { flexDirection: "row", alignItems: "flex-start", gap: 12 },
   productInfo: { flex: 1, gap: 3, minWidth: 0 },
-  productName: { fontSize: 14, fontWeight: "600", lineHeight: 19, color: colors.text },
-  totalAmount: { fontSize: 15, fontWeight: "700", color: colors.text, fontVariant: ["tabular-nums"] },
+  productName: { ...textStyles.headline, lineHeight: 19 },
+  totalAmount: { fontSize: font.title, fontWeight: weight.bold, color: colors.textTitle, fontVariant: ["tabular-nums"] },
   modalOverlay: { flex: 1, backgroundColor: colors.overlay, justifyContent: "flex-end" },
-  modalCard: { backgroundColor: colors.bg, borderTopLeftRadius: radius.xl, borderTopRightRadius: radius.xl, padding: space.lg, gap: 12 },
+  modalCard: { backgroundColor: colors.bg, borderTopLeftRadius: radius.sheet, borderTopRightRadius: radius.sheet, padding: space.lg, gap: 12 },
   modalHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
-  modalTitle: { ...type.cardTitle },
-  rateProductName: { fontSize: 13, color: colors.textMuted, fontWeight: "500" },
+  modalTitle: textStyles.title,
+  rateProductName: { fontSize: font.caption, color: colors.textCaption, fontWeight: weight.medium },
   starsRow: { flexDirection: "row", alignItems: "center", gap: 6 },
   rateInput: {
-    borderWidth: 1, borderColor: colors.border, borderRadius: radius.md,
-    paddingHorizontal: 12, paddingVertical: 10, fontSize: 14, color: colors.text, backgroundColor: colors.bgSubtle,
+    borderWidth: 1, borderColor: colors.dividerLine, borderRadius: radius.input,
+    paddingHorizontal: 12, paddingVertical: 10, fontSize: font.body, color: colors.textTitle, backgroundColor: colors.bgSubtle,
   },
+  // Secondary button (flat champagne, 40dp) — no dashed outline.
   ratePhotoBtn: {
     flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8,
-    paddingVertical: 10, borderRadius: radius.md, borderWidth: 1, borderStyle: "dashed",
-    borderColor: colors.primaryBorder, backgroundColor: colors.primaryTint,
+    height: button.height.md, borderRadius: button.radius, backgroundColor: colors.actionSecondaryBg,
   },
-  ratePhotoText: { fontSize: 13, fontWeight: "600", color: colors.primary },
+  ratePhotoText: { fontSize: button.fontSize.md, fontWeight: button.fontWeight, color: colors.onActionSecondary },
   rateSubmitBtn: {
-    backgroundColor: colors.buyNowBg, borderRadius: radius.md, minHeight: layout.buttonHeight, alignItems: "center", justifyContent: "center",
+    backgroundColor: colors.actionPrimary, borderRadius: button.radius, height: button.height.lg, alignItems: "center", justifyContent: "center",
   },
-  rateSubmitText: { fontSize: 14, fontWeight: "600", color: colors.onPrimary },
+  rateSubmitText: { fontSize: button.fontSize.lg, fontWeight: button.fontWeight, color: colors.onActionPrimary },
 });
 
 export default PgOrdersScreen;

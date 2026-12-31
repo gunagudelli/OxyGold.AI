@@ -377,7 +377,7 @@ const styles = StyleSheet.create({
   tabActive: { backgroundColor: "#EBCB86", borderColor: "#EBCB86" },
   tabText: { fontSize: 13, fontWeight: "600", color: BRAND.onDarkMuted, flexShrink: 1 },
   list: { paddingHorizontal: pgTheme.space.lg, paddingTop: 14, paddingBottom: pgTheme.space.xxl + 8, flexGrow: 1 },
-  root: { flex: 1, backgroundColor: "#FFFFFF" },
+  root: { flex: 1, backgroundColor: "transparent" },
   tabTextActive: { color: BRAND.deep },
   count: { minWidth: 18, height: 18, paddingHorizontal: 5, borderRadius: 9, backgroundColor: "rgba(255,255,255,0.16)", alignItems: "center", justifyContent: "center" },
   countActive: { backgroundColor: BRAND.deep },

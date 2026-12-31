@@ -44,7 +44,7 @@ export function PgPolicyContact({ name, children }) {
 }
 
 const styles = StyleSheet.create({
-  page: { backgroundColor: colors.page },
+  page: { backgroundColor: colors.appBg },
   scroll: { padding: space.lg, paddingBottom: space.xxl, gap: space.md },
   hero: {
     ...premiumSurface, flexDirection: "row", alignItems: "center",

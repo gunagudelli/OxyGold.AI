@@ -152,7 +152,7 @@ function BannerFallback({ compact }) {
     return `${String(h).padStart(2, "0")}h ${String(m).padStart(2, "0")}m ${String(s).padStart(2, "0")}s`;
   }
 
-  // Time left as [value, unit] pairs: "1d 04h 12m" over a day, else "04h 12m 09s".
+  // Time left as [value, unit] pairs: "1d 04h 12m 09s" over a day, else "04h 12m 09s".
   function countdownParts(targetIso, now = Date.now()) {
     if (!targetIso) return null;
     const diff = Date.parse(targetIso) - now;
@@ -164,18 +164,17 @@ function BannerFallback({ compact }) {
     const sec = totalSec % 60;
     const p2 = (n) => String(n).padStart(2, "0");
     return d > 0
-      ? [[String(d), "d"], [p2(h), "h"], [p2(m), "m"]]
+      ? [[String(d), "d"], [p2(h), "h"], [p2(m), "m"], [p2(sec), "s"]]
       : [[p2(h), "h"], [p2(m), "m"], [p2(sec), "s"]];
   }
 
-  // Only this row re-renders while counting: every second under a day, else every 30s.
+  // Only this row re-renders while counting, once a second (seconds are always shown).
   // It stops ticking while its screen is in the background and catches up on return.
   // Small caps label, then each unit in its own dark chip.
   const CountdownText = memo(function CountdownText({ target, prefix }) {
     const focused = useIsFocused();
     const [now, setNow] = useState(Date.now);
     const parts = countdownParts(target, now);
-    const far = Date.parse(target) - now > 86400000;
     useEffect(() => {
       if (focused) setNow(Date.now());
     }, [focused]);
@@ -183,10 +182,10 @@ function BannerFallback({ compact }) {
       if (!parts || !focused) return undefined;
       const id = setTimeout(
         () => setNow(Date.now()),
-        far ? 30000 : 1000 - (Date.now() % 1000),
+        1000 - (Date.now() % 1000),
       );
       return () => clearTimeout(id);
-    }, [now, !parts, far, focused]);
+    }, [now, !parts, focused]);
     if (!parts) return null;
     return (
       <View style={styles.countRow} accessibilityLabel={`${prefix} ${formatCountdown(target, now) || ""}`}>
@@ -510,8 +509,8 @@ function BannerFallback({ compact }) {
 // green only for "live".
 const TITLE = "#30271D";
 const DETAIL = "#5C4A3A"; // level 2 body text (details line)
-const BUTTON_BG = "#17653D"; // Lucky Draw primary action (deep emerald)
-const BUTTON_TEXT = "#FFFFFF";
+const BUTTON_BG = pgTheme.colors.actionGreen; // Join now: green action button
+const BUTTON_TEXT = pgTheme.colors.onActionGreen;
 const LIVE_STATUS = "#17653D";
 const AMBER = "#B45309"; // awaiting results
 const GREY = "#8A7B68"; // completed / inactive (warm grey)
@@ -532,11 +531,9 @@ const styles = StyleSheet.create({
     marginHorizontal: pgTheme.space.lg,
     marginTop: pgTheme.space.md,
     marginBottom: pgTheme.space.xs,
-    borderRadius: 16,
+    borderRadius: pgTheme.radius.card,
     backgroundColor: "#FFFFFF",
-    // A clean gold border all round, no shadow underneath.
-    borderWidth: 1,
-    borderColor: CARD_BORDER,
+    // Flat: no outline, no shadow.
   },
   fill: { flexGrow: 1 },
   carousel: { marginTop: pgTheme.space.md, marginBottom: pgTheme.space.xs, gap: 4 },
@@ -544,30 +541,30 @@ const styles = StyleSheet.create({
   dots: { flexDirection: "row", justifyContent: "center", alignItems: "center", gap: 5 },
   pageDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: "#E2D6C2" },
   pageDotActive: { width: 16, backgroundColor: GOLD_ACCENT },
-  card: { borderRadius: 12, overflow: "hidden", backgroundColor: "#FFFFFF" },
+  card: { borderRadius: pgTheme.radius.card, overflow: "hidden", backgroundColor: "#FFFFFF" },
   row: { flexDirection: "row" },
   // Landscape
   hero: { width: "100%", backgroundColor: "#FFFFFF" },
   image: { ...StyleSheet.absoluteFillObject },
   goldLine: { height: 2 },
-  infoRow: { flexGrow: 1, flexDirection: "row", alignItems: "center", gap: 14, paddingHorizontal: 16, paddingVertical: 12, backgroundColor: IVORY },
+  infoRow: { flexGrow: 1, flexDirection: "row", alignItems: "center", gap: pgTheme.spacing.cardPadding, paddingHorizontal: pgTheme.spacing.cardPadding, paddingVertical: pgTheme.spacing.cardPadding, backgroundColor: IVORY },
   infoText: { flex: 1, gap: 4 },
   // Compact (portrait banner / signed out)
   compactMedia: { width: "36%", minHeight: 150, backgroundColor: "#FBF5EA" },
-  compactInfo: { flex: 1, gap: 4, padding: 14, justifyContent: "center", backgroundColor: IVORY },
+  compactInfo: { flex: 1, gap: 4, padding: pgTheme.spacing.cardPadding, justifyContent: "center", backgroundColor: IVORY },
   // Status / text
   liveRow: { flexDirection: "row", alignItems: "center", gap: 6 },
   liveDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: LIVE_STATUS },
-  liveText: { fontSize: 10.5, fontWeight: "500", color: LIVE_STATUS, letterSpacing: 0.6 },
+  liveText: { fontSize: pgTheme.font.micro, fontWeight: pgTheme.weight.medium, color: LIVE_STATUS, letterSpacing: 0.6 },
   dot: { width: 7, height: 7, borderRadius: 4, backgroundColor: GREY },
   dotAwaiting: { backgroundColor: AMBER },
-  statusText: { fontSize: 10.5, fontWeight: "500", color: GREY, letterSpacing: 0.6, textTransform: "uppercase" },
+  statusText: { fontSize: pgTheme.font.micro, fontWeight: pgTheme.weight.medium, color: GREY, letterSpacing: 0.6, textTransform: "uppercase" },
   statusAwaiting: { color: AMBER },
-  title: { fontSize: 15, lineHeight: 20, fontWeight: "600", color: TITLE, letterSpacing: -0.1 },
-  details: { fontSize: 12.5, lineHeight: 17, fontWeight: "400", color: DETAIL, fontVariant: ["tabular-nums"] },
+  title: { fontSize: pgTheme.font.title, lineHeight: 21, fontWeight: pgTheme.weight.semibold, color: TITLE, letterSpacing: -0.1 },
+  details: { fontSize: pgTheme.font.caption, lineHeight: 17, fontWeight: pgTheme.weight.regular, color: DETAIL, fontVariant: ["tabular-nums"] },
   // Countdown: label + soft light-maroon chips with maroon digits.
   countRow: { flexDirection: "row", alignItems: "center", gap: 5, marginTop: 2 },
-  countLabel: { fontSize: 10, fontWeight: "500", letterSpacing: 0.6, color: DETAIL },
+  countLabel: { fontSize: pgTheme.font.micro, fontWeight: pgTheme.weight.medium, letterSpacing: 0.6, color: DETAIL },
   chips: { flexDirection: "row", alignItems: "center", gap: 4, marginLeft: 2 },
   chip: {
     flexDirection: "row",
@@ -576,22 +573,18 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     paddingHorizontal: 5,
     paddingVertical: 2,
-    borderRadius: 6,
-    backgroundColor: CHIP_BG,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: CHIP_BORDER,
+    borderRadius: pgTheme.radius.badge,
+    backgroundColor: CHIP_BG, // flat (no outline)
   },
-  chipValue: { fontSize: 12.5, fontWeight: "700", color: CHIP_TEXT, fontVariant: ["tabular-nums"] },
-  chipUnit: { fontSize: 9, fontWeight: "600", color: CHIP_UNIT, marginLeft: 1 },
+  chipValue: { fontSize: pgTheme.font.label, fontWeight: pgTheme.weight.bold, color: CHIP_TEXT, fontVariant: ["tabular-nums"] },
+  chipUnit: { fontSize: pgTheme.font.micro, fontWeight: pgTheme.weight.medium, color: CHIP_UNIT, marginLeft: 1 },
   btn: {
-    height: 36, paddingHorizontal: 14, borderRadius: 10, alignItems: "center", justifyContent: "center", backgroundColor: BUTTON_BG,
-    // Soft green glow (subtle, not a bright halo).
-    shadowColor: "#1F7A4D", shadowOpacity: 0.22, shadowRadius: 6, shadowOffset: { width: 0, height: 2 }, elevation: 3,
+    height: pgTheme.button.height.sm, paddingHorizontal: pgTheme.button.paddingX.sm, borderRadius: pgTheme.button.radius, alignItems: "center", justifyContent: "center", backgroundColor: BUTTON_BG, // flat button
   },
   btnStart: { alignSelf: "flex-start", marginTop: 8 },
-  btnText: { fontSize: 13, fontWeight: "600", color: BUTTON_TEXT },
+  btnText: { fontSize: pgTheme.button.fontSize.sm, fontWeight: pgTheme.button.fontWeight, color: BUTTON_TEXT },
   // Fallback
   fallback: { ...StyleSheet.absoluteFillObject, alignItems: "center", justifyContent: "center", gap: 4 },
-  fallbackKicker: { fontSize: 10, fontWeight: "600", letterSpacing: 1.6, color: GOLD_ACCENT },
+  fallbackKicker: { fontSize: pgTheme.font.micro, fontWeight: pgTheme.weight.semibold, letterSpacing: 1.6, color: GOLD_ACCENT },
   fallbackText: { fontSize: 18, fontWeight: "700", color: TITLE },
 });

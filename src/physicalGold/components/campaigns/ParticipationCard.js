@@ -165,11 +165,11 @@ Minimum qualifying purchase: ${total}g` : ""}
 
 const styles = StyleSheet.create({
   // "Your entry": soft green card (same green as the Lucky Draw section on Checkout).
-  card: { ...CARD, gap: 8, paddingHorizontal: 14, paddingVertical: 12, backgroundColor: pgColors.luckyGreenBg, borderWidth: 1, borderColor: pgColors.luckyGreenBorder },
+  card: { ...CARD, gap: 8, paddingHorizontal: 14, paddingVertical: 12, backgroundColor: pgColors.luckyGreenBg, borderWidth: StyleSheet.hairlineWidth, borderColor: pgColors.luckyGreenBorder },
   head: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 },
   // Same heading and status style as every other section on the page.
   titleBlock: TEXT.title,
-  title: { ...TEXT.title, fontSize: 15, flex: 1 },
+  title: { ...TEXT.title, fontSize: 16, flex: 1 },
   status: { flexDirection: "row", alignItems: "center", gap: 6, flexShrink: 0, maxWidth: 190, paddingHorizontal: 9, paddingVertical: 3, borderRadius: 999 },
   statusDot: { width: 7, height: 7, borderRadius: 4 },
   statusText: { fontSize: 12, fontWeight: "600" },
@@ -192,23 +192,23 @@ const styles = StyleSheet.create({
   fill: { borderRadius: 3, backgroundColor: UI.goldBright },
   facts: { fontSize: 12, color: UI.muted },
   // Cream "ticket": code on top, a perforation, then the draw time.
-  ticket: { borderRadius: 10, paddingHorizontal: 12, paddingVertical: 9, backgroundColor: UI.cream, borderWidth: 1, borderColor: UI.creamLine },
+  ticket: { borderRadius: 10, paddingHorizontal: 12, paddingVertical: 9, backgroundColor: UI.cream, borderWidth: StyleSheet.hairlineWidth, borderColor: UI.creamLine },
   ticketLabel: { fontSize: 11, fontWeight: "600", letterSpacing: 0.8, textTransform: "uppercase", color: UI.muted },
-  code: { marginTop: 2, fontSize: 15, fontWeight: "700", letterSpacing: 0.6, color: UI.maroon, fontVariant: ["tabular-nums"] },
+  code: { marginTop: 2, fontSize: 16, fontWeight: "700", letterSpacing: 0.6, color: UI.maroon, fontVariant: ["tabular-nums"] },
   codeEmpty: { fontSize: 14, fontWeight: "600", letterSpacing: 0, color: UI.muted },
   perforation: { marginVertical: 7, borderTopWidth: 1, borderStyle: "dashed", borderColor: UI.creamLine },
   drawRow: { flexDirection: "row", alignItems: "center", gap: 6 },
-  drawLabel: { fontSize: 12.5, color: UI.body },
+  drawLabel: { fontSize: 12, color: UI.body },
   drawTime: { flex: 1, minWidth: 0, textAlign: "right", fontSize: 13, fontWeight: "700", color: UI.green, fontVariant: ["tabular-nums"] },
   drawType: { marginTop: 2, fontSize: 12, color: UI.muted, textAlign: "right" },
-  meta: { fontSize: 11.5, color: UI.muted, marginTop: -2 },
+  meta: { fontSize: 12, color: UI.muted, marginTop: -2 },
   hint: { fontSize: 12, lineHeight: 17, color: UI.body, marginTop: -2 },
   note: { flexDirection: "row", alignItems: "flex-start", gap: 6 },
-  noteText: { flex: 1, fontSize: 12.5, lineHeight: 17, color: UI.body },
+  noteText: { flex: 1, fontSize: 12, lineHeight: 17, color: UI.body },
   link: { flexDirection: "row", alignItems: "center", gap: 2, alignSelf: "flex-end" },
   otherDraw: { flexDirection: "row", alignItems: "flex-start", gap: 6, padding: 9, borderRadius: 10, backgroundColor: UI.liveSoft },
-  otherDrawText: { flex: 1, fontSize: 12.5, lineHeight: 17, color: UI.live, fontWeight: "500" },
-  linkText: { fontSize: 12.5, fontWeight: "600", color: UI.brown },
+  otherDrawText: { flex: 1, fontSize: 12, lineHeight: 17, color: UI.live, fontWeight: "500" },
+  linkText: { fontSize: 12, fontWeight: "600", color: UI.brown },
 });
 
 export default memo(ParticipationCard);

@@ -399,12 +399,14 @@ const PgCartScreen = ({ navigation }) => {
               keyExtractor={keyExtractor}
               showsVerticalScrollIndicator={false}
               contentContainerStyle={styles.scroll}
-              ListHeaderComponent={<SectionHeader title="Your Items" count={cartItems.length} />}
-              ItemSeparatorComponent={() => <View style={styles.itemGap} />}
-              ListFooterComponent={
-                // Online payment is the default at checkout: its 2% fee and the wallet tip, as on the website.
-                <PaymentFeeNotice style={styles.feeNotice} onLoadWallet={() => navigation.navigate("PgWallet")} />
+              ListHeaderComponent={
+                <>
+                  {/* Online payment is the default at checkout: its 2% fee and the wallet tip, as on the website. */}
+                  <PaymentFeeNotice style={styles.feeNotice} onLoadWallet={() => navigation.navigate("PgWallet")} />
+                  <SectionHeader title="Your Items" count={cartItems.length} />
+                </>
               }
+              ItemSeparatorComponent={() => <View style={styles.itemGap} />}
               renderItem={({ item }) => (
                 <CartItemRow
                   item={item}
@@ -509,13 +511,13 @@ const PgCartScreen = ({ navigation }) => {
 // ─── Styles ───────────────────────────────────────────────────────────────────
 const styles = StyleSheet.create({
   // Light grey page with white cards — same look as My Orders / Checkout.
-  root: { flex: 1, backgroundColor: pgTheme.colors.page },
+  root: { flex: 1, backgroundColor: "transparent" }, // cream paper page (from PgLayout)
   itemList: { flex: 1 },
-  feeNotice: { marginTop: pgTheme.space.md },
+  feeNotice: { marginBottom: pgTheme.space.md },
   scroll: { paddingTop: pgTheme.space.lg, paddingBottom: pgTheme.space.xl, paddingHorizontal: pgTheme.layout.gutter },
 
   sectionHeader: { flexDirection: "row", alignItems: "center", gap: 8, paddingBottom: pgTheme.space.md },
-  sectionTitle: { fontSize: 18, fontWeight: "700", letterSpacing: -0.2, color: C.navy },
+  sectionTitle: { ...pgTheme.textStyles.section, letterSpacing: -0.2 },
   countPill: {
     backgroundColor: pgTheme.colors.pillBg,
     borderRadius: pgTheme.radius.pill,
@@ -524,22 +526,20 @@ const styles = StyleSheet.create({
     paddingHorizontal: 7,
     paddingVertical: 2,
   },
-  countPillText: { fontSize: 11, fontWeight: "700", color: pgTheme.colors.pillInk, fontVariant: ["tabular-nums"] },
+  countPillText: { fontSize: pgTheme.font.micro, fontWeight: pgTheme.weight.semibold, color: pgTheme.colors.pillInk, fontVariant: ["tabular-nums"] },
 
+  // Flat card on the white page: hairline outline, no shadow.
   surface: {
-    backgroundColor: pgTheme.colors.bg,
-    borderRadius: pgTheme.radius.lg,
-    shadowColor: pgTheme.colors.shadow,
-    shadowOpacity: 0.06,
-    shadowRadius: 6,
-    shadowOffset: { width: 0, height: 2 },
-    elevation: 1,
+    backgroundColor: pgTheme.colors.cardBg,
+    borderRadius: pgTheme.radius.card,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: pgTheme.colors.dividerLine,
   },
-  itemGap: { height: pgTheme.space.md },
+  itemGap: { height: pgTheme.spacing.betweenCards },
 
   // ── Item row: Image left + Details right ──
   itemCard: {
-    padding: pgTheme.space.md,
+    padding: pgTheme.spacing.cardPadding,
   },
   itemContent: {
     flexDirection: "row",
@@ -550,7 +550,7 @@ const styles = StyleSheet.create({
   busyOverlay: {
     ...StyleSheet.absoluteFillObject,
     backgroundColor: pgTheme.colors.translucentCard,
-    borderRadius: pgTheme.radius.lg,
+    borderRadius: pgTheme.radius.card,
     justifyContent: "center",
     alignItems: "center",
     zIndex: 10,
@@ -559,10 +559,10 @@ const styles = StyleSheet.create({
   imageBox: {
     width: 76,
     aspectRatio: 1,
-    borderRadius: pgTheme.radius.md,
+    borderRadius: pgTheme.radius.sm,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: pgTheme.colors.divider,
-    backgroundColor: pgTheme.colors.bg,
+    borderColor: pgTheme.colors.dividerLine,
+    backgroundColor: pgTheme.colors.cardBg,
     justifyContent: "center",
     alignItems: "center",
     overflow: "hidden",
@@ -593,8 +593,8 @@ const styles = StyleSheet.create({
   // Details — right side, fills remaining width
   detailsCol: { flex: 1, minWidth: 0, gap: pgTheme.space.xs },
 
-  itemName: { fontSize: pgTheme.type.body.fontSize, lineHeight: 19, fontWeight: "700", color: C.navy },
-  itemSubtitle: { fontSize: pgTheme.type.caption.fontSize, color: C.navyLight },
+  itemName: { ...pgTheme.textStyles.headline, lineHeight: 19 },
+  itemSubtitle: pgTheme.textStyles.caption,
 
   // Qty stepper + line total — plain row, no boxed background
   qtyTotalRow: {
@@ -607,11 +607,11 @@ const styles = StyleSheet.create({
   },
 
   lineTotal: { flexBasis: 72, flexGrow: 1, maxWidth: "100%", alignItems: "flex-end" },
-  lineTotalValue: { fontSize: pgTheme.type.title.fontSize, fontWeight: "700", fontVariant: ["tabular-nums"], color: pgTheme.colors.checkoutCta, textAlign: "right" },
+  lineTotalValue: { fontSize: pgTheme.font.title, fontWeight: pgTheme.weight.bold, fontVariant: ["tabular-nums"], color: pgTheme.colors.actionPrimary, textAlign: "right" },
   offerRow: { flexDirection: "row", flexWrap: "wrap", justifyContent: "flex-end", alignItems: "center", gap: 5, marginTop: 2 },
   offerStrike: {
-    fontSize: pgTheme.type.caption.fontSize,
-    color: C.navyLight, // grey strike-through MRP (red was harsh)
+    fontSize: pgTheme.font.caption,
+    color: pgTheme.colors.textCaption, // grey strike-through MRP (red was harsh)
     textDecorationLine: "line-through",
     fontWeight: "500",
   },
@@ -627,21 +627,17 @@ const styles = StyleSheet.create({
     flexDirection: "row", alignItems: "center", justifyContent: "center",
     gap: 5, marginTop: 14, marginBottom: 6,
   },
-  secureNoteText: { fontSize: pgTheme.type.small.fontSize, fontWeight: "500", color: C.navyLight },
+  secureNoteText: { fontSize: pgTheme.font.caption, fontWeight: pgTheme.weight.medium, color: pgTheme.colors.textCaption },
 
   // ── Footer ──
   footer: {
     backgroundColor: pgTheme.colors.footerBg,
+    // Flat bottom bar: hairline outline, no shadow.
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: pgTheme.colors.border,
-    borderTopLeftRadius: pgTheme.radius.lg,
-    borderTopRightRadius: pgTheme.radius.lg,
+    borderColor: pgTheme.colors.dividerLine,
+    borderTopLeftRadius: pgTheme.radius.sheet,
+    borderTopRightRadius: pgTheme.radius.sheet,
     paddingVertical: pgTheme.space.sm,
-    shadowColor: pgTheme.colors.shadow,
-    shadowOpacity: 0.08,
-    shadowRadius: 5,
-    shadowOffset: { width: 0, height: -2 },
-    elevation: 3,
   },
   footerSummary: {
     flexDirection: "row",
@@ -650,47 +646,42 @@ const styles = StyleSheet.create({
     gap: pgTheme.space.sm,
   },
   footerDetails: { flex: 1, minHeight: pgTheme.layout.touchTarget, justifyContent: "center", gap: 2 },
-  footerLabel: { fontSize: pgTheme.type.body.fontSize, fontWeight: "600", color: C.navyLight },
+  footerLabel: { fontSize: pgTheme.font.body, fontWeight: pgTheme.weight.semibold, color: pgTheme.colors.textBody },
   footerDetailsLink: { flexDirection: "row", alignItems: "center", gap: 2 },
-  footerDetailsText: { flexShrink: 1, fontSize: pgTheme.type.caption.fontSize, fontWeight: "600", color: C.gold },
+  footerDetailsText: { flexShrink: 1, fontSize: pgTheme.font.caption, fontWeight: pgTheme.weight.semibold, color: pgTheme.colors.accentGoldInk },
   footerAmount: {
     maxWidth: "55%",
     flexShrink: 1,
     textAlign: "right",
-    fontSize: pgTheme.type.display.fontSize,
-    fontWeight: "700",
+    fontSize: pgTheme.font.display,
+    fontWeight: pgTheme.weight.bold,
     fontVariant: ["tabular-nums"],
-    color: C.navy,
+    color: pgTheme.colors.textTitle,
   },
   footerActions: { flexDirection: "row", gap: pgTheme.space.sm, paddingHorizontal: pgTheme.layout.gutter, marginTop: pgTheme.space.xs },
+  // Add More = secondary (flat champagne); Checkout = primary (maroon). Both 46dp, flat.
   addMoreBtn: {
     flex: 1,
-    minHeight: pgTheme.layout.touchTarget,
-    borderRadius: pgTheme.radius.md,
-    borderWidth: 1,
-    borderColor: pgTheme.colors.goldAccent,
+    height: pgTheme.button.height.lg,
+    borderRadius: pgTheme.button.radius,
+    backgroundColor: pgTheme.colors.actionSecondaryBg,
     justifyContent: "center",
     alignItems: "center",
-    padding: pgTheme.space.xs,
+    paddingHorizontal: pgTheme.space.xs,
   },
-  addMoreText: { fontSize: 14, fontWeight: "700", color: pgTheme.colors.goldInk, textAlign: "center" },
+  addMoreText: { fontSize: pgTheme.button.fontSize.lg, fontWeight: pgTheme.button.fontWeight, color: pgTheme.colors.onActionSecondary, textAlign: "center" },
   checkoutBtn: {
-    minHeight: pgTheme.layout.buttonHeight,
+    height: pgTheme.button.height.lg,
     flex: 1.4,
     flexDirection: "row",
-    gap: pgTheme.space.xs,
-    backgroundColor: pgTheme.colors.checkoutCta,
-    borderRadius: 10,
+    gap: pgTheme.button.gap,
+    backgroundColor: pgTheme.colors.actionPrimary,
+    borderRadius: pgTheme.button.radius,
     justifyContent: "center",
     alignItems: "center",
-    padding: pgTheme.space.xs,
-    shadowColor: pgTheme.colors.shadow,
-    shadowOpacity: 0.08,
-    shadowRadius: 3,
-    shadowOffset: { width: 0, height: 2 },
-    elevation: 2,
+    paddingHorizontal: pgTheme.space.xs,
   },
-  checkoutBtnText: { flexShrink: 1, fontSize: 14, fontWeight: "600", color: pgTheme.colors.onCheckoutCta, textAlign: "center" },
+  checkoutBtnText: { flexShrink: 1, fontSize: pgTheme.button.fontSize.lg, fontWeight: pgTheme.button.fontWeight, color: pgTheme.colors.onActionPrimary, textAlign: "center" },
 
   // ── Empty state ──
   emptyState: { flex: 1 },

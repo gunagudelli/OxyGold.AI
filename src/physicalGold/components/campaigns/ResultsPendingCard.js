@@ -117,7 +117,7 @@ const styles = StyleSheet.create({
   title: { fontSize: 24, fontWeight: "700", color: CHAMPAGNE, marginTop: 2 },
   sub: { fontSize: 14, lineHeight: 20, color: "rgba(255, 255, 255, 0.78)", textAlign: "center" },
   countRow: { flexDirection: "row", alignItems: "center", gap: 6, marginTop: 4 },
-  count: { fontSize: 15, fontWeight: "700", color: GOLD, fontVariant: ["tabular-nums"] },
+  count: { fontSize: 16, fontWeight: "700", color: GOLD, fontVariant: ["tabular-nums"] },
   footRow: { flexDirection: "row", alignItems: "center", gap: 6, marginTop: 2 },
   foot: { fontSize: 13, color: "rgba(255, 255, 255, 0.62)" },
   refresh: { flexDirection: "row", alignItems: "center", gap: 4 },

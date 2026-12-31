@@ -55,7 +55,7 @@ const styles = StyleSheet.create({
     width: 30,
     height: 30,
     borderRadius: 15,
-    borderWidth: 1,
+    borderWidth: StyleSheet.hairlineWidth,
     borderColor: UI.line,
     alignItems: "center",
     justifyContent: "center",

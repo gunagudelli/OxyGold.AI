@@ -54,6 +54,7 @@ import {
 import { ProgressFill } from "../components/campaigns/motion";
 import { resolveImageUrl } from "../utils/resolveImageUrl";
 import CouponsSheet from "../components/CouponsSheet";
+import CouponAppliedToast from "../components/CouponAppliedToast";
 import BillDetailsCard from "../components/BillDetailsCard";
 import PaymentFeeNotice from "../components/PaymentFeeNotice";
 import { PICKUP_CENTRE } from "../utils/pickupCentre";
@@ -107,7 +108,7 @@ const C = {
   warnBorder: pgTheme.colors.warning,
 };
 
-const PAGE_BG = pgTheme.colors.page; // warm cream page; white only for the address card and coupon row
+const PAGE_BG = "transparent"; // cream paper page (from PgLayout); cards stay white with a hairline outline
 // Thin grey band between flat sections (instead of boxed cards).
 const SECTION_GAP = pgTheme.colors.bgSubtle;
 const SAVE = pgTheme.colors.offer;
@@ -214,6 +215,25 @@ const PgCheckoutScreen = ({ navigation, route }) => {
     showCouponsSheet, setShowCouponsSheet, couponInput, setCouponInput, couponDiscount, bestCouponSaving,
     loadCoupons, handleApplyCoupon, handleRemoveCoupon,
   } = useCheckoutCoupons({ userId, cartTotal, cartSubtotal });
+
+  // "Coupon applied" confirmation: only after the customer taps Apply (not on
+  // the silent re-check when the cart changes). Display only.
+  const couponTapRef = useRef(null); // code the customer just tapped Apply on
+  const [couponToast, setCouponToast] = useState(null);
+  const applyCouponWithToast = useCallback((code) => {
+    couponTapRef.current = String(code || "").trim().toUpperCase() || null;
+    return handleApplyCoupon(code);
+  }, [handleApplyCoupon]);
+  useEffect(() => {
+    if (!couponTapRef.current || applyingCouponCode) return undefined;
+    const tapped = couponTapRef.current;
+    couponTapRef.current = null;
+    // Failed apply: the coupon shown (if any) is not the one just tapped — no popup.
+    if (!appliedCoupon?.couponCode || String(appliedCoupon.couponCode).toUpperCase() !== tapped) return undefined;
+    // Let the coupon sheet finish closing before the confirmation appears.
+    const t = setTimeout(() => setCouponToast(appliedCoupon.couponCode), 300);
+    return () => clearTimeout(t);
+  }, [applyingCouponCode, appliedCoupon]);
 
   // ── Lucky draw checkout (website CartSlider campaign banner) ──
   const campaignId = routeCampaignId ? Number(routeCampaignId) : null;
@@ -1327,8 +1347,14 @@ const PgCheckoutScreen = ({ navigation, route }) => {
         appliedCode={appliedCoupon?.couponCode}
         applyingCode={applyingCouponCode}
         error={couponError}
-        onApply={handleApplyCoupon}
+        onApply={applyCouponWithToast}
         onRemove={handleRemoveCoupon}
+      />
+      <CouponAppliedToast
+        visible={Boolean(couponToast)}
+        code={couponToast}
+        saved={couponDiscount}
+        onHide={() => setCouponToast(null)}
       />
     </PgLayout>
   );
@@ -1339,9 +1365,8 @@ const styles = StyleSheet.create({
   // Fee tip inside the white Payment method card: soft green tint, no second shadow.
   feeNotice: {
     marginTop: pgTheme.space.md,
-    backgroundColor: pgTheme.colors.successTint,
-    borderWidth: 1,
-    borderColor: pgTheme.colors.successBorder,
+    backgroundColor: pgTheme.colors.positiveTint,
+    borderWidth: 0, // flat tint, no outline
     shadowOpacity: 0,
     elevation: 0,
   },
@@ -1350,18 +1375,16 @@ const styles = StyleSheet.create({
   campaignCard: {
     marginHorizontal: pgTheme.layout.gutter,
     marginBottom: pgTheme.space.md,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
+    paddingHorizontal: pgTheme.spacing.cardPadding,
+    paddingVertical: pgTheme.spacing.cardPadding,
     gap: 6,
-    backgroundColor: pgTheme.colors.luckyGreenBg,
-    borderWidth: 1,
-    borderColor: pgTheme.colors.luckyGreenBorder,
-    borderRadius: pgTheme.radius.lg,
+    backgroundColor: pgTheme.colors.luckyGreenBg, // flat green panel, no outline
+    borderRadius: pgTheme.radius.card,
   },
   campaignHead: { flexDirection: "row", alignItems: "center", gap: 6 },
-  campaignEyebrow: { fontWeight: "700", color: C.navy },
-  campaignName: { flex: 1, fontSize: 14, fontWeight: "500", color: C.navy },
-  campaignText: { fontSize: 12, lineHeight: 17, color: C.navyMid },
+  campaignEyebrow: { fontWeight: pgTheme.weight.semibold, color: pgTheme.colors.textTitle },
+  campaignName: { flex: 1, fontSize: pgTheme.font.body, fontWeight: pgTheme.weight.medium, color: pgTheme.colors.textTitle },
+  campaignText: { fontSize: pgTheme.font.caption, lineHeight: 17, color: pgTheme.colors.textBody },
   campaignProgressRow: { flexDirection: "row", justifyContent: "space-between", gap: 8 },
   campaignProgressLabel: { flex: 1, fontSize: 11, fontWeight: "600", color: pgTheme.colors.goldInk },
   campaignProgressValue: { fontSize: 11, fontWeight: "600", color: C.navyMid },
@@ -1374,7 +1397,7 @@ const styles = StyleSheet.create({
   sectionHeader: {
     marginBottom: pgTheme.space.sm,
   },
-  sectionTitle: { ...pgTheme.type.cardTitle },
+  sectionTitle: pgTheme.textStyles.title,
 
   // ── Sections: flat on the cream page; one white card (address) ──
   section: {
@@ -1384,12 +1407,11 @@ const styles = StyleSheet.create({
   card: {
     marginHorizontal: pgTheme.layout.gutter,
     marginBottom: pgTheme.space.md,
-    paddingHorizontal: 14,
-    paddingTop: 12,
-    paddingBottom: 12,
-    backgroundColor: pgTheme.colors.bg,
-    borderRadius: pgTheme.radius.lg,
-    ...pgTheme.shadow.card,
+    padding: pgTheme.spacing.cardPadding,
+    backgroundColor: pgTheme.colors.cardBg,
+    borderRadius: pgTheme.radius.card,
+    borderWidth: StyleSheet.hairlineWidth, // flat: hairline, no shadow
+    borderColor: pgTheme.colors.dividerLine,
   },
   cardHeaderRow: {
     flexDirection: "row",
@@ -1399,9 +1421,9 @@ const styles = StyleSheet.create({
   },
   manageButton: { flexDirection: "row", alignItems: "center", gap: pgTheme.space.xs, paddingVertical: pgTheme.space.sm },
   manageText: {
-    fontSize: pgTheme.type.small.fontSize,
-    fontWeight: "600",
-    color: C.navyMid,
+    fontSize: pgTheme.font.label,
+    fontWeight: pgTheme.weight.semibold,
+    color: pgTheme.colors.accentGoldInk,
   },
 
   // ── Warning box ──
@@ -1412,10 +1434,8 @@ const styles = StyleSheet.create({
     backgroundColor: C.warnBg,
     marginHorizontal: pgTheme.layout.gutter,
     marginBottom: pgTheme.space.md,
-    padding: 14,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: C.warnBorder,
+    padding: pgTheme.spacing.cardPadding,
+    borderRadius: pgTheme.radius.card,
   },
   warningText: {
     flex: 1,
@@ -1432,16 +1452,18 @@ const styles = StyleSheet.create({
     width: 72,
     aspectRatio: 1,
     flexShrink: 0,
-    borderRadius: pgTheme.radius.md,
-    backgroundColor: pgTheme.colors.bg,
+    borderRadius: pgTheme.radius.sm,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: pgTheme.colors.dividerLine,
+    backgroundColor: pgTheme.colors.cardBg,
     overflow: "hidden",
     justifyContent: "center",
     alignItems: "center",
   },
   checkoutProductImage: { position: "absolute", top: 4, right: 4, bottom: 4, left: 4 },
   checkoutProductInfo: { flex: 1, minWidth: 0, gap: pgTheme.space.xs },
-  checkoutProductName: { fontSize: pgTheme.type.body.fontSize, lineHeight: 19, fontWeight: "600", color: C.navy },
-  checkoutProductDetails: { fontSize: pgTheme.type.caption.fontSize, color: C.navyLight },
+  checkoutProductName: { ...pgTheme.textStyles.headline, lineHeight: 19 },
+  checkoutProductDetails: pgTheme.textStyles.caption,
   // Stepper on the left, price on the right, centred on one line.
   checkoutQtyPriceRow: {
     flexDirection: "row",
@@ -1453,37 +1475,32 @@ const styles = StyleSheet.create({
   checkoutPriceCol: { flexShrink: 1, alignItems: "flex-end" },
   checkoutOfferRow: { flexDirection: "row", flexWrap: "wrap", justifyContent: "flex-end", alignItems: "center", gap: 5, marginTop: 2 },
   checkoutOfferStrike: { fontSize: pgTheme.type.caption.fontSize, fontWeight: "500", color: pgTheme.colors.textMuted, textDecorationLine: "line-through" },
-  checkoutProductPrice: { textAlign: "right", fontSize: pgTheme.type.title.fontSize, fontWeight: "700", fontVariant: ["tabular-nums"], color: pgTheme.colors.checkoutCta },
+  checkoutProductPrice: { textAlign: "right", fontSize: pgTheme.font.title, fontWeight: pgTheme.weight.bold, fontVariant: ["tabular-nums"], color: pgTheme.colors.actionPrimary },
 
   emptyAddressBox: {
     flexDirection: "row",
     alignItems: "center",
     gap: pgTheme.space.md,
-    padding: 18,
-    borderRadius: pgTheme.radius.md,
-    borderWidth: 1.5,
-    borderStyle: "dashed",
-    borderColor: C.goldDimBorder,
-    backgroundColor: C.goldDim,
+    padding: pgTheme.spacing.cardPadding,
+    borderRadius: pgTheme.radius.card,
+    backgroundColor: pgTheme.colors.accentTint, // flat champagne, no dashed outline
   },
   emptyAddressIcon: {
     width: 36,
     height: 36,
-    borderRadius: 10,
-    backgroundColor: C.goldLight,
+    borderRadius: pgTheme.radius.round,
+    backgroundColor: pgTheme.colors.cardBg,
     justifyContent: "center",
     alignItems: "center",
   },
-  emptyAddressText: { fontSize: pgTheme.type.body.fontSize, color: C.navyMid, fontWeight: "500" },
+  emptyAddressText: { fontSize: pgTheme.font.body, color: pgTheme.colors.textTitle, fontWeight: pgTheme.weight.medium },
 
   // One segmented control: Home Delivery | Self-Pickup
   receiveRow: {
     flexDirection: "row",
     padding: 3,
-    borderRadius: pgTheme.radius.md,
-    borderWidth: 1,
-    borderColor: pgTheme.colors.border,
-    backgroundColor: pgTheme.colors.bg,
+    borderRadius: pgTheme.radius.button,
+    backgroundColor: pgTheme.colors.bgSubtle, // flat track, no outline
   },
   receiveBtn: {
     flex: 1,
@@ -1494,23 +1511,21 @@ const styles = StyleSheet.create({
     minHeight: 40,
     borderRadius: pgTheme.radius.sm,
   },
-  receiveBtnOn: { backgroundColor: pgTheme.colors.primaryTint },
-  receiveText: { fontSize: 14, fontWeight: "500", color: pgTheme.colors.textSecondary },
-  receiveTextOn: { color: pgTheme.colors.goldInk, fontWeight: "600" },
+  receiveBtnOn: { backgroundColor: pgTheme.colors.accentTint },
+  receiveText: { fontSize: pgTheme.font.body, fontWeight: pgTheme.weight.medium, color: pgTheme.colors.textBody },
+  receiveTextOn: { color: pgTheme.colors.accentGoldInk, fontWeight: pgTheme.weight.semibold },
   pickupBox: {
     flexDirection: "row",
     gap: 10,
     marginTop: 4,
-    padding: 14,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: pgTheme.colors.ivoryBorder,
-    backgroundColor: pgTheme.colors.ivory,
+    padding: pgTheme.spacing.cardPadding,
+    borderRadius: pgTheme.radius.card,
+    backgroundColor: pgTheme.colors.ivory, // flat, no outline
   },
   pickupIcon: { marginTop: 1 },
   pickupCopy: { flex: 1, minWidth: 0 },
-  pickupName: { fontSize: 14, fontWeight: "600", color: pgTheme.colors.text },
-  pickupAddress: { marginTop: 3, fontSize: 13, lineHeight: 18, color: pgTheme.colors.textSecondary },
+  pickupName: pgTheme.textStyles.headline,
+  pickupAddress: { ...pgTheme.textStyles.body, marginTop: 3, lineHeight: 19 },
   pickupTiming: {
     flexDirection: "row",
     alignItems: "center",
@@ -1522,8 +1537,8 @@ const styles = StyleSheet.create({
     borderRadius: 999,
     backgroundColor: "rgba(139,105,20,0.10)",
   },
-  pickupTimingText: { flexShrink: 1, fontSize: 11, fontWeight: "600", color: pgTheme.colors.goldInk },
-  pickupNote: { marginTop: 10, fontSize: 12, lineHeight: 16, color: pgTheme.colors.textMuted },
+  pickupTimingText: { flexShrink: 1, fontSize: pgTheme.font.micro, fontWeight: pgTheme.weight.semibold, color: pgTheme.colors.accentGoldInk },
+  pickupNote: { ...pgTheme.textStyles.caption, marginTop: 10, lineHeight: 16 },
   // Delivery time + partner: one compact ivory line under the address
   deliveryStrip: {
     flexDirection: "row",
@@ -1532,16 +1547,16 @@ const styles = StyleSheet.create({
     marginTop: 8,
     paddingHorizontal: 10,
     paddingVertical: 7,
-    borderRadius: pgTheme.radius.md,
+    borderRadius: pgTheme.radius.button,
     backgroundColor: pgTheme.colors.bgSubtle,
   },
   infoCopy: { flex: 1, minWidth: 0, gap: 1 },
-  deliveryStripStrong: { fontSize: 13, fontWeight: "600", color: pgTheme.colors.checkoutCta },
-  deliveryStripText: { fontSize: 12, lineHeight: 16, color: pgTheme.colors.textMuted },
-  deliveryStripPartnerName: { fontWeight: "700", color: pgTheme.colors.checkoutCta },
-  deliveryStripEta: { fontSize: 11.5, fontWeight: "600", color: pgTheme.colors.success },
+  deliveryStripStrong: { fontSize: pgTheme.font.label, fontWeight: pgTheme.weight.semibold, color: pgTheme.colors.actionPrimary },
+  deliveryStripText: { ...pgTheme.textStyles.caption, lineHeight: 16 },
+  deliveryStripPartnerName: { fontWeight: pgTheme.weight.semibold, color: pgTheme.colors.actionPrimary },
+  deliveryStripEta: { fontSize: pgTheme.font.caption, fontWeight: pgTheme.weight.semibold, color: pgTheme.colors.positive },
   locMissing: { flexDirection: "row", alignItems: "center", gap: 4, marginTop: 4, alignSelf: "flex-start" },
-  locMissingText: { fontSize: 12, color: pgTheme.colors.warning },
+  locMissingText: { fontSize: pgTheme.font.caption, color: pgTheme.colors.caution },
   locMissingLink: { fontWeight: "600", color: pgTheme.colors.goldInk, textDecorationLine: "underline" },
 
   // ── Coupon: one light row (codes + offers in the sheet) ──
@@ -1549,7 +1564,7 @@ const styles = StyleSheet.create({
   couponInCard: {
     marginTop: 6,
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: pgTheme.colors.divider,
+    borderTopColor: pgTheme.colors.dividerLine,
   },
   couponRow: {
     flexDirection: "row",
@@ -1561,20 +1576,20 @@ const styles = StyleSheet.create({
   },
   couponCopy: { flex: 1, minWidth: 0 },
   couponIcon: { width: 54, height: 41 },
-  couponTitle: { fontSize: 14, fontWeight: "600", color: C.navy },
+  couponTitle: pgTheme.textStyles.headline,
   // Compact delivery address
-  addrRow: { flexDirection: "row", alignItems: "flex-start", gap: 10, paddingVertical: 4, paddingHorizontal: 2, borderRadius: pgTheme.radius.md },
-  addrRowSelected: { backgroundColor: pgTheme.colors.primaryTint },
+  addrRow: { flexDirection: "row", alignItems: "flex-start", gap: 10, paddingVertical: 4, paddingHorizontal: 2, borderRadius: pgTheme.radius.button },
+  addrRowSelected: { backgroundColor: pgTheme.colors.accentTint },
   addressIcon: { width: 28, height: 28, borderRadius: 14, backgroundColor: pgTheme.colors.bgSubtle, alignItems: "center", justifyContent: "center" },
-  addrType: { fontSize: pgTheme.type.body.fontSize, fontWeight: "600", color: pgTheme.colors.text },
-  addrLine: { fontSize: 12.5, color: pgTheme.colors.textMuted, lineHeight: 17, marginTop: 1 },
+  addrType: pgTheme.textStyles.headline,
+  addrLine: { ...pgTheme.textStyles.caption, lineHeight: 17, marginTop: 1 },
   changeAddrBtn: { flexDirection: "row", alignItems: "center", alignSelf: "flex-start", gap: pgTheme.space.xs, minHeight: 40, paddingHorizontal: pgTheme.space.sm },
-  changeAddrText: { fontSize: pgTheme.type.small.fontSize, fontWeight: "600", color: C.gold },
-  couponHint: { fontSize: pgTheme.type.small.fontSize, color: C.navyLight, marginTop: 2 },
-  couponAppliedCode: { fontSize: pgTheme.type.label.fontSize, fontWeight: "600", color: C.navy },
-  couponAppliedSave: { fontSize: pgTheme.type.small.fontSize, color: SAVE, fontWeight: "500", marginTop: 2 },
-  couponRemove: { fontSize: pgTheme.type.body.fontSize, fontWeight: "600", color: pgTheme.colors.danger },
-  couponErrorText: { fontSize: pgTheme.type.small.fontSize, color: C.red, fontWeight: "500", marginTop: pgTheme.space.sm },
+  changeAddrText: { fontSize: pgTheme.font.label, fontWeight: pgTheme.weight.semibold, color: pgTheme.colors.accentGoldInk },
+  couponHint: { ...pgTheme.textStyles.caption, marginTop: 2 },
+  couponAppliedCode: pgTheme.textStyles.headline,
+  couponAppliedSave: { fontSize: pgTheme.font.caption, color: SAVE, fontWeight: pgTheme.weight.medium, marginTop: 2 },
+  couponRemove: { fontSize: pgTheme.font.label, fontWeight: pgTheme.weight.semibold, color: pgTheme.colors.negative },
+  couponErrorText: { fontSize: pgTheme.font.caption, color: pgTheme.colors.negative, fontWeight: pgTheme.weight.medium, marginTop: pgTheme.space.sm },
 
 
 

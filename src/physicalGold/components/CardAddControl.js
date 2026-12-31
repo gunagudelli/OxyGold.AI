@@ -1,7 +1,7 @@
 import React, { memo } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
-import { colors } from "../theme";
+import { colors, button as BTN, font, weight } from "../theme";
 
 // Full-width control under a product card's details:
 //   ADD TO CART  →  − qty +  once the item is in the cart;  SOLD OUT when unavailable.
@@ -119,33 +119,24 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   // Home cards: slightly shorter buttons (38dp; hitSlop keeps the target 46dp).
+  // Home cards: design-standard small buttons (34dp, radius 10, flat).
   homeButton: {
-    height: 38,
-    borderRadius: 10,
+    height: BTN.height.sm,
+    borderRadius: BTN.radius,
     borderWidth: 1,
     paddingHorizontal: 2,
-    shadowColor: colors.shadow,
-    shadowOpacity: 0.07,
-    shadowRadius: 2,
-    shadowOffset: { width: 0, height: 1 },
-    elevation: 1,
   },
-  homeRaisedButton: {
-    shadowOpacity: 0.08,
-    shadowRadius: 3,
-    shadowOffset: { width: 0, height: 2 },
-    elevation: 2,
-  },
+  homeRaisedButton: {},
   homeAddRow: { maxWidth: "100%", gap: 3 },
-  homeButtonText: { flexShrink: 1, fontSize: 12, letterSpacing: 0.2 },
+  homeButtonText: { flexShrink: 1, fontSize: BTN.fontSize.sm, fontWeight: BTN.fontWeight, letterSpacing: 0 },
   // Both outlined on white: ADD = gold, BUY NOW = maroon.
   add: { backgroundColor: colors.bg, borderWidth: 1, borderColor: colors.addToCart },
   buy: { backgroundColor: colors.bg, borderWidth: 1, borderColor: BUY_INK },
   // Buy now: maroon (same as Checkout / Place Order).
-  lightPrimary: { backgroundColor: colors.checkoutCta, borderWidth: 1, borderColor: colors.checkoutCta, shadowOpacity: 0, elevation: 0 },
-  lightSecondary: { borderWidth: 1, borderColor: colors.goldAccent, shadowOpacity: 0, elevation: 0 },
+  lightPrimary: { backgroundColor: colors.actionPrimary, borderWidth: 1, borderColor: colors.actionPrimary, shadowOpacity: 0, elevation: 0 },
+  lightSecondary: { borderWidth: 1, borderColor: colors.actionOutline, shadowOpacity: 0, elevation: 0 },
   lightInk: { color: colors.goldInk, letterSpacing: 0 },
-  lightBuyText: { color: colors.buyNowInk, letterSpacing: 0, fontWeight: "700" },
+  lightBuyText: { color: colors.onActionPrimary, letterSpacing: 0, fontWeight: weight.semibold },
   addRow: { flexDirection: "row", alignItems: "center", gap: 5 },
   addText: { fontSize: 12, fontWeight: "600", letterSpacing: 0.6, color: colors.addToCart },
   buyText: { fontSize: 12, fontWeight: "600", letterSpacing: 0.6, color: BUY_INK },
@@ -160,13 +151,13 @@ const styles = StyleSheet.create({
   },
   stepBtn: { width: 44, height: H, alignItems: "center", justifyContent: "center" },
   stepBtnCompact: { width: 30 },
-  homeStepBtn: { flex: 1, width: "auto", height: 36 },
+  homeStepBtn: { flex: 1, width: "auto", height: BTN.height.sm - 2 },
   qtyBox: { flex: 1, alignItems: "center" },
   homeQtyBox: { minWidth: 15 },
   qty: { fontSize: 14, fontWeight: "600", color: colors.addToCart },
   soldOut: { backgroundColor: colors.bgSubtle, borderWidth: 1, borderColor: colors.border },
   soldOutText: { fontSize: 12, fontWeight: "600", letterSpacing: 0.8, color: colors.cardMuted },
-  lightSoldOut: { fontSize: 13, letterSpacing: 0 },
+  lightSoldOut: { fontSize: font.label, letterSpacing: 0 },
 });
 
 export default memo(CardAddControl);

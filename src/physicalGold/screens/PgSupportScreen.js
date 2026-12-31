@@ -368,7 +368,7 @@ const PgSupportScreen = ({ navigation }) => {
 };
 
 const styles = StyleSheet.create({
-  page: { backgroundColor: pgTheme.colors.page },
+  page: { backgroundColor: "transparent" },
   scroll: { padding: pgTheme.space.lg, paddingBottom: pgTheme.space.xxl, gap: pgTheme.space.md },
   hero: { ...premiumSurface, padding: pgTheme.space.lg, gap: pgTheme.space.lg },
   heroTop: { flexDirection: "row", alignItems: "center", gap: pgTheme.space.md },

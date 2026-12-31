@@ -1,6 +1,6 @@
 // Shared, display-only helpers for the Campaigns & Lucky Draw screen.
 // Nothing here talks to the API or changes data — formatting and styling only.
-import { colors as themeColors, radius as themeRadius, shadow as themeShadow } from "../../theme";
+import { colors as themeColors, radius as themeRadius, shadow as themeShadow, font as themeFont, weight as themeWeight } from "../../theme";
 import { resolveImageUrl } from "../../utils/resolveImageUrl";
 
 // Lucky-draw palette: the app's brown only for the header/tab bar and solid
@@ -15,7 +15,7 @@ export const BRAND = {
 // Each stage/status has its own colour so they are easy to tell apart:
 // live = green, upcoming = blue, awaiting = amber, won = gold, ended = grey, danger = red.
 export const UI = {
-  page: themeColors.page, // warm cream page behind white cards
+  page: themeColors.cardBg, // white page (design standards); cards carry a hairline outline
   card: themeColors.cardInfoBg,
   cream: themeColors.ivory,
   creamLine: themeColors.ivoryBorder,
@@ -29,7 +29,7 @@ export const UI = {
   goldSoft: themeColors.champagne,
   brown: themeColors.primary,
   buy: themeColors.buyNow, // same as the product page Buy Now button (Buy & Enter)
-  green: "#17653D", // Lucky Draw primary action (deep emerald)
+  green: themeColors.actionGreen, // Lucky Draw join / enter actions (owner's choice), same as Join now
   maroon: themeColors.checkoutCta, // entry codes (the app's one maroon)
   live: "#17653D",
   liveSoft: "#E8F6EC",
@@ -49,14 +49,15 @@ export const TEXT = {
   eyebrow: { fontSize: 11, fontWeight: "600", letterSpacing: 0.8, color: themeColors.goldInk, textTransform: "uppercase" },
   title: { fontSize: 16, fontWeight: "600", color: themeColors.text },
   heroTitle: { fontSize: 18, fontWeight: "700", lineHeight: 24, color: themeColors.text },
-  number: { fontSize: 20, fontWeight: "600", color: themeColors.text },
+  number: { fontSize: themeFont.section, fontWeight: themeWeight.bold, color: themeColors.textTitle },
 };
 
-// One card surface for every section: hairline border + a very soft shadow.
+// One card surface for every section: flat white with a hairline outline (no shadow).
 export const CARD = {
-  borderRadius: themeRadius.lg,
-  backgroundColor: themeColors.bg,
-  ...themeShadow.card,
+  borderRadius: themeRadius.card,
+  backgroundColor: themeColors.cardBg,
+  borderWidth: 0.5,
+  borderColor: themeColors.dividerLine,
 };
 
 export function formatShortDate(iso) {

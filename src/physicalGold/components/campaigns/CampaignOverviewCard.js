@@ -4,7 +4,7 @@ import { Ionicons } from "@expo/vector-icons";
 import ProductImage from "../ProductImage";
 import CampaignCountdown from "./CampaignCountdown";
 import { CARD, STAGE_PRESENTATION, TEXT, UI, toneColors } from "./campaignUi";
-import { FadeInView, PressableScale, PulseDot } from "./motion";
+import { PressableScale, PulseDot } from "./motion";
 
 const DEFAULT_BANNER_RATIO = 1.93; // used only until the real image size is known
 
@@ -20,11 +20,11 @@ function BannerPager({ banners, altText }) {
     setRatio(DEFAULT_BANNER_RATIO);
   }, [firstUrl]);
 
-  const onFirstSize = useCallback((w, h) => setRatio(w / h), []);
+  const onFirstSize = useCallback((w, h) => setRatio((p) => (Math.abs(p - w / h) > 0.01 ? w / h : p)), []);
   const height = width > 0 ? Math.round(width / ratio) : 0;
 
   return (
-    <View style={styles.bannerWrap} onLayout={(e) => setWidth(Math.round(e.nativeEvent.layout.width))}>
+    <View style={styles.bannerWrap} onLayout={(e) => { const w = Math.round(e.nativeEvent.layout.width); setWidth((p) => (Math.abs(p - w) > 1 ? w : p)); }}>
       {width > 0 && (
         <ScrollView
           horizontal
@@ -74,7 +74,7 @@ function CampaignOverviewCard({
   ].filter(Boolean);
 
   return (
-    <FadeInView replayKey={title} scaleFrom={0.97} distance={10} duration={480} style={styles.card}>
+    <View style={styles.card}>
       {banners.length > 0 && <BannerPager banners={banners} altText={title || "Campaign banner"} />}
 
       <View style={styles.body}>
@@ -85,10 +85,10 @@ function CampaignOverviewCard({
           <Text style={[styles.badgeText, { color: tc.fg }]}>{presentation.label}</Text>
         </View>
 
-        <FadeInView replayKey={title} delay={80} style={styles.titleWrap}>
+        <View style={styles.titleWrap}>
           <Text style={styles.title}>{title}</Text>
           <View style={styles.rule} />
-        </FadeInView>
+        </View>
 
         {counting ? (
           <CampaignCountdown
@@ -128,7 +128,7 @@ function CampaignOverviewCard({
           </PressableScale>
         ) : null}
       </View>
-    </FadeInView>
+    </View>
   );
 }
 
@@ -154,7 +154,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 5,
     borderRadius: 999,
-    borderWidth: 1,
+    borderWidth: StyleSheet.hairlineWidth,
     borderColor: UI.line,
   },
   metaText: { fontSize: 12, fontWeight: "600", color: UI.gold },

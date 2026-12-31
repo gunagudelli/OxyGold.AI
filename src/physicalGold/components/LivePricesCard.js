@@ -3,12 +3,12 @@ import React, { memo, useEffect, useRef, useState } from "react";
 import { AccessibilityInfo, Animated, Easing, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
-import Svg, { Path, Polyline } from "react-native-svg";
 
 // Premium light card: warm cream gradient, thin gold border.
 // Soft see-through card: the champagne background shows through (no box look).
-const CARD_GRADIENT = ["rgba(255,253,247,0.78)", "rgba(255,249,238,0.52)"];
-const CARD_EDGE = "rgba(255,255,255,0.75)"; // faint light edge instead of a gold border
+// Premium Home: clean white card, soft warm border.
+const CARD_GRADIENT = ["#FFFFFF", "#FFFFFF"];
+const CARD_EDGE = "#EEE4D2";
 const MUTED_ON_GOLD = "#5E5142";
 // Large system font sizes grow the text up to 1.3×; the prices also shrink to fit.
 const MAX_FONT = 1.3;
@@ -55,16 +55,6 @@ const Shine = memo(({ width }) => {
     </Animated.View>
   );
 });
-
-// Faint rising line in the corner (decoration only).
-const TrendDecor = memo(() => (
-  <View pointerEvents="none" style={styles.trend}>
-    <Svg width={44} height={21} viewBox="0 0 64 30" accessible={false}>
-      <Polyline points="2,26 16,20 26,23 40,12 50,15 62,3" fill="none" stroke="#D9A93F" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" opacity={0.3} />
-      <Path d="M56 3 H62 V9" fill="none" stroke="#D9A93F" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" opacity={0.3} />
-    </Svg>
-  </View>
-));
 
 // ─── Rate column — one karat/metal cell inside the live-rates card ────────────
 // Centred: metal name, price, and the day's change in a small pill.
@@ -123,7 +113,6 @@ const LivePricesCard = memo(({
           style={styles.dashCard}
           onLayout={shineOnOpen ? (e) => { const w = Math.round(e.nativeEvent.layout.width); if (!cardW && w) setCardW(w); } : undefined}
         >
-          <TrendDecor />
           {shineOnOpen ? <Shine width={cardW} /> : null}
           <View style={styles.dashHead}>
             <View style={styles.dashTitleRow}>
@@ -197,44 +186,43 @@ const styles = StyleSheet.create({
     width: StyleSheet.hairlineWidth,
     alignSelf: "stretch",
     marginVertical: 4,
-    backgroundColor: "#E4D2A8",
+    backgroundColor: "#EEE4D2",
   },
-  rateLabel: { fontSize: 12, fontWeight: "500", color: pgTheme.colors.textMuted },
+  rateLabel: { fontSize: pgTheme.font.caption, fontWeight: pgTheme.weight.medium, color: pgTheme.colors.textCaption },
   rateValue: {
-    fontSize: 16,
-    fontWeight: "700",
-    color: pgTheme.colors.text,
+    fontSize: pgTheme.font.title,
+    fontWeight: pgTheme.weight.bold,
+    color: pgTheme.colors.textTitle,
     fontVariant: ["tabular-nums"],
     marginTop: 0,
   },
-  rateUnit: { fontSize: 11, fontWeight: "400", color: pgTheme.colors.textMuted },
-  changePill: { marginTop: 3, paddingHorizontal: 6, paddingVertical: 1, borderRadius: 8 },
-  changeUp: { backgroundColor: pgTheme.colors.successTint },
-  changeDown: { backgroundColor: pgTheme.colors.dangerTint },
-  rateChangeText: { fontSize: 10.5, fontWeight: "600", fontVariant: ["tabular-nums"] },
+  rateUnit: { fontSize: pgTheme.font.micro, fontWeight: pgTheme.weight.regular, color: pgTheme.colors.textCaption },
+  // Day change as small coloured text (no filled pill).
+  changePill: { marginTop: 1, paddingHorizontal: 0, paddingVertical: 0 },
+  changeUp: {},
+  changeDown: {},
+  rateChangeText: { fontSize: pgTheme.font.micro, fontWeight: pgTheme.weight.semibold, fontVariant: ["tabular-nums"] },
   dashWrap: { paddingHorizontal: pgTheme.layout.gutter },
   // Thin gold border + a soft warm shadow.
   // No shadow (it would show through the see-through fill on Android).
   dashTouch: {
-    borderRadius: pgTheme.radius.lg,
-    borderWidth: 1,
-    borderColor: CARD_EDGE,
+    borderRadius: pgTheme.radius.card,
+    // Flat white card: no border, no shadow (the light page separates it).
+    backgroundColor: "#FFFFFF",
   },
   dashCard: {
-    paddingHorizontal: pgTheme.space.sm + 2,
-    paddingTop: pgTheme.space.sm - 1,
-    paddingBottom: pgTheme.space.sm,
-    gap: pgTheme.space.xs + 2,
-    borderRadius: pgTheme.radius.lg - 1,
+    paddingHorizontal: pgTheme.spacing.cardPadding,
+    paddingVertical: pgTheme.space.sm + 2,
+    gap: pgTheme.space.sm,
+    borderRadius: pgTheme.radius.card,
     overflow: "hidden",
   },
-  trend: { position: "absolute", right: 6, bottom: 4 },
   shine: { position: "absolute", top: -10, bottom: -10, left: 0 },
   dashHead: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: pgTheme.space.xs, paddingHorizontal: 2 },
   dashTitleRow: { flexDirection: "row", alignItems: "center", gap: 6 },
   liveDot: { width: 7, height: 7, borderRadius: 3.5, backgroundColor: pgTheme.colors.success },
-  dashTitle: { fontSize: 14, fontWeight: "700", color: pgTheme.colors.text },
-  dashUpdated: { fontSize: 11, color: pgTheme.colors.textMuted, fontVariant: ["tabular-nums"] },
+  dashTitle: pgTheme.textStyles.headline,
+  dashUpdated: { fontSize: pgTheme.font.micro, color: pgTheme.colors.textCaption, fontVariant: ["tabular-nums"] },
   ratesRow: {
     flexDirection: "row",
     alignItems: "stretch",
@@ -244,7 +232,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: pgTheme.space.sm,
   },
-  unavailableText: { flex: 1, fontSize: pgTheme.type.small.fontSize, color: MUTED_ON_GOLD },
+  unavailableText: { flex: 1, fontSize: pgTheme.font.caption, color: MUTED_ON_GOLD },
 });
 
 export default LivePricesCard;

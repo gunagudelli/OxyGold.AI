@@ -205,7 +205,7 @@ const styles = StyleSheet.create({
   dot_live: { backgroundColor: UI.green },
   dot_pending: { backgroundColor: UI.awaiting },
   dot_scheduled: { backgroundColor: UI.ended },
-  statusText: { fontSize: 15, fontWeight: "700" },
+  statusText: { fontSize: 16, fontWeight: "700" },
   text_live: { color: UI.green },
   text_pending: { color: UI.awaiting },
   text_scheduled: { color: UI.ink },
@@ -218,7 +218,7 @@ const styles = StyleSheet.create({
   footText: { fontSize: 12, color: UI.muted },
   refresh: { flexDirection: "row", alignItems: "center", gap: 6 },
   refreshText: { fontSize: 13, fontWeight: "600", color: UI.green },
-  watch: { alignSelf: "flex-start", height: 40, paddingHorizontal: 20, borderRadius: 20, alignItems: "center", justifyContent: "center", backgroundColor: UI.green, marginTop: 2 },
+  watch: { alignSelf: "flex-start", height: 40, paddingHorizontal: 16, borderRadius: 10, alignItems: "center", justifyContent: "center", backgroundColor: UI.green, marginTop: 2 },
   watchText: { fontSize: 14, fontWeight: "600", color: "#FFFFFF" },
 });
 

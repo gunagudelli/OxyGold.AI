@@ -4,6 +4,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useVideoPlayer, VideoView } from "expo-video";
 import { UI } from "./campaignUi";
+import * as DS from "../../theme";
 
 // Short guide video (login → buy → entry code → live draw → winner), bundled with the app.
 const GUIDE_VIDEO = require("../../../../assets/videos/lucky-draw-how-to.mp4");
@@ -110,15 +111,14 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 12,
     paddingVertical: 10,
-    paddingHorizontal: 12,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: "#E6CF98",
+    paddingHorizontal: DS.spacing.cardPadding,
+    borderRadius: DS.radius.card,
     backgroundColor: "#F7EDD6",
   },
   pressed: { opacity: 0.85 },
-  badgeRow: { paddingVertical: 7, paddingLeft: 7 },
-  badgeThumb: { width: 84, height: 84 / BADGE_RATIO, borderRadius: 8 },
+  // Home row: very light cream (campaign-page button keeps its champagne look).
+  badgeRow: { paddingVertical: 7, paddingLeft: 7, backgroundColor: "transparent" }, // sits on the Home page background
+  badgeThumb: { width: 84, height: 84 / BADGE_RATIO, borderRadius: DS.radius.sm },
   subRow: { flexDirection: "row", alignItems: "center", gap: 4, marginTop: 1 },
   iconWrap: {
     width: 34,
@@ -128,8 +128,8 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     backgroundColor: UI.maroon,
   },
-  label: { fontSize: 14.5, fontWeight: "700", color: UI.ink },
-  sub: { fontSize: 12, color: UI.body, marginTop: 1 },
+  label: DS.textStyles.headline,
+  sub: { ...DS.textStyles.caption, marginTop: 1 },
   stage: { flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: "rgba(14,10,4,0.94)" },
   video: { borderRadius: 16, borderWidth: 2, borderColor: "#D4A64A", backgroundColor: "#000", overflow: "hidden" },
   topBar: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 10 },

@@ -24,7 +24,7 @@ function PaymentFeeNotice({ paymentMode = "CASHFREE", onLoadWallet, style }) {
           OXYGOLD Wallet
         </Text>
         <Text style={styles.note} numberOfLines={2}>
-          Avoid the {ONLINE_FEE_PERCENT}% online payment fee at checkout.
+          Avoid {ONLINE_FEE_PERCENT}% Online Payment Fee
         </Text>
       </View>
       {onLoadWallet ? (
@@ -36,7 +36,7 @@ function PaymentFeeNotice({ paymentMode = "CASHFREE", onLoadWallet, style }) {
           hitSlop={8}
           style={styles.loadBtn}
         >
-          <Text style={styles.loadText}>Load</Text>
+          <Text style={styles.loadText}>Load Wallet</Text>
           <Ionicons name="chevron-forward" size={13} color={SAVE_INK} />
         </TouchableOpacity>
       ) : null}
@@ -51,11 +51,12 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 10,
-    paddingHorizontal: pgTheme.space.md,
+    paddingHorizontal: pgTheme.spacing.cardPadding,
     paddingVertical: 10,
-    borderRadius: pgTheme.radius.lg,
-    backgroundColor: pgTheme.colors.bg,
-    ...pgTheme.shadow.card,
+    borderRadius: pgTheme.radius.card,
+    backgroundColor: pgTheme.colors.cardBg,
+    borderWidth: StyleSheet.hairlineWidth, // flat: hairline, no shadow
+    borderColor: pgTheme.colors.dividerLine,
   },
   icon: {
     width: 32,
@@ -66,23 +67,18 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   copy: { flex: 1, minWidth: 0 },
-  title: { fontSize: 14, fontWeight: "600", color: pgTheme.colors.text },
+  title: pgTheme.textStyles.headline,
   percent: { fontWeight: "700", color: SAVE_INK },
-  note: {
-    marginTop: 1,
-    fontSize: 12,
-    lineHeight: 16,
-    color: pgTheme.colors.textMuted,
-  },
+  note: { ...pgTheme.textStyles.caption, marginTop: 1, lineHeight: 16 },
   loadBtn: {
     flexDirection: "row",
     alignItems: "center",
     gap: 1,
-    paddingLeft: 10,
-    paddingRight: 6,
-    paddingVertical: 6,
-    borderRadius: pgTheme.radius.sm,
+    paddingLeft: pgTheme.button.paddingX.sm,
+    paddingRight: pgTheme.space.sm,
+    height: pgTheme.button.height.sm,
+    borderRadius: pgTheme.button.radius,
     backgroundColor: SAVE_BG,
   },
-  loadText: { fontSize: 13, fontWeight: "600", color: SAVE_INK },
+  loadText: { fontSize: pgTheme.button.fontSize.sm, fontWeight: pgTheme.button.fontWeight, color: SAVE_INK },
 });

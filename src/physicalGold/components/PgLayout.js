@@ -15,6 +15,7 @@ import { useFocusEffect, useNavigationState, useNavigation, useRoute } from "@re
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { LinearGradient } from "expo-linear-gradient";
 import { selectUserId } from "../../store/authSlice";
+import NewYearHeaderVideo from "./NewYearHeader";
 import { selectCartCount, selectWishlistCount, setCartCount, setWishlistCount } from "../../store/cartSlice";
 import { getCart, getWishlist } from "../api/physicalGoldApi";
 
@@ -25,7 +26,7 @@ const HEADER_COLORS = {
 };
 
 // ─── HEADER ─────────────────────────────────────────
-const PgHeader = ({ title, showBack, onBack, hideLogo, hideCart, cartCount = 0, onCartPress, onSearchPress, headerBg, headerDark = true, headerGradient, compactHeader }) => {
+const PgHeader = ({ title, showBack, onBack, hideLogo, hideCart, cartCount = 0, onCartPress, onSearchPress, headerBg, headerDark = true, headerGradient, compactHeader, headerVideo = false }) => {
   const insets = useSafeAreaInsets();
   const bg = headerGradient?.[0] || headerBg || pgTheme.colors.chromeSoft; // same soft brown as Home
   const fg = headerDark ? pgTheme.colors.bg : HEADER_COLORS.text;
@@ -57,6 +58,8 @@ const PgHeader = ({ title, showBack, onBack, hideLogo, hideCart, cartCount = 0, 
           },
         ]}
       >
+        {/* Seasonal video header (Home): fills the normal header (status bar + bar), behind the search icon. */}
+        {headerVideo ? <NewYearHeaderVideo /> : null}
         <View style={[h.inner, compactHeader && h.compactInner]}>
           {/* LEFT — logo sits here now, not centered, when there's no back
               button. A left-aligned logo next to the actions on the right
@@ -65,7 +68,7 @@ const PgHeader = ({ title, showBack, onBack, hideLogo, hideCart, cartCount = 0, 
             <TouchableOpacity accessibilityRole="button" accessibilityLabel="Go back" style={h.iconBtn} onPress={onBack} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
               <Ionicons name="arrow-back" size={22} color={fg} />
             </TouchableOpacity>
-          ) : !hideLogo ? (
+          ) : !hideLogo && !headerVideo ? (
             <Image
               accessibilityLabel="OXYGOLD.AI"
               accessible
@@ -228,7 +231,7 @@ const PgBottomBarConnected = () => {
 };
 
 // ─── HEADER, CONNECTED ────────────────────────────────
-const PgHeaderConnected = ({ title, showBack, onBack, hideLogo, hideCart, onSearchPress, headerBg, headerDark, headerGradient, compactHeader }) => {
+const PgHeaderConnected = ({ title, showBack, onBack, hideLogo, hideCart, onSearchPress, headerBg, headerDark, headerGradient, compactHeader, headerVideo }) => {
   const navigation = useNavigation();
   const cartCount = useSelector(selectCartCount);
 
@@ -246,6 +249,7 @@ const PgHeaderConnected = ({ title, showBack, onBack, hideLogo, hideCart, onSear
       headerDark={headerDark}
       headerGradient={headerGradient}
       compactHeader={compactHeader}
+      headerVideo={headerVideo}
     />
   );
 };
@@ -265,6 +269,8 @@ const PgLayout = ({
   headerGradient,
   compactHeader = false,
   contentBg,
+  paper = true, // light cream page colour; false: the screen draws its own background (Home)
+  headerVideo = false, // seasonal video header (Home)
 }) => {
   return (
     <View style={l.root}>
@@ -279,9 +285,12 @@ const PgLayout = ({
         headerDark={headerDark}
         headerGradient={headerGradient}
         compactHeader={compactHeader}
+        headerVideo={headerVideo}
       />
 
-      <View style={[l.content, contentBg && { backgroundColor: contentBg }]}>{children}</View>
+      <View style={[l.content, paper && l.contentPaper, contentBg && { backgroundColor: contentBg }]}>
+        {children}
+      </View>
 
       {!hideBottomBar && <PgBottomBarConnected />}
     </View>
@@ -420,4 +429,5 @@ const l = StyleSheet.create({
     alignSelf: "center",
     backgroundColor: pgTheme.colors.background,
   },
+  contentPaper: { backgroundColor: pgTheme.colors.appBg }, // very light cream page colour; cards stay white
 });
