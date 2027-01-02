@@ -442,3 +442,33 @@ export function winnerDisplayName(winner) {
   if (publicName && winner?.publicNameDisclosure === true) return { name: publicName, isPublic: true };
   return { name: winner?.maskedWinnerName || "Official Winner", isPublic: false };
 }
+
+/** Mask an email address only when the backend has not already masked it. */
+export function maskEmail(raw) {
+  const s = String(raw ?? "").trim();
+  if (!s) return null;
+  if (s.includes("*")) return s;
+  const at = s.indexOf("@");
+  if (at <= 0) return s;
+  const local = s.slice(0, at);
+  const domain = s.slice(at);
+  return `${local.slice(0, 1)}***${domain}`;
+}
+
+/** Mask a mobile number only when the backend has not already masked it. */
+export function maskMobileNumber(raw) {
+  const s = String(raw ?? "").trim();
+  if (!s) return null;
+  if (s.includes("*")) return s;
+  if (s.length <= 2) return "*".repeat(s.length);
+  if (s.length <= 4) return `${s.slice(0, 1)}${"*".repeat(s.length - 2)}${s.slice(-1)}`;
+  return `${s.slice(0, 2)}${"*".repeat(Math.max(3, s.length - 4))}${s.slice(-2)}`;
+}
+
+/** Masked contact details for a published draw winner (null when absent). */
+export function winnerContact(winner) {
+  return {
+    email: maskEmail(winner?.email),
+    mobileNumber: maskMobileNumber(winner?.mobileNumber),
+  };
+}

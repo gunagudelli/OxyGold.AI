@@ -9,7 +9,7 @@ import WinnerCelebrationModal, { Trophy } from "./WinnerCelebrationModal";
 import { claimCelebration, claimLiveReveal, markCelebrated } from "./campaignEntry";
 import LiveDrawModal, { winnerInfo } from "./LiveDrawModal";
 import { FadeInView } from "./motion";
-import { BRAND, UI, formatDateTime, recentlyPublished, statusBadge, toneColors, winnerDisplayName } from "./campaignUi";
+import { BRAND, UI, formatDateTime, recentlyPublished, statusBadge, toneColors, winnerContact, winnerDisplayName } from "./campaignUi";
 
 const MEDALS = ["#C9A227", "#9CA3AF", "#B4763C"];
 const NEW_RESULTS_MS = 3 * 24 * 60 * 60 * 1000; // "newly completed": published in the last 3 days
@@ -137,6 +137,8 @@ function DrawResultsPanel({
           </View>
           {winners.map((w, i) => {
             const grand = Number(w.rank) === 1;
+            const contact = winnerContact(w);
+            const contactLine = [contact.email, contact.mobileNumber].filter(Boolean).join(" · ");
             const prize = [
               w.rewardProductName,
               w.rewardUnitWeightGrams != null ? `${w.rewardUnitWeightGrams}g × ${w.rewardQuantity ?? 1}` : null,
@@ -160,6 +162,7 @@ function DrawResultsPanel({
                   {grand ? <Text style={styles.grandLabel}>Rank #1 · Grand prize winner</Text> : null}
                   <Text style={[styles.name, grand && styles.grandName]}>{winnerDisplayName(w).name}</Text>
                   <Text style={styles.muted}>Entry #{w.publicWinnerId}{w.publishedAt ? ` · ${formatDateTime(w.publishedAt)}` : ""}</Text>
+                  {contactLine ? <Text style={styles.muted} numberOfLines={1}>{contactLine}</Text> : null}
                   {prize ? <Text style={styles.prize} numberOfLines={2}>{prize}</Text> : null}
                 </View>
                 <Ionicons name="chevron-forward" size={16} color={UI.muted} />

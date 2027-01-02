@@ -3,6 +3,7 @@ import { DefaultTheme, NavigationContainer } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { colors } from '../physicalGold/theme';
 import AppLiveDrawWatcher from '../physicalGold/components/campaigns/AppLiveDrawWatcher';
+import AppUpdateWatcher from '../components/AppUpdateWatcher';
 import { setCurrentRoute } from '../physicalGold/components/campaigns/liveDrawRegistry';
 
 // ── Physical Gold ─────────────────────────────────────────────────────────────
@@ -108,6 +109,8 @@ const AppNavigator = ({ navigationRef }) => {
       </Stack.Navigator>
       {/* Opens the Live Draw on any screen when a draw the customer entered is published. */}
       <AppLiveDrawWatcher navigationRef={navigationRef} />
+      {/* Prompts the user to update when a newer store version is published. */}
+      <AppUpdateWatcher />
     </NavigationContainer>
   );
 };

@@ -4,7 +4,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { resolveImageUrl } from "../../utils/resolveImageUrl";
 import LuckyDrawWheel from "./LuckyDrawWheel";
 import WinnerCelebrationModal from "./WinnerCelebrationModal";
-import { UI, rewardImageOf, rewardName, rewardSpecs, winnerDisplayName } from "./campaignUi";
+import { UI, rewardImageOf, rewardName, rewardSpecs, winnerContact, winnerDisplayName } from "./campaignUi";
 import SoundToggle from "./SoundToggle";
 import { playLuckySound, preloadLuckySounds, stopLuckySounds } from "./luckySound";
 import { liveDrawShown } from "./liveDrawRegistry";
@@ -41,11 +41,14 @@ export function winnerInfo(winner, rewards = []) {
       ].filter(Boolean).join(" · ")
     : rewardSpecs(reward);
   const img = reward ? rewardImageOf(reward) : null;
+  const contact = winnerContact(winner);
   return {
     rank,
     name: winnerDisplayName(winner).name,
     nameIsPublic: winnerDisplayName(winner).isPublic,
     entryLabel: winner?.publicWinnerId ? `Entry #${winner.publicWinnerId}` : "Verified Entry",
+    email: contact.email,
+    mobileNumber: contact.mobileNumber,
     rewardName: winner?.rewardProductName || (reward ? rewardName(reward) : null),
     rewardMeta: meta || null,
     rewardImageUrl: img ? resolveImageUrl(img) : null,

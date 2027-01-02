@@ -388,6 +388,23 @@ export default function WinnerCelebrationModal({
                 {info.entryLabel ? <Text style={styles.entry} numberOfLines={1} maxFontSizeMultiplier={1.2}>{info.entryLabel}</Text> : null}
               </View>
 
+              {(info.email || info.mobileNumber) ? (
+                <View style={styles.contactRow}>
+                  {info.email ? (
+                    <View style={styles.contactItem}>
+                      <Ionicons name="mail-outline" size={12} color={CHAMPAGNE_MUTED} />
+                      <Text style={styles.contactText} numberOfLines={1} maxFontSizeMultiplier={1.2}>{info.email}</Text>
+                    </View>
+                  ) : null}
+                  {info.mobileNumber ? (
+                    <View style={styles.contactItem}>
+                      <Ionicons name="call-outline" size={12} color={CHAMPAGNE_MUTED} />
+                      <Text style={styles.contactText} numberOfLines={1} maxFontSizeMultiplier={1.2}>{info.mobileNumber}</Text>
+                    </View>
+                  ) : null}
+                </View>
+              ) : null}
+
               {info.rewardName ? (
                 <>
                   <LinearGradient
@@ -506,6 +523,9 @@ const styles = StyleSheet.create({
   },
   rankText: { fontSize: 12.5, fontWeight: "800", color: "#4A2F05", letterSpacing: 0.3 },
   entry: { fontSize: 12.5, fontWeight: "500", color: CHAMPAGNE_MUTED, letterSpacing: 0.2 },
+  contactRow: { marginTop: 8, flexDirection: "row", alignItems: "center", justifyContent: "center", flexWrap: "wrap", gap: 12 },
+  contactItem: { flexDirection: "row", alignItems: "center", gap: 4, maxWidth: "100%" },
+  contactText: { fontSize: 12, fontWeight: "500", color: CHAMPAGNE_MUTED, letterSpacing: 0.2 },
   rule: { alignSelf: "stretch", height: 1, marginTop: 16, marginBottom: 14 },
   // Ivory product card.
   prizeCard: {

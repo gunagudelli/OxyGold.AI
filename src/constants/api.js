@@ -17,6 +17,7 @@ export const API_AUTH          = `${BASE_URL}/oxygold-api/auth/userLoginOrRegist
 export const API_ROLE          = `${BASE_URL}/oxygold-api/auth/createRole`;
 export const API_REFRESH_TOKEN = `${BASE_URL}/oxygold-api/auth/refresh`;
 export const API_PROFILE       = `${BASE_URL}/oxygold-api/auth/profile`;
+export const API_APP_VERSION   = `${BASE_URL}/oxygold-api/app-version`;
 
 // ─── Digital Gold ─────────────────────────────────────────────────────────────
 export const API_GOLD_PRICE  = `${DIGITAL_GOLD_BASE_URL}/price`;
